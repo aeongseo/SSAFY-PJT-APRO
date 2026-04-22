@@ -34,7 +34,7 @@
 
 각 로봇의 치수는 320×260×121mm(상부 데크 20mm는 LiDAR 전용), 구성은 아래와 같다.
 
-- **RPi5(ROS2 Humble)**: SLAM·`nav2_amcl`·비전·MQTT 클라이언트·페어 동기 노드. 고수준 로직과 네트워크를 담당.
+- **RPi5(Ubuntu 24.04 Server + ROS2 Jazzy)**: SLAM·`nav2_amcl`·비전·MQTT 클라이언트·페어 동기 노드. 고수준 로직과 네트워크를 담당.
 - **NUCLEO-F446RE**: 4륜 PID·서보 PWM·센서 샘플링·on-board 안전 판단. 저수준 실시간 제어.
 - **센서/액추에이터**: RPLIDAR C1(상부 데크), RPi Cam CSI 160도 광각(AprilTag 검출), HC-SR04(전면 벽 충돌 감지 전용), MG958 서보 ×2 + 클램프 암 ×4(100mm), TT 엔코더 메카넘 휠 ×4, LED ×4.
 - **전원**: 3S 18650(11.1V 20A, 모터/서보 계통) + PD 보조배터리(USB-C 5V 65W, RPi5 전용, 노이즈 격리). DC-DC #1 5V 로직, DC-DC #2 6V 서보.
