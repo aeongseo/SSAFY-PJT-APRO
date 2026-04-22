@@ -17,7 +17,7 @@ S14P31A109/
 ├── backend/           # FastAPI + aiomqtt (AWS Lightsail)
 │   ├── app/           # API·WebSocket·MQTT 핸들러·경로 계산
 │   └── tests/
-├── robot/             # RPi5 ROS2 Humble 워크스페이스
+├── robot/             # RPi5 Ubuntu 24.04 Server + ROS2 Jazzy 워크스페이스
 │   ├── src/
 │   │   ├── apro_interfaces/    # msg/srv 정의 (PairTrigger, PairEmergencyStop, PairStatus…)
 │   │   ├── apro_pair_sync/     # 페어 내부 ROS2 크로스-토픽 (ADR-0006)

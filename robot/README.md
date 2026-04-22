@@ -1,6 +1,6 @@
 # robot
 
-RPi5 측 ROS2 Humble 워크스페이스. 각 로봇의 RPi5에 배포된다.
+RPi5(Ubuntu 24.04 Server) 측 ROS2 Jazzy 워크스페이스. 각 로봇의 RPi5에 배포된다.
 
 ## 패키지 구성 (`src/`)
 
