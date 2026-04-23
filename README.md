@@ -14,15 +14,15 @@ S14P31A109/
 │   ├── adr/           # Architecture Decision Records (0001~0009)
 │   └── robot/         # 로봇 회로도·평면도
 ├── frontend/          # React 단일 앱 (입차 키오스크 + 관리자 대시보드, 라우팅 분리)
-├── backend/           # FastAPI + aiomqtt (AWS Lightsail)
+├── backend/           # FastAPI + aiomqtt (AWS EC2)
 │   ├── app/           # API·WebSocket·MQTT 핸들러·경로 계산
 │   └── tests/
 ├── robot/             # RPi5 Ubuntu 24.04 Server + ROS2 Jazzy 워크스페이스
 │   ├── src/
 │   │   ├── apro_interfaces/    # msg/srv 정의 (PairTrigger, PairEmergencyStop, PairStatus…)
-│   │   ├── apro_pair_sync/     # 페어 내부 ROS2 크로스-토픽 (ADR-0006)
+│   │   ├── apro_pair_sync/     # /pair/* 상시 채널 + Coupled Mode 상태머신 (ADR-0006)
 │   │   ├── apro_can_bridge/    # RPi5 ↔ NUCLEO CAN 브리지 (ADR-0007)
-│   │   └── apro_localization/  # AprilTag + nav2_amcl + EKF 결합 (ADR-0004)
+│   │   └── apro_localization/  # AprilTag + 휠 단순 오도메트리 + (조건부) nav2_amcl (ADR-0004)
 │   └── scripts/       # CAN 활성화·ROS_DOMAIN_ID 설정 등
 ├── firmware/          # NUCLEO-F446RE FreeRTOS (STM32CubeIDE)
 ├── shared/            # 언어 독립 계약

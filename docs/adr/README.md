@@ -9,9 +9,9 @@
 | [0001](./0001-mvp-scope.md) | MVP 범위 정의 | 채택 |
 | [0002](./0002-pair-lifting-front-rear-split.md) | 페어 리프팅 — 앞뒤 분담 | 채택 |
 | [0003](./0003-wheel-detection-lidar.md) | 바퀴 인식은 LiDAR 기반 | 채택 |
-| [0004](./0004-localization-apriltag-amcl-hybrid.md) | 위치 인식 — AprilTag + nav2_amcl + 오도메트리 3중 구조 | 채택 |
+| [0004](./0004-localization-apriltag-amcl-hybrid.md) | 위치 인식 — AprilTag 우선, 필요 시 LiDAR/AMCL 보정 | 채택 |
 | [0005](./0005-path-planning-server-direct.md) | 경로 계산은 서버 직접, Nav2 planner 미사용 | 채택 |
-| [0006](./0006-pair-sync-ros2-cross-topic.md) | 쌍 동기화 — 상위 MQTT/VDA5050 + 하위 ROS2 크로스-로봇 토픽 | 채택 |
+| [0006](./0006-pair-sync-ros2-cross-topic.md) | 쌍 동기화 — Pair Identity / Channel / Coupled Mode 3층 분리 | 채택 |
 | [0007](./0007-internal-comm-can.md) | 로봇 내부 RPi5↔NUCLEO 통신은 CAN | 채택 |
 | [0008](./0008-vda5050-core-compliance.md) | VDA5050 코어 준수 | 채택 |
 | [0009](./0009-retrieval-ux-admin-only.md) | 출차 UX — 관제 센터에서만 수행 | 채택 |
