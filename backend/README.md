@@ -1,6 +1,6 @@
 # backend
 
-FastAPI 기반 관제 서버. AWS Lightsail 배포.
+FastAPI 기반 관제 서버. AWS EC2 배포.
 
 - REST: 차량 등록, 출차 요청, 관리자 로그인.
 - WebSocket: 관리자 대시보드 실시간 맵 스트림.
