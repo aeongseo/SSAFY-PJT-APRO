@@ -222,3 +222,4 @@ journalctl -u apro-robot.service -f
 ## PR 컨벤션
 
 PR 제목: `[역할/feat 또는 fix/Epic번호] 기능 설명` (예: `[BE/feat/101] 로봇 위치 수신 API 구현`). PR 본문 템플릿·체크리스트는 노션 페이지 내 컨벤션 참조.
+
