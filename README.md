@@ -38,26 +38,43 @@ S14P31A109/
 
 ## 브랜치 전략
 
-- `master` — 배포/시연 브랜치. 안정화 지점 머지만.
-- `develop` — 통합 개발 브랜치. 기능 브랜치는 여기서 분기·머지.
-- `feature/<scope>-<desc>`, `fix/<scope>-<desc>` — 스코프는 위 모노레포 최상위 디렉토리명(`frontend`·`backend`·`robot`·`firmware`·`infra`·`docs`) 사용.
-- `TIL` — 학습 기록 전용.
+상세 규칙은 [`docs/git_convention.md`](./docs/git_convention.md) 참조. 요약:
+
+| 브랜치 | 역할 |
+|---|---|
+| `master` | 최종 배포 브랜치. 안정성이 검증된 코드만 유지. **직접 커밋 금지** |
+| `release` | 배포 준비 브랜치. `develop` 기준으로 생성, QA·통합 테스트 후 `master`로 병합 |
+| `develop` | 개발 중 기능을 통합하는 브랜치. 모든 feat/fix 브랜치의 병합 대상 |
+| `feat/[역할]-{티켓번호}-{기능}` | Epic 단위 기능 개발 브랜치. 완료 후 `develop`으로 병합 |
+| `fix/[역할]-{티켓번호}-{기능}` | PR 리뷰 이후 수정 브랜치 |
+| `hotfix/{기능 설명}` | 배포 후 긴급 오류 수정. `master`에서 분기 → `master`·`develop` 양쪽 병합 |
+| `TIL` | 팀원별 학습 기록 전용 |
+
+**역할 태그**: `BE` 백엔드 · `FE` 프론트엔드 · `HW` 하드웨어 · `FW` 펌웨어 · `ROBOT` 로봇 · `INFRA` 인프라
+
+예: `feat/ROBOT-S14P31A109-105-경로수신`, `fix/FW-S14P31A109-104-DC모터제어`
 
 ## 커밋 컨벤션
 
 ```
-<타입>: <제목>
+[역할-티켓번호] 태그: 내용
 ```
 
-| 타입 | 설명 |
+> 브랜치는 Epic 기준이지만, 커밋 메시지에는 **Task 티켓 번호**를 사용한다.
+
+예: `[BE-S14P31A109-115] feat: 로봇 위치 수신 API 구현`
+
+| 태그 | 설명 |
 |------|------|
 | `feat` | 새로운 기능 추가 |
 | `fix` | 버그 수정 |
-| `docs` | 문서 수정 (README, TIL 등) |
-| `style` | 코드 포맷팅, 세미콜론 누락 등 (기능 변경 없음) |
-| `refactor` | 코드 리팩토링 (기능 변경 없음) |
-| `test` | 테스트 코드 추가 및 수정 |
-| `chore` | 빌드, 설정 파일 등 기타 변경 |
-| `design` | UI/UX 디자인 변경 |
-| `rename` | 파일 또는 폴더명 수정 |
-| `remove` | 파일 삭제 |
+| `docs` | 문서 수정 |
+| `style` | 코드 포맷팅 등 로직 변경 없는 경우 |
+| `refactor` | 코드 리팩토링 |
+| `test` | 테스트 코드 추가 또는 수정 |
+| `chore` | 빌드 설정, 패키지 매니저, 주석 추가 등 기타 작업 |
+| `hw` | 회로도, BOM, 설계 파일 등 HW 전용 변경사항 |
+
+## PR 컨벤션
+
+PR 제목: `[역할/feat 또는 fix/Epic번호] 기능 설명` (예: `[BE/feat/101] 로봇 위치 수신 API 구현`). PR 본문 템플릿·체크리스트는 [`docs/git_convention.md`](./docs/git_convention.md) 참조.
