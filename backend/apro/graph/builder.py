@@ -78,3 +78,18 @@ def _build_edges(G: nx.Graph, cols: int) -> None:
     for i in range(len(corridor_chain) - 1):
         u, v = corridor_chain[i], corridor_chain[i + 1]
         G.add_edge(u, v, weight=_euclidean(G, u, v))
+
+
+def _apply_penalties(G: nx.Graph, db: Session) -> None:
+    # parking_slot 테이블에서 점유 상태인 슬롯의 apriltag_id 목록 조회
+    rows = db.execute(
+        text("SELECT apriltag_id FROM parking_slot WHERE status = 'occupied'")
+    ).fetchall()
+
+    for row in rows:
+        node_id = row.apriltag_id
+        if node_id not in G.nodes:
+            continue
+        # 해당 노드에 연결된 모든 엣지에 페널티 추가 (통과 불가가 아닌 우회 유도)
+        for neighbor in G.neighbors(node_id):
+            G[node_id][neighbor]["weight"] += OCCUPIED_SLOT_PENALTY
