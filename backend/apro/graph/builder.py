@@ -80,6 +80,14 @@ def _build_edges(G: nx.Graph, cols: int) -> None:
         G.add_edge(u, v, weight=_euclidean(G, u, v))
 
 
+def build_graph(db: Session, cols: int = PARKING_COLS) -> nx.Graph:
+    G = nx.Graph()
+    _load_nodes(G, db)
+    _build_edges(G, cols)
+    _apply_penalties(G, db)
+    return G
+
+
 def _apply_penalties(G: nx.Graph, db: Session) -> None:
     # parking_slot 테이블에서 점유 상태인 슬롯의 apriltag_id 목록 조회
     rows = db.execute(
