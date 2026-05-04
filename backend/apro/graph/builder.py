@@ -4,7 +4,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 # 열 수 설정: 1 = 시연 맵, 7 = 풀 맵
-PARKING_COLS: int = 1
+PARKING_COLS: int = 7
 
 # 노드 간 간격 (픽셀 단위, 추후 m 단위로 교체 시 이 값만 변경)
 COL_GAP: float = 60.0
@@ -42,10 +42,15 @@ def _build_edges(G: nx.Graph, cols: int) -> None:
     aisle2    = list(range(4 * C + 2, 5 * C + 2))   # Aisle2 슬롯: 4C+2 ~ 5C+1
     aisle2_r  = 5 * C + 2                            # Aisle2 코리더 노드
     p4        = list(range(5 * C + 3, 6 * C + 3))   # P4 슬롯: 5C+3 ~ 6C+2
-    entry        = 6 * C + 3                         # Entry
-    standby_top  = 6 * C + 4                         # Standby 상 (P2 높이)
-    standby_bot  = 6 * C + 5                         # Standby 하 (P3 높이)
-    exit_node    = 6 * C + 6                         # Exit
+    entry        = 6 * C + 3                         # Entry       (row 1, zx)
+    standby_top  = 6 * C + 4                         # Standby 상  (row 3, zx)
+    standby_bot  = 6 * C + 5                         # Standby 하  (row 4, zx)
+    exit_node    = 6 * C + 6                         # Exit        (row 6, zx)
+    # 직교 이동을 위한 통로 중간 노드 (x=cx 열)
+    corr_1       = 6 * C + 7                         # 통로 중간 row 1
+    corr_3       = 6 * C + 8                         # 통로 중간 row 3
+    corr_4       = 6 * C + 9                         # 통로 중간 row 4
+    corr_6       = 6 * C + 10                        # 통로 중간 row 6
 
     # --- 수평 엣지: 같은 행 내 인접 노드를 순서대로 연결 ---
     def _add_row_edges(row_nodes: list[int]) -> None:
