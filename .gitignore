@@ -67,6 +67,9 @@ Release/
 *.d
 *.cyclo
 .mxproject
+# nginx 설정 디렉토리 
+!infra/nginx/conf.d/
+!infra/nginx/conf.d/**
 
 # ---- Logs / Temp ----
 *.log
