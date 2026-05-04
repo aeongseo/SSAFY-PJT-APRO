@@ -56,6 +56,25 @@ def check_conflict(
 
     반환값: True = 충돌 있음, False = 충돌 없음
     """
+    return conflict_end_time(r, node_id, robot_id, t_start, t_end) is not None
+
+
+def conflict_end_time(
+    r: redis.Redis,
+    node_id: int,
+    robot_id: str,
+    t_start: float,
+    t_end: float,
+) -> float | None:
+    """
+    node_id에서 robot_id가 [t_start, t_end] 구간에 점유할 때 충돌하는 예약의
+    가장 늦은 종료 시각(t_end + BUFFER)을 반환한다.
+
+    충돌이 없으면 None을 반환한다.
+    find_path_without_conflict()의 스마트 점프에 사용한다.
+    """
+    latest: float | None = None
+
     for entry in _get_reservations(r, node_id):
         # 자신의 기존 예약은 충돌 판정에서 제외
         if entry["robot_id"] == robot_id:
@@ -65,9 +84,11 @@ def check_conflict(
         overlap = t_start < entry["t_end"] + RESERVATION_BUFFER and \
                   t_end   > entry["t_start"] - RESERVATION_BUFFER
         if overlap:
-            return True
+            end = entry["t_end"] + RESERVATION_BUFFER
+            if latest is None or end > latest:
+                latest = end
 
-    return False
+    return latest
 
 
 def reserve_path(
