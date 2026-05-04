@@ -1,0 +1,953 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8"/>
+  <title>Smart Parking — Path Visualizer</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:       #060c18;
+      --surface:  #0b1428;
+      --surface2: #0f1e38;
+      --border:   #1a3050;
+      --border2:  #243d5c;
+      --text:     #e2e8f0;
+      --muted:    #4a6080;
+      --ok:       #4ade80;
+      --warn:     #fb923c;
+      --danger:   #ef4444;
+    }
+
+    html, body { height: 100%; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── Header ───────────────────────────────────────────── */
+    header {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 28px;
+      height: 52px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+    }
+
+    .logo-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--ok);
+      box-shadow: 0 0 10px var(--ok);
+      animation: blink 2.4s ease-in-out infinite;
+    }
+
+    .header-badges { display: flex; gap: 8px; flex-wrap: wrap; }
+
+    .badge {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 10px;
+      border-radius: 20px;
+      border: 1px solid;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+    }
+
+    .badge-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+    /* ── Main layout ──────────────────────────────────────── */
+    main { flex: 1; display: flex; overflow: hidden; }
+
+    /* ── Map section ──────────────────────────────────────── */
+    .map-wrap {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      overflow: auto;
+      background:
+        radial-gradient(ellipse at 30% 40%, rgba(56,189,248,.04) 0%, transparent 60%),
+        radial-gradient(ellipse at 70% 70%, rgba(244,114,182,.03) 0%, transparent 55%),
+        var(--bg);
+    }
+
+    #map-svg { overflow: visible; display: block; }
+
+    /* ── Control panel ────────────────────────────────────── */
+    .ctrl {
+      width: 300px;
+      flex-shrink: 0;
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+    }
+
+    .ctrl-block {
+      padding: 18px 20px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .ctrl-label {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+
+    /* Robot count buttons */
+    .count-row { display: flex; gap: 6px; }
+
+    .count-btn {
+      flex: 1;
+      padding: 8px 0;
+      border: 1px solid var(--border);
+      background: var(--surface2);
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 700;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: all .18s;
+    }
+
+    .count-btn:hover { border-color: var(--border2); color: var(--text); }
+    .count-btn.on    { background: #38bdf8; color: #000; border-color: #38bdf8; }
+
+    /* Robot card */
+    .robot-card {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      margin-bottom: 10px;
+    }
+
+    .rcard-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: .5px;
+      margin-bottom: 12px;
+    }
+
+    .rcard-dot { width: 9px; height: 9px; border-radius: 50%; }
+
+    .field { margin-bottom: 8px; }
+
+    .field-label {
+      display: block;
+      font-size: 10px;
+      color: var(--muted);
+      font-weight: 700;
+      letter-spacing: .5px;
+      margin-bottom: 5px;
+    }
+
+    .field select {
+      width: 100%;
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 10px;
+      font-size: 12px;
+      outline: none;
+      cursor: pointer;
+      -webkit-appearance: none;
+      transition: border-color .2s;
+    }
+
+    .field select:focus { border-color: #38bdf8; }
+
+    /* Run button */
+    .btn-run {
+      width: 100%;
+      padding: 11px;
+      background: linear-gradient(135deg, #0e4d7a 0%, #38bdf8 100%);
+      color: #000;
+      font-weight: 800;
+      font-size: 12px;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: opacity .2s, transform .1s;
+    }
+
+    .btn-run:hover  { opacity: .92; }
+    .btn-run:active { transform: scale(.98); }
+
+    /* Result */
+    .result-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 12px;
+      font-size: 11px;
+      font-weight: 700;
+      margin-bottom: 12px;
+    }
+
+    .chip-ok   { background: rgba(74,222,128,.12); color: var(--ok);  border: 1px solid var(--ok); }
+    .chip-warn { background: rgba(251,146,60,.12);  color: var(--warn); border: 1px solid var(--warn); }
+
+    .path-list { display: flex; flex-direction: column; gap: 0; }
+
+    .path-step {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 0;
+      border-bottom: 1px solid var(--surface2);
+      font-size: 12px;
+    }
+
+    .step-idx {
+      width: 18px; height: 18px;
+      border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 9px; font-weight: 800;
+      flex-shrink: 0;
+      color: #000;
+    }
+
+    .step-name { color: var(--text); }
+    .step-time { margin-left: auto; color: var(--muted); font-size: 10px; }
+
+    /* Legend */
+    .legend { display: flex; flex-wrap: wrap; gap: 10px; }
+    .legend-item { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); }
+    .legend-dot  { width: 10px; height: 10px; border-radius: 50%; }
+
+    /* ── Animations ───────────────────────────────────────── */
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: .3; }
+    }
+
+    @keyframes waiting {
+      0%, 100% { opacity: .4; transform: scale(.85); }
+      50%       { opacity: 1;   transform: scale(1.1); }
+    }
+
+    .robot-waiting { animation: waiting .9s ease-in-out infinite; }
+  </style>
+</head>
+<body>
+
+<!-- ── Header ──────────────────────────────────────────────── -->
+<header>
+  <div class="logo">
+    <div class="logo-dot"></div>
+    Smart Parking &mdash; Path Visualizer
+  </div>
+  <div class="header-badges" id="header-badges"></div>
+</header>
+
+<!-- ── Main ────────────────────────────────────────────────── -->
+<main>
+
+  <!-- Map -->
+  <div class="map-wrap">
+    <svg id="map-svg" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <filter id="glow-soft" x="-50%" y="-50%" width="200%" height="200%">
+          <feGaussianBlur stdDeviation="3" result="b"/>
+          <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+        <!-- 스캔라인 텍스처 -->
+        <pattern id="scanline" x="0" y="0" width="1" height="3" patternUnits="userSpaceOnUse">
+          <rect width="1" height="1" fill="rgba(255,255,255,0.012)"/>
+        </pattern>
+      </defs>
+      <!-- 레이어 순서: 맵 배경 → 엣지 → 경로 → 노드 → 로봇 -->
+      <g id="layer-map"></g>
+      <g id="layer-edges" opacity="0.3"></g>
+      <!-- layer-path-N 은 JS 에서 동적 생성 -->
+      <g id="layer-nodes"></g>
+      <g id="robot-layer"></g>
+    </svg>
+  </div>
+
+  <!-- ── Control Panel ───────────────────────────────────── -->
+  <div class="ctrl">
+
+    <!-- Robot count -->
+    <div class="ctrl-block">
+      <div class="ctrl-label">로봇 수</div>
+      <div class="count-row" id="count-row"></div>
+    </div>
+
+    <!-- Robot cards (동적 생성) -->
+    <div class="ctrl-block" id="robot-cards"></div>
+
+    <!-- Run -->
+    <div class="ctrl-block">
+      <button class="btn-run" onclick="run()">▶&ensp;시뮬레이션 시작</button>
+    </div>
+
+    <!-- Result -->
+    <div class="ctrl-block" id="result-block" style="display:none">
+      <div class="ctrl-label">결과</div>
+      <div id="result-body"></div>
+    </div>
+
+    <!-- Legend -->
+    <div class="ctrl-block" style="margin-top:auto">
+      <div class="ctrl-label">범례</div>
+      <div class="legend">
+        <div class="legend-item"><div class="legend-dot" style="background:#38bdf8"></div> 슬롯</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#fb923c"></div> Entry</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#4ade80"></div> Standby</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#a855f7"></div> Exit</div>
+      </div>
+    </div>
+
+  </div>
+</main>
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+//  상수 & 전역 상태
+// ═══════════════════════════════════════════════════════════════
+const ROBOT_COLORS = ['#38bdf8','#f472b6','#4ade80','#fb923c','#a78bfa'];
+const MAX_ROBOTS   = 5;
+const ANIM_SCALE   = 2.5;
+
+// SVG 레이아웃 파라미터 (loadGraph 후 계산)
+//
+// 가로 구조 (x):
+//   [슬롯 블록] ← GAP(CORR 노드) → [전용 구역 박스]
+//   toSvgX: gx=0..(C-1)*cg → 슬롯 열 중앙
+//           gx=C*cg         → GAP 중앙 (AISLE_R, CORR_*)
+//           gx=(C+1)*cg     → 전용 구역 박스 중앙
+//
+// 세로 구조 (논리 행 1~6 → 시각 행 0~5):
+//   논리 행 1 (시각 0): P1 슬롯  / CORR_1(GAP) / ENTRY 박스 (주황)
+//   논리 행 2 (시각 1): AISLE 1  / AISLE1_R(GAP)
+//   논리 행 3 (시각 2): P2 슬롯  / CORR_3(GAP)  / STANDBY 박스 ┐ (초록)
+//   논리 행 4 (시각 3): P3 슬롯  / CORR_4(GAP)  / STANDBY 박스 ┘
+//   논리 행 5 (시각 4): AISLE 2  / AISLE2_R(GAP)
+//   논리 행 6 (시각 5): P4 슬롯  / CORR_6(GAP)  / EXIT 박스 (보라)
+//
+const L = {
+  PAD:    15,   // 전체 여백
+  ROW_H:  70,   // 행 높이 (px)
+  GAP:    46,   // 슬롯 블록 ↔ 전용 구역 사이 간격 (AISLE 노드 표시 공간)
+  ZONE_W: 98,   // 전용 구역 박스 너비 (Entry / Standby / Exit)
+  SLOT_PX: 0,   // 열당 너비 (loadGraph 에서 계산)
+  slotW:   0,   // 슬롯 블록 전체 너비
+  svgW:    0,
+  svgH:    0,
+  cols:    1,
+  colGap:  60,
+  rowGap:  60,
+};
+
+// 노드 SVG 좌표 캐시  { nodeId: {x, y} }
+let NP = {};
+
+let graphData     = null;
+let endpointNodes = [];
+let robotCount    = 1;
+let rafId         = null;
+
+const $ = id => document.getElementById(id);
+
+// ── SVG 헬퍼 ────────────────────────────────────────────────────
+function makeSVG(tag, attrs = {}, text = null) {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  if (text !== null) el.textContent = text;
+  return el;
+}
+
+// ── 그래프 좌표 → SVG 좌표 변환 ────────────────────────────────
+//
+// x 구분 (graph_x 기준):
+//   0 ~ (cols-1)*colGap  : 슬롯 열         → 슬롯 블록 내 열 중앙
+//   cols * colGap         : 통로 연결점      → 통로 스트립 중앙 (AISLE1_R, AISLE2_R)
+//   (cols+1) * colGap     : 전용 구역 노드   → 전용 구역 중앙 (ENTRY, STANDBY, EXIT)
+//
+function toSvgX(gx) {
+  const stripX = L.cols * L.colGap;
+  const zoneX  = (L.cols + 1) * L.colGap;
+
+  if (gx >= zoneX) {
+    // ENTRY, STANDBY, EXIT → 전용 구역 박스 중앙
+    return L.PAD + L.slotW + L.GAP + L.ZONE_W / 2;
+  }
+  if (gx >= stripX) {
+    // AISLE1_R, AISLE2_R → 슬롯↔전용구역 사이 GAP 중앙
+    return L.PAD + L.slotW + L.GAP / 2;
+  }
+  const col = gx / L.colGap;
+  return L.PAD + (col + 0.5) * L.SLOT_PX;
+}
+
+function toSvgY(gy) {
+  // row 1 이 SVG 최상단 — (gy/rowGap - 1)로 0-based 시각 행으로 변환
+  const row = gy / L.rowGap;
+  return L.PAD + (row - 1 + 0.5) * L.ROW_H;
+}
+
+// ── 수학 유틸 ───────────────────────────────────────────────────
+function easeInOut(t) { return t < .5 ? 2*t*t : -1+(4-2*t)*t; }
+function lerp(a, b, t) { return a + (b - a) * t; }
+
+// ═══════════════════════════════════════════════════════════════
+//  그래프 로드 & 초기화
+// ═══════════════════════════════════════════════════════════════
+async function loadGraph() {
+  const res  = await fetch('/api/graph');
+  graphData  = await res.json();
+
+  // ── 레이아웃 계산
+  L.cols   = graphData.cols;
+  L.colGap = graphData.col_gap;
+  L.rowGap = graphData.row_gap;
+  // 열당 너비: 최소 35px, 최대 62px. 7열 기준 약 54px.
+  L.SLOT_PX = Math.min(62, Math.max(35, Math.floor(400 / L.cols)));
+  L.slotW   = L.cols * L.SLOT_PX;
+  // SVG 전체 너비 = 여백 + 슬롯블록 + GAP + 전용구역박스 + 여백
+  L.svgW    = L.PAD + L.slotW + L.GAP + L.ZONE_W + L.PAD;
+  L.svgH    = L.PAD + 6 * L.ROW_H + L.PAD;  // 행 1(P1/Entry) ~ 행 6(P4/Exit)
+
+  // ── SVG 크기 설정
+  const svg = $('map-svg');
+  svg.setAttribute('width',  L.svgW);
+  svg.setAttribute('height', L.svgH);
+
+  // ── 노드 SVG 좌표 캐시 구성
+  NP = {};
+  graphData.nodes.forEach(n => {
+    NP[n.id] = { x: toSvgX(n.pos_x), y: toSvgY(n.pos_y) };
+  });
+
+  // ── 드롭다운용 엔드포인트 목록 (통로/코리더 경유 노드 제외)
+  endpointNodes = [...graphData.nodes]
+    .filter(n => n.endpoint)
+    .sort((a, b) => a.id - b.id);
+
+  renderMap();
+  renderEdges();
+  renderNodes();
+  initCountButtons();
+  setCount(1);
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  맵 배경 동적 렌더링
+//
+//  세로 구조 (시각 행 0~5 = 논리 행 1~6):
+//    시각 행 0: P1 슬롯 ←→ CORR_1(GAP) ←→ ENTRY 박스 (주황)
+//    시각 행 1: AISLE 1 (통로)  ←→ AISLE1_R(GAP)
+//    시각 행 2: P2 슬롯 ←→ CORR_3(GAP) ←→ STANDBY 박스 ┐ (초록)
+//    시각 행 3: P3 슬롯 ←→ CORR_4(GAP) ←→ STANDBY 박스 ┘
+//    시각 행 4: AISLE 2 (통로)  ←→ AISLE2_R(GAP)
+//    시각 행 5: P4 슬롯 ←→ CORR_6(GAP) ←→ EXIT 박스 (보라)
+//
+//  GAP 영역(슬롯블록↔전용구역 사이)에 CORR 노드 + AISLE_R 노드 위치
+// ═══════════════════════════════════════════════════════════════
+function renderMap() {
+  const layer = $('layer-map');
+  layer.innerHTML = '';
+
+  const { PAD, ROW_H, GAP, ZONE_W, slotW, svgW, svgH, cols } = L;
+
+  // 주요 x 좌표
+  const LX = PAD;                 // 슬롯 블록 시작 x
+  const ZX = PAD + slotW + GAP;   // 전용 구역 박스 시작 x
+  const LY = PAD;                 // 공통 y 시작 (시각 행 0)
+
+  function rect(x, y, w, h, fill, extra = {}) {
+    layer.appendChild(makeSVG('rect',
+      { x, y, width: w, height: h, fill, rx: 3, ...extra }));
+  }
+  function line(x1, y1, x2, y2, extra = {}) {
+    layer.appendChild(makeSVG('line', { x1, y1, x2, y2, ...extra }));
+  }
+  function label(x, y, txt, fill, extra = {}) {
+    layer.appendChild(makeSVG('text',
+      { x, y, fill, 'text-anchor': 'middle',
+        'dominant-baseline': 'middle', ...extra }, txt));
+  }
+  // 시각 행 번호(0-based) → SVG y 좌표 헬퍼
+  const vy = vr => LY + vr * ROW_H;
+
+  // ── 전체 배경
+  rect(3, 3, svgW - 6, svgH - 6, '#08111f',
+    { rx: 10, stroke: '#0f2040', 'stroke-width': 1 });
+  rect(3, 3, svgW - 6, svgH - 6, 'url(#scanline)', { rx: 10 });
+
+  // ══ 1. 슬롯 블록 (왼쪽, 시각 행 0~5 = 논리 행 1~6) ════════════
+  rect(LX, vy(0), slotW + 2, 6 * ROW_H, '#050d1a', { rx: 4 });
+
+  // 시각 행 → { type, name }
+  const rowDef = [
+    { type: 'slot',  name: 'P1' },     // vr 0
+    { type: 'aisle', name: 'AISLE 1' }, // vr 1
+    { type: 'slot',  name: 'P2' },     // vr 2
+    { type: 'slot',  name: 'P3' },     // vr 3
+    { type: 'aisle', name: 'AISLE 2' }, // vr 4
+    { type: 'slot',  name: 'P4' },     // vr 5
+  ];
+
+  rowDef.forEach(({ type, name }, vr) => {
+    const zy   = vy(vr);
+    const fill = type === 'slot' ? '#0c1828' : '#060e1c';
+    rect(LX + 2, zy, slotW - 2, ROW_H, fill);
+
+    if (type === 'slot') {
+      for (let c = 0; c < cols; c++) {
+        const bx = LX + 2 + c * L.SLOT_PX;
+        layer.appendChild(makeSVG('rect', {
+          x: bx + 3, y: zy + 5,
+          width: L.SLOT_PX - 6, height: ROW_H - 10,
+          fill: 'none', stroke: '#1a3050',
+          'stroke-width': 1, 'stroke-dasharray': '5,4', rx: 2,
+        }));
+      }
+      label(LX + slotW / 2, zy + ROW_H - 12, name, '#1d3f6a',
+        { 'font-size': 10, 'font-weight': 700, 'letter-spacing': 2 });
+    } else {
+      line(LX + 8, zy + ROW_H / 2, LX + slotW - 5, zy + ROW_H / 2, {
+        stroke: '#0d2030', 'stroke-width': 1.5, 'stroke-dasharray': '8,6',
+      });
+      label(LX + slotW / 2, zy + ROW_H / 2, name, '#0f2236',
+        { 'font-size': 9, 'font-weight': 600, 'letter-spacing': 3 });
+    }
+  });
+
+  // ══ 2. GAP 통로 — 모든 행을 연결 표시 ══════════════════════════
+  // GAP 전체 배경 (아주 어두운 색으로 통로 구분)
+  rect(LX + slotW + 2, vy(0), GAP - 2, 6 * ROW_H, '#04090f', { rx: 0, stroke: 'none' });
+  // 각 행 중앙에 수평 점선 (CORR 또는 AISLE_R 노드 위치 표시)
+  for (let vr = 0; vr < 6; vr++) {
+    const zy = vy(vr);
+    line(LX + slotW + 4, zy + ROW_H / 2, LX + slotW + GAP - 4, zy + ROW_H / 2, {
+      stroke: '#0d2030', 'stroke-width': 1, 'stroke-dasharray': '6,5',
+    });
+  }
+  // GAP 수직 중심선 (척추 시각화)
+  const gapMidX = LX + slotW + GAP / 2;
+  line(gapMidX, vy(0), gapMidX, vy(6), {
+    stroke: '#08182a', 'stroke-width': 1, 'stroke-dasharray': '3,4',
+  });
+
+  // ══ 3. 전용 구역 — 3개 독립 박스 ════════════════════════════════
+
+  // ── Entry 박스 (시각 행 0, 주황)
+  rect(ZX, vy(0), ZONE_W, ROW_H, '#1a0d00',
+    { rx: 5, stroke: '#7c3000', 'stroke-width': 1.2 });
+  rect(ZX + 4, vy(0) + 4, ZONE_W - 8, ROW_H - 8, '#2a1200', { rx: 3 });
+  label(ZX + ZONE_W / 2, vy(0) + ROW_H / 2, 'ENTRY', '#c05000',
+    { 'font-size': 10, 'font-weight': 700, 'letter-spacing': 2 });
+
+  // ── Standby 박스 (시각 행 2~3, 초록, 2행 높이)
+  rect(ZX, vy(2), ZONE_W, 2 * ROW_H, '#001a08',
+    { rx: 5, stroke: '#0a5020', 'stroke-width': 1.2 });
+  rect(ZX + 4, vy(2) + 4, ZONE_W - 8, 2 * ROW_H - 8, '#001408', { rx: 3 });
+  line(ZX + 8, vy(3), ZX + ZONE_W - 8, vy(3), {
+    stroke: '#0a5020', 'stroke-width': .8, 'stroke-dasharray': '5,4',
+  });
+  label(ZX + ZONE_W / 2, vy(2) + ROW_H / 2,       'STANDBY ↑', '#1a6030',
+    { 'font-size': 9, 'font-weight': 700, 'letter-spacing': 1 });
+  label(ZX + ZONE_W / 2, vy(3) + ROW_H / 2,       'STANDBY ↓', '#1a6030',
+    { 'font-size': 9, 'font-weight': 700, 'letter-spacing': 1 });
+
+  // ── Exit 박스 (시각 행 5, 보라)
+  rect(ZX, vy(5), ZONE_W, ROW_H, '#0d0020',
+    { rx: 5, stroke: '#4a1080', 'stroke-width': 1.2 });
+  rect(ZX + 4, vy(5) + 4, ZONE_W - 8, ROW_H - 8, '#0a0018', { rx: 3 });
+  label(ZX + ZONE_W / 2, vy(5) + ROW_H / 2, 'EXIT', '#7030b0',
+    { 'font-size': 10, 'font-weight': 700, 'letter-spacing': 2 });
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  그래프 레이어 렌더링
+// ═══════════════════════════════════════════════════════════════
+function renderEdges() {
+  const layer = $('layer-edges');
+  layer.innerHTML = '';
+  graphData.edges.forEach(e => {
+    const f = NP[e.from], t = NP[e.to];
+    if (!f || !t) return;
+    layer.appendChild(makeSVG('line', {
+      x1: f.x, y1: f.y, x2: t.x, y2: t.y,
+      stroke: '#1e3a5f', 'stroke-width': 1.5, 'stroke-linecap': 'round',
+    }));
+  });
+}
+
+function renderNodes() {
+  const ZONE_COLOR = {
+    slot: '#38bdf8', entry: '#fb923c', standby: '#4ade80', exit: '#a855f7',
+  };
+  const layer = $('layer-nodes');
+  layer.innerHTML = '';
+  graphData.nodes.forEach(n => {
+    const p = NP[n.id];
+    const c = ZONE_COLOR[n.zone] || '#64748b';
+    const g = makeSVG('g');
+    g.appendChild(makeSVG('circle',
+      { cx: p.x, cy: p.y, r: 9, fill: 'none', stroke: c, 'stroke-width': 1, opacity: .35 }));
+    g.appendChild(makeSVG('circle',
+      { cx: p.x, cy: p.y, r: 4, fill: c, opacity: .75 }));
+    g.appendChild(makeSVG('text',
+      { x: p.x + 12, y: p.y + 4, fill: '#243a55', 'font-size': 8, 'font-weight': 700 },
+      String(n.id)));
+    layer.appendChild(g);
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  경로 레이어 렌더링
+// ═══════════════════════════════════════════════════════════════
+function drawPath(layerId, nodeIds, color) {
+  // 레이어가 없으면 layer-nodes 앞에 동적 생성
+  if (!$(layerId)) {
+    const g   = makeSVG('g', { id: layerId });
+    const ref = $('layer-nodes');
+    ref.parentNode.insertBefore(g, ref);
+  }
+  const layer = $(layerId);
+  layer.innerHTML = '';
+
+  for (let i = 0; i < nodeIds.length - 1; i++) {
+    const f = NP[nodeIds[i]], t = NP[nodeIds[i + 1]];
+    if (!f || !t) continue;
+    // 글로우 배경
+    layer.appendChild(makeSVG('line', {
+      x1: f.x, y1: f.y, x2: t.x, y2: t.y,
+      stroke: color, 'stroke-width': 10, opacity: .07,
+      'stroke-linecap': 'round', filter: 'url(#glow-soft)',
+    }));
+    // 실선 점선
+    layer.appendChild(makeSVG('line', {
+      x1: f.x, y1: f.y, x2: t.x, y2: t.y,
+      stroke: color, 'stroke-width': 2, opacity: .8,
+      'stroke-linecap': 'round', 'stroke-dasharray': '7,5',
+    }));
+  }
+  // 출발 · 도착 마커
+  const sp = NP[nodeIds[0]];
+  layer.appendChild(makeSVG('circle',
+    { cx: sp.x, cy: sp.y, r: 7, fill: color, opacity: .9 }));
+  const ep = NP[nodeIds.at(-1)];
+  layer.appendChild(makeSVG('circle',
+    { cx: ep.x, cy: ep.y, r: 7, fill: 'none',
+      stroke: color, 'stroke-width': 2.5, opacity: .9 }));
+}
+
+function clearPaths() {
+  for (let i = 0; i < MAX_ROBOTS; i++) {
+    const l = $(`layer-path-${i}`);
+    if (l) l.innerHTML = '';
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  로봇 SVG
+// ═══════════════════════════════════════════════════════════════
+function createRobotSVGs() {
+  const layer = $('robot-layer');
+  layer.innerHTML = '';
+  for (let i = 0; i < robotCount; i++) {
+    const color = ROBOT_COLORS[i];
+    const g = makeSVG('g', {
+      id: `robot-svg-${i}`,
+      transform: 'translate(-999,-999)',
+      style: 'pointer-events:none',
+    });
+    g.appendChild(makeSVG('circle',
+      { r: 20, fill: color, opacity: .08, filter: 'url(#glow-soft)' }));
+    g.appendChild(makeSVG('circle', { r: 11, fill: color, opacity: .2 }));
+    g.appendChild(makeSVG('circle',
+      { r: 8, fill: color, stroke: '#060c18', 'stroke-width': 2 }));
+    g.appendChild(makeSVG('text',
+      { y: 3, 'text-anchor': 'middle', fill: '#000',
+        'font-size': 7, 'font-weight': 800 }, `R${i + 1}`));
+    layer.appendChild(g);
+  }
+}
+
+function moveRobot(i, x, y) {
+  const g = $(`robot-svg-${i}`);
+  if (g) g.setAttribute('transform', `translate(${x},${y})`);
+}
+
+function setWaiting(i, on) {
+  const g = $(`robot-svg-${i}`);
+  if (!g) return;
+  g.querySelectorAll('circle').forEach(c =>
+    c.classList.toggle('robot-waiting', on));
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  로봇 수 선택 · 헤더 배지 · 카드 UI
+// ═══════════════════════════════════════════════════════════════
+function initCountButtons() {
+  const row = $('count-row');
+  row.innerHTML = '';
+  for (let i = 1; i <= MAX_ROBOTS; i++) {
+    const btn = document.createElement('button');
+    btn.className = 'count-btn';
+    btn.textContent = i;
+    btn.onclick = () => setCount(i);
+    row.appendChild(btn);
+  }
+}
+
+function setCount(n) {
+  robotCount = n;
+  $('count-row').querySelectorAll('.count-btn').forEach((btn, i) =>
+    btn.classList.toggle('on', i + 1 === n));
+  renderRobotCards();
+  renderHeaderBadges();
+  clearSim();
+}
+
+function renderHeaderBadges() {
+  const container = $('header-badges');
+  container.innerHTML = '';
+  for (let i = 0; i < robotCount; i++) {
+    const color = ROBOT_COLORS[i];
+    const badge = document.createElement('div');
+    badge.className = 'badge';
+    badge.id = `badge-r${i + 1}`;
+    badge.style.cssText =
+      `color:${color};border-color:${color};background:${color}18`;
+    badge.innerHTML =
+      `<div class="badge-dot" style="background:${color}"></div>
+       <span id="badge-r${i+1}-text">R${i+1} IDLE</span>`;
+    container.appendChild(badge);
+  }
+}
+
+function setBadge(i, text) {
+  const el = $(`badge-r${i + 1}-text`);
+  if (el) el.textContent = `R${i + 1} ${text}`;
+}
+
+// 기본 출발·도착 자동 선택 (엔드포인트 목록 기반)
+function getDefault(i) {
+  const entryNode = endpointNodes.find(n => n.zone === 'entry');
+  const exitNode  = endpointNodes.find(n => n.zone === 'exit');
+  const slots     = endpointNodes.filter(n => n.zone === 'slot');
+  return {
+    start: i % 2 === 0 ? entryNode?.id : exitNode?.id,
+    end:   slots[i % slots.length]?.id,
+  };
+}
+
+function renderRobotCards() {
+  const container = $('robot-cards');
+  container.innerHTML = '';
+  for (let i = 0; i < robotCount; i++) {
+    const color = ROBOT_COLORS[i];
+    const def   = getDefault(i);
+    const card  = document.createElement('div');
+    card.className = 'robot-card';
+    card.style.borderLeft = `3px solid ${color}`;
+    card.style.marginBottom = '10px';
+    card.innerHTML = `
+      <div class="rcard-header">
+        <div class="rcard-dot"
+             style="background:${color};box-shadow:0 0 8px ${color}"></div>
+        <span>ROBOT ${i + 1}</span>
+      </div>
+      <div class="field">
+        <span class="field-label">출발</span>
+        <select id="r${i+1}-s">${optionsHTML(def.start)}</select>
+      </div>
+      <div class="field" style="margin-bottom:0">
+        <span class="field-label">도착</span>
+        <select id="r${i+1}-e">${optionsHTML(def.end)}</select>
+      </div>`;
+    container.appendChild(card);
+  }
+}
+
+function optionsHTML(defaultVal) {
+  return endpointNodes.map(n =>
+    `<option value="${n.id}" ${n.id == defaultVal ? 'selected' : ''}>
+       ${n.id} — ${n.label}
+     </option>`
+  ).join('');
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  시뮬레이션 초기화
+// ═══════════════════════════════════════════════════════════════
+function clearSim() {
+  if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+  clearPaths();
+  const rl = $('robot-layer');
+  if (rl) rl.innerHTML = '';
+  $('result-block').style.display = 'none';
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  위치 보간
+// ═══════════════════════════════════════════════════════════════
+function posAt(timing, nodeIds, t) {
+  for (let i = 0; i < timing.length - 1; i++) {
+    const curr = timing[i], next = timing[i + 1];
+    if (t >= curr.t_arrive && t < next.t_arrive) {
+      const dur = next.t_arrive - curr.t_arrive;
+      const p   = dur > 0 ? easeInOut((t - curr.t_arrive) / dur) : 1;
+      const f   = NP[curr.node_id], to = NP[next.node_id];
+      if (!f || !to) return NP[curr.node_id] ?? { x: 0, y: 0 };
+      return { x: lerp(f.x, to.x, p), y: lerp(f.y, to.y, p) };
+    }
+  }
+  return NP[timing.at(-1)?.node_id ?? nodeIds.at(-1)] ?? { x: 0, y: 0 };
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  시뮬레이션 실행
+// ═══════════════════════════════════════════════════════════════
+async function run() {
+  clearSim();
+
+  const body = [];
+  for (let i = 0; i < robotCount; i++) {
+    body.push({
+      robot_id: `R${i + 1}`,
+      start: parseInt($(`r${i + 1}-s`).value),
+      end:   parseInt($(`r${i + 1}-e`).value),
+    });
+  }
+
+  const res  = await fetch('/api/multi-path-n?speed=60', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (data.error) { showError(data.error); return; }
+
+  const robots = data.robots;
+
+  // 경로 레이어 + 로봇 SVG 생성
+  createRobotSVGs();
+  robots.forEach((r, i) =>
+    drawPath(`layer-path-${i}`, r.node_ids, ROBOT_COLORS[i]));
+
+  showResult(robots);
+
+  // 애니메이션
+  const maxT = Math.max(...robots.map(r => r.timing.at(-1).t_depart));
+  const t0   = performance.now();
+
+  function tick(now) {
+    const sim = ((now - t0) / 1000) * ANIM_SCALE;
+    if (sim > maxT + 3) {
+      robots.forEach((_, i) => { setBadge(i, 'DONE'); setWaiting(i, false); });
+      return;
+    }
+
+    robots.forEach((r, i) => {
+      if (sim < r.t_start) {
+        // 출발 전 — 시작 노드에서 pulsing 대기
+        const sp = NP[r.node_ids[0]];
+        moveRobot(i, sp.x, sp.y);
+        setWaiting(i, true);
+        setBadge(i, 'WAITING');
+      } else {
+        setWaiting(i, false);
+        setBadge(i, 'MOVING');
+        const p = posAt(r.timing, r.node_ids, sim);
+        moveRobot(i, p.x, p.y);
+      }
+    });
+
+    rafId = requestAnimationFrame(tick);
+  }
+  rafId = requestAnimationFrame(tick);
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  결과 패널
+// ═══════════════════════════════════════════════════════════════
+function showResult(robots) {
+  $('result-block').style.display = 'block';
+  const nodeMap = Object.fromEntries(graphData.nodes.map(n => [n.id, n]));
+  const anyConflict = robots.some(r => r.conflict_detected);
+
+  let html = anyConflict
+    ? `<div class="result-chip chip-warn">⚡ 충돌 감지 — 일부 로봇 출발 지연</div>`
+    : `<div class="result-chip chip-ok">✓ 충돌 없음</div>`;
+
+  robots.forEach((r, i) => {
+    const color = ROBOT_COLORS[i];
+    const wait  = r.conflict_detected
+      ? `<span style="color:var(--warn);font-size:10px;margin-left:6px;">
+           +${r.wait_seconds}s 대기
+         </span>` : '';
+    html += `
+      <div style="font-size:10px;color:var(--muted);font-weight:700;
+                  letter-spacing:1px;margin:10px 0 6px;display:flex;align-items:center;">
+        <span style="display:inline-block;width:8px;height:8px;border-radius:50%;
+                     background:${color};margin-right:6px;box-shadow:0 0 6px ${color}"></span>
+        ${r.robot_id} — ${r.path.length}개 노드${wait}
+      </div>
+      <div class="path-list">
+        ${r.path.map((p, idx) => {
+          const n  = nodeMap[p.apriltag_id];
+          const tm = r.timing?.[idx];
+          return `<div class="path-step">
+            <div class="step-idx" style="background:${color}">${idx + 1}</div>
+            <span class="step-name">${n?.label ?? p.apriltag_id}</span>
+            ${tm ? `<span class="step-time">${tm.t_arrive.toFixed(1)}s</span>` : ''}
+          </div>`;
+        }).join('')}
+      </div>`;
+  });
+
+  $('result-body').innerHTML = html;
+}
+
+function showError(msg) {
+  $('result-block').style.display = 'block';
+  $('result-body').innerHTML =
+    `<div style="color:var(--danger);font-size:12px;font-weight:700;">⚠ ${msg}</div>`;
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  초기화
+// ═══════════════════════════════════════════════════════════════
+loadGraph();
+</script>
+</body>
+</html>
