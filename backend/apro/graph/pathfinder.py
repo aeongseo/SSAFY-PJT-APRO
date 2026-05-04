@@ -1,15 +1,16 @@
+import math
 from typing import Any
 
 import networkx as nx
 import redis
 
-from services.reservation import check_conflict, reserve_path
+from services.reservation import check_conflict
 
 
 # 충돌 발생 시 대기 후 재시도하는 최대 횟수
 MAX_RETRY: int = 5
 
-# 한 번 재시도할 때마다 대기할 시간 (초)
+# 한 번 재시도할 때마다 t_start를 미루는 시간 (초)
 WAIT_STEP: float = 1.0
 
 
@@ -53,7 +54,50 @@ def serialize_path(G: nx.Graph, node_ids: list[int]) -> list[dict[str, Any]]:
     ]
 
 
-def find_path_with_reservation(
+def check_path_conflict(
+    r: redis.Redis,
+    robot_id: str,
+    serialized: list[dict[str, Any]],
+    t_start: float,
+    speed: float,
+) -> bool:
+    """
+    직렬화된 경로 전체를 순회하며 다른 로봇의 예약과 충돌하는지 확인한다.
+
+    각 노드의 예상 도착 시각(t_arrive)과 출발 시각(t_depart)을 계산해
+    check_conflict()에 전달한다.
+
+    - 노드 간 이동 시간 = 유클리드 거리 / speed
+    - 마지막 노드는 60초 점유로 고정 (주차 완료 대기 시간)
+
+    반환값: True = 충돌 있음, False = 충돌 없음
+    """
+    t_arrive = t_start
+
+    for i, node in enumerate(serialized):
+        node_id = node["apriltag_id"]
+
+        if i < len(serialized) - 1:
+            # 현재 노드 → 다음 노드까지의 유클리드 거리로 이동 시간 계산
+            nxt = serialized[i + 1]
+            dist = math.sqrt(
+                (nxt["pos_x"] - node["pos_x"]) ** 2
+                + (nxt["pos_y"] - node["pos_y"]) ** 2
+            )
+            t_depart = t_arrive + dist / speed
+        else:
+            # 마지막 노드(목적지)는 60초 점유로 고정
+            t_depart = t_arrive + 60.0
+
+        if check_conflict(r, node_id, robot_id, t_arrive, t_depart):
+            return True  # 충돌 발생
+
+        t_arrive = t_depart
+
+    return False  # 충돌 없음
+
+
+def find_path_without_conflict(
     G: nx.Graph,
     r: redis.Redis,
     robot_id: str,
@@ -61,56 +105,40 @@ def find_path_with_reservation(
     end: int,
     t_start: float,
     speed: float,
-) -> list[dict[str, Any]]:
+) -> tuple[list[dict[str, Any]], float]:
     """
-    충돌 회피를 포함한 경로 탐색 함수.
+    충돌 없는 경로를 탐색하고, 실제 출발 시각(t_confirmed)을 함께 반환한다.
 
-    1. Dijkstra로 최단 경로를 계산한다.
-    2. 경로 상 각 노드의 예상 점유 시간을 계산하여 Redis 예약과 충돌하는지 검사한다.
-    3. 충돌이 없으면 예약을 등록하고 직렬화된 경로를 반환한다.
-    4. 충돌이 있으면 출발 시각을 WAIT_STEP만큼 미뤄 재시도한다 (최대 MAX_RETRY회).
-    5. MAX_RETRY 초과 시 RuntimeError를 발생시킨다.
+    [변경 이유]
+    기존에는 경로 계산과 동시에 reserve_path()를 호출했으나,
+    서버가 경로를 계산하는 시각과 로봇이 실제로 이동을 시작하는 시각이 다르다.
+    (MQTT 전송 지연 + 로봇 수신 처리 시간)
+    예약을 이 시점에 등록하면 실제 점유 시간과 어긋나 충돌 판정이 부정확해진다.
 
-    반환값: serialize_path() 포맷의 딕셔너리 리스트
+    [해결 방법]
+    이 함수는 충돌 여부 확인만 수행하고, reserve_path() 호출은 하지 않는다.
+    실제 예약 등록은 로봇이 MQTT task/ack → received를 보내는 시점에
+    MQTT 핸들러에서 reserve_path()를 호출한다.
+
+    반환값:
+      - serialized  : serialize_path() 포맷의 경로 리스트
+      - t_confirmed : 충돌 없이 확정된 출발 시각 (MQTT received 수신 시 reserve_path에 전달)
+
+    예외:
+      - ValueError         : 유효하지 않은 노드 ID
+      - nx.NetworkXNoPath  : 경로 없음
+      - RuntimeError       : MAX_RETRY 초과 후에도 충돌 해소 불가
     """
-    import math
-
     node_ids = find_path(G, start, end)
     serialized = serialize_path(G, node_ids)
 
     for attempt in range(MAX_RETRY):
-        # 현재 시도의 출발 시각 (대기할수록 뒤로 밀림)
+        # 재시도할수록 출발 시각을 WAIT_STEP씩 뒤로 밀어 다른 로봇과 시간 간격을 확보
         t_current = t_start + attempt * WAIT_STEP
 
-        # 각 노드의 예상 도착·출발 시각을 계산하며 충돌 여부 확인
-        conflict_found = False
-        t_arrive = t_current
-
-        for i, node in enumerate(serialized):
-            node_id = node["apriltag_id"]
-
-            if i < len(serialized) - 1:
-                nxt = serialized[i + 1]
-                dist = math.sqrt(
-                    (nxt["pos_x"] - node["pos_x"]) ** 2
-                    + (nxt["pos_y"] - node["pos_y"]) ** 2
-                )
-                t_depart = t_arrive + dist / speed
-            else:
-                # 마지막 노드는 reserve_path와 동일하게 60초 점유
-                t_depart = t_arrive + 60.0
-
-            if check_conflict(r, node_id, robot_id, t_arrive, t_depart):
-                # 충돌이 발생한 노드가 있으면 대기 후 전체 경로를 재검사
-                conflict_found = True
-                break
-
-            t_arrive = t_depart
-
-        if not conflict_found:
-            # 충돌이 없으므로 예약을 확정하고 경로 반환
-            reserve_path(r, robot_id, serialized, t_current, speed)
-            return serialized
+        if not check_path_conflict(r, robot_id, serialized, t_current, speed):
+            # 충돌 없음 → 경로와 확정 출발 시각 반환 (예약은 등록하지 않음)
+            return serialized, t_current
 
     raise RuntimeError(
         f"로봇 {robot_id}: {MAX_RETRY}회 재시도 후에도 충돌 없는 경로를 찾지 못했습니다."
