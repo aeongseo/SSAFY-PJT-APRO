@@ -2,7 +2,7 @@ import os
 from contextlib import asynccontextmanager
 
 import redis
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from dotenv import load_dotenv
 
 from database import SessionLocal, init_db
@@ -17,7 +17,7 @@ async def lifespan(app: FastAPI):
     # 1. DB 초기화
     init_db()
 
-    # 2. 그래프 빌드 (builder.py 사용)
+    # 2. 그래프 빌드
     db = SessionLocal()
     try:
         app.state.graph = build_graph(db)
@@ -25,9 +25,11 @@ async def lifespan(app: FastAPI):
     finally:
         db.close()
 
+    # 3. Redis 연결
+    app.state.redis = redis.from_url(os.getenv("REDIS_URL", "redis://redis:6379"))
+
     yield  # 앱 실행
 
-    # 앱 종료 시 정리 (필요 시)
     print("🛑 Shutting down...")
 
 # FastAPI 앱 생성
@@ -36,19 +38,17 @@ app = FastAPI(
     lifespan=lifespan
 )
 
-# Redis 연결 (global)
-r = redis.from_url(os.getenv("REDIS_URL", "redis://redis:6379"))
-
 # Router 등록
 app.include_router(parking_router)
 
+
 # Health Check
 @app.get("/health")
-async def health():
+async def health(request: Request):
     return {
         "status": "healthy",
-        "graph_loaded": hasattr(app.state, "graph"),
-        "redis_connected": r.ping()
+        "graph_loaded": hasattr(request.app.state, "graph"),
+        "redis_connected": request.app.state.redis.ping(),
     }
 
 @app.get("/")

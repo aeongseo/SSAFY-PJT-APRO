@@ -1,44 +1,43 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
-from schemas.parking import ParkingEntryRequest, ParkingResponse
+
 from database import get_db
 from models.parking_record import ParkingRecord
-from models.parking_slot import ParkingSlot
-from services.slot_assignment import SlotAssignmentService
-from graph.builder import GraphBuilder
-from services.reservation import ReservationService
+from schemas.parking import ParkingEntryRequest, ParkingResponse
+from services.slot_assignment import assign_best_slot
 
 router = APIRouter(prefix="/parking", tags=["parking"])
 
+
 @router.post("/entry", response_model=ParkingResponse)
 def entry_parking(
-    request: ParkingEntryRequest,
+    request: Request,
+    body: ParkingEntryRequest,
     db: Session = Depends(get_db),
-    graph_builder: GraphBuilder = Depends(lambda: GraphBuilder()),
-    reservation_service: ReservationService = Depends(lambda: ReservationService(db))
 ):
     """입차 요청"""
-    slot_service = SlotAssignmentService(db, graph_builder, reservation_service)
+    G = request.app.state.graph
+    r = request.app.state.redis
 
     try:
-        slot, path = slot_service.assign_best_slot(
-            license_plate=request.license_plate,
-            robot_id="ROBOT-A"   # TODO: 실제 robot_id 전달 로직 추가
+        slot, path = assign_best_slot(
+            db=db,
+            G=G,
+            r=r,
+            robot_code="ROBOT-A",  # TODO: 실제 로봇 선택 로직 추가
         )
-    except Exception as e:
+    except RuntimeError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
     record = ParkingRecord(
-        license_plate=request.license_plate,
+        license_plate=body.license_plate,
         slot_id=slot.id,
         entry_status="confirmed",
-        parking_status="assigned"
+        parking_status="assigned",
     )
     db.add(record)
-    db.commit()
-    db.refresh(record)
-
     slot.status = "reserved"
     db.commit()
+    db.refresh(record)
 
     return record
