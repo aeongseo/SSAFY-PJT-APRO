@@ -41,38 +41,52 @@
 
 /* Private variables ---------------------------------------------------------*/
 TIM_HandleTypeDef htim2;
-TIM_HandleTypeDef htim3;
 TIM_HandleTypeDef htim5;
 TIM_HandleTypeDef htim14;
 
 /* USER CODE BEGIN PV */
-
+volatile int32_t encoder_fl_count = 0;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
 void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
 static void MX_TIM2_Init(void);
-static void MX_TIM3_Init(void);
 static void MX_TIM5_Init(void);
 static void MX_TIM14_Init(void);
 /* USER CODE BEGIN PFP */
-void FrontMotor_Forward(uint16_t duty);
-void FrontMotor_Backward(uint16_t duty);
-void FrontMotor_Stop(void);
-
-void RearMotor_Forward(uint16_t duty);
-void RearMotor_Backward(uint16_t duty);
-void RearMotor_Stop(void);
-
-void Robot_Forward(uint16_t duty);
-void Robot_Backward(uint16_t duty);
-void Robot_Stop(void);
-
+void motor_m1_set(int speed);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+
+
+void motor_m1_set(int speed)
+{
+  if (speed > 999) speed = 999;
+  if (speed < -999) speed = -999;
+
+  if (speed > 0)
+  {
+    HAL_GPIO_WritePin(GPIOC, GPIO_PIN_4, GPIO_PIN_SET);    // AIN1
+    HAL_GPIO_WritePin(GPIOC, GPIO_PIN_5, GPIO_PIN_RESET);  // AIN2
+    __HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_1, speed);
+  }
+  else if (speed < 0)
+  {
+    HAL_GPIO_WritePin(GPIOC, GPIO_PIN_4, GPIO_PIN_RESET);  // AIN1
+    HAL_GPIO_WritePin(GPIOC, GPIO_PIN_5, GPIO_PIN_SET);    // AIN2
+    __HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_1, -speed);
+  }
+  else
+  {
+    HAL_GPIO_WritePin(GPIOC, GPIO_PIN_4, GPIO_PIN_RESET);
+    HAL_GPIO_WritePin(GPIOC, GPIO_PIN_5, GPIO_PIN_RESET);
+    __HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_1, 0);
+  }
+}
+
 
 /* USER CODE END 0 */
 
@@ -106,47 +120,35 @@ int main(void)
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
   MX_TIM2_Init();
-  MX_TIM3_Init();
   MX_TIM5_Init();
   MX_TIM14_Init();
   /* USER CODE BEGIN 2 */
-  // 앞왼쪽 FL 모터 PWM 시작
-  HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_1);
-
-  // 앞오른쪽 FR 모터 PWM 시작
-  HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_3);
-
-  // 뒤왼쪽 RL 모터 PWM 시작
-  HAL_TIM_PWM_Start(&htim14, TIM_CHANNEL_1);
-
-  // 뒤오른쪽 RR 모터 PWM 시작
-  HAL_TIM_PWM_Start(&htim5, TIM_CHANNEL_2);
+  HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_1);
+  motor_m1_set(0);
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
-  /* USER CODE BEGIN WHILE */
   while (1)
   {
-    Robot_Forward(30);
+    motor_m1_set(500);
     HAL_Delay(2000);
 
-    Robot_Stop();
+    motor_m1_set(0);
     HAL_Delay(1000);
 
-    Robot_Backward(30);
+    motor_m1_set(-500);
     HAL_Delay(2000);
 
-    Robot_Stop();
+    motor_m1_set(0);
     HAL_Delay(1000);
+
+    /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
   }
   /* USER CODE END 3 */
-    /* USER CODE BEGIN 3 */
-  }
-  /* USER CODE END 3 */
-
+}
 
 /**
   * @brief System Clock Configuration
@@ -214,9 +216,9 @@ static void MX_TIM2_Init(void)
 
   /* USER CODE END TIM2_Init 1 */
   htim2.Instance = TIM2;
-  htim2.Init.Prescaler = 83;
+  htim2.Init.Prescaler = 15;
   htim2.Init.CounterMode = TIM_COUNTERMODE_UP;
-  htim2.Init.Period = 99;
+  htim2.Init.Period = 999;
   htim2.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
   htim2.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
   if (HAL_TIM_PWM_Init(&htim2) != HAL_OK)
@@ -233,7 +235,7 @@ static void MX_TIM2_Init(void)
   sConfigOC.Pulse = 0;
   sConfigOC.OCPolarity = TIM_OCPOLARITY_HIGH;
   sConfigOC.OCFastMode = TIM_OCFAST_DISABLE;
-  if (HAL_TIM_PWM_ConfigChannel(&htim2, &sConfigOC, TIM_CHANNEL_3) != HAL_OK)
+  if (HAL_TIM_PWM_ConfigChannel(&htim2, &sConfigOC, TIM_CHANNEL_1) != HAL_OK)
   {
     Error_Handler();
   }
@@ -241,55 +243,6 @@ static void MX_TIM2_Init(void)
 
   /* USER CODE END TIM2_Init 2 */
   HAL_TIM_MspPostInit(&htim2);
-
-}
-
-/**
-  * @brief TIM3 Initialization Function
-  * @param None
-  * @retval None
-  */
-static void MX_TIM3_Init(void)
-{
-
-  /* USER CODE BEGIN TIM3_Init 0 */
-
-  /* USER CODE END TIM3_Init 0 */
-
-  TIM_MasterConfigTypeDef sMasterConfig = {0};
-  TIM_OC_InitTypeDef sConfigOC = {0};
-
-  /* USER CODE BEGIN TIM3_Init 1 */
-
-  /* USER CODE END TIM3_Init 1 */
-  htim3.Instance = TIM3;
-  htim3.Init.Prescaler = 83;
-  htim3.Init.CounterMode = TIM_COUNTERMODE_UP;
-  htim3.Init.Period = 99;
-  htim3.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
-  htim3.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
-  if (HAL_TIM_PWM_Init(&htim3) != HAL_OK)
-  {
-    Error_Handler();
-  }
-  sMasterConfig.MasterOutputTrigger = TIM_TRGO_RESET;
-  sMasterConfig.MasterSlaveMode = TIM_MASTERSLAVEMODE_DISABLE;
-  if (HAL_TIMEx_MasterConfigSynchronization(&htim3, &sMasterConfig) != HAL_OK)
-  {
-    Error_Handler();
-  }
-  sConfigOC.OCMode = TIM_OCMODE_PWM1;
-  sConfigOC.Pulse = 0;
-  sConfigOC.OCPolarity = TIM_OCPOLARITY_HIGH;
-  sConfigOC.OCFastMode = TIM_OCFAST_DISABLE;
-  if (HAL_TIM_PWM_ConfigChannel(&htim3, &sConfigOC, TIM_CHANNEL_1) != HAL_OK)
-  {
-    Error_Handler();
-  }
-  /* USER CODE BEGIN TIM3_Init 2 */
-
-  /* USER CODE END TIM3_Init 2 */
-  HAL_TIM_MspPostInit(&htim3);
 
 }
 
@@ -307,7 +260,6 @@ static void MX_TIM5_Init(void)
 
   TIM_ClockConfigTypeDef sClockSourceConfig = {0};
   TIM_MasterConfigTypeDef sMasterConfig = {0};
-  TIM_OC_InitTypeDef sConfigOC = {0};
 
   /* USER CODE BEGIN TIM5_Init 1 */
 
@@ -327,28 +279,15 @@ static void MX_TIM5_Init(void)
   {
     Error_Handler();
   }
-  if (HAL_TIM_PWM_Init(&htim5) != HAL_OK)
-  {
-    Error_Handler();
-  }
   sMasterConfig.MasterOutputTrigger = TIM_TRGO_RESET;
   sMasterConfig.MasterSlaveMode = TIM_MASTERSLAVEMODE_DISABLE;
   if (HAL_TIMEx_MasterConfigSynchronization(&htim5, &sMasterConfig) != HAL_OK)
   {
     Error_Handler();
   }
-  sConfigOC.OCMode = TIM_OCMODE_PWM1;
-  sConfigOC.Pulse = 0;
-  sConfigOC.OCPolarity = TIM_OCPOLARITY_HIGH;
-  sConfigOC.OCFastMode = TIM_OCFAST_DISABLE;
-  if (HAL_TIM_PWM_ConfigChannel(&htim5, &sConfigOC, TIM_CHANNEL_2) != HAL_OK)
-  {
-    Error_Handler();
-  }
   /* USER CODE BEGIN TIM5_Init 2 */
 
   /* USER CODE END TIM5_Init 2 */
-  HAL_TIM_MspPostInit(&htim5);
 
 }
 
@@ -364,8 +303,6 @@ static void MX_TIM14_Init(void)
 
   /* USER CODE END TIM14_Init 0 */
 
-  TIM_OC_InitTypeDef sConfigOC = {0};
-
   /* USER CODE BEGIN TIM14_Init 1 */
 
   /* USER CODE END TIM14_Init 1 */
@@ -379,22 +316,9 @@ static void MX_TIM14_Init(void)
   {
     Error_Handler();
   }
-  if (HAL_TIM_PWM_Init(&htim14) != HAL_OK)
-  {
-    Error_Handler();
-  }
-  sConfigOC.OCMode = TIM_OCMODE_PWM1;
-  sConfigOC.Pulse = 0;
-  sConfigOC.OCPolarity = TIM_OCPOLARITY_HIGH;
-  sConfigOC.OCFastMode = TIM_OCFAST_DISABLE;
-  if (HAL_TIM_PWM_ConfigChannel(&htim14, &sConfigOC, TIM_CHANNEL_1) != HAL_OK)
-  {
-    Error_Handler();
-  }
   /* USER CODE BEGIN TIM14_Init 2 */
 
   /* USER CODE END TIM14_Init 2 */
-  HAL_TIM_MspPostInit(&htim14);
 
 }
 
@@ -411,39 +335,18 @@ static void MX_GPIO_Init(void)
   /* USER CODE END MX_GPIO_Init_1 */
 
   /* GPIO Ports Clock Enable */
-  __HAL_RCC_GPIOC_CLK_ENABLE();
   __HAL_RCC_GPIOA_CLK_ENABLE();
-  __HAL_RCC_GPIOB_CLK_ENABLE();
+  __HAL_RCC_GPIOC_CLK_ENABLE();
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_0|GPIO_PIN_1, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_4|GPIO_PIN_5, GPIO_PIN_RESET);
 
-  /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_4|GPIO_PIN_8|GPIO_PIN_9|GPIO_PIN_10, GPIO_PIN_RESET);
-
-  /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_0|GPIO_PIN_5, GPIO_PIN_RESET);
-
-  /*Configure GPIO pins : PC0 PC1 */
-  GPIO_InitStruct.Pin = GPIO_PIN_0|GPIO_PIN_1;
+  /*Configure GPIO pins : PC4 PC5 */
+  GPIO_InitStruct.Pin = GPIO_PIN_4|GPIO_PIN_5;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
-
-  /*Configure GPIO pins : PA4 PA8 PA9 PA10 */
-  GPIO_InitStruct.Pin = GPIO_PIN_4|GPIO_PIN_8|GPIO_PIN_9|GPIO_PIN_10;
-  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
-
-  /*Configure GPIO pins : PB0 PB5 */
-  GPIO_InitStruct.Pin = GPIO_PIN_0|GPIO_PIN_5;
-  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
 
   /* USER CODE BEGIN MX_GPIO_Init_2 */
 
@@ -452,127 +355,142 @@ static void MX_GPIO_Init(void)
 
 /* USER CODE BEGIN 4 */
 
-void FrontMotor_Forward(uint16_t duty)
-{
-  if (duty > 99)
-  {
-    duty = 99;
-  }
-
-  // FL 정방향
-  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_8, GPIO_PIN_SET);    // AIN1
-  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_9, GPIO_PIN_RESET);  // AIN2
-
-  // FR 정방향
-  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_10, GPIO_PIN_SET);   // BIN1
-  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_5, GPIO_PIN_RESET);  // BIN2
-
-  // 속도 설정
-  __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_1, duty);  // FL
-  __HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_3, duty);  // FR
-}
-
-void FrontMotor_Backward(uint16_t duty)
-{
-  if (duty > 99)
-  {
-    duty = 99;
-  }
-
-  // FL 역방향
-  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_8, GPIO_PIN_RESET);  // AIN1
-  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_9, GPIO_PIN_SET);    // AIN2
-
-  // FR 역방향
-  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_10, GPIO_PIN_RESET); // BIN1
-  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_5, GPIO_PIN_SET);    // BIN2
-
-  // 속도 설정
-  __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_1, duty);  // FL
-  __HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_3, duty);  // FR
-}
-
-void FrontMotor_Stop(void)
-{
-  // PWM 0으로 정지
-  __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_1, 0);
-  __HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_3, 0);
-
-  // 방향핀도 LOW로 정리
-  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_8, GPIO_PIN_RESET);
-  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_9, GPIO_PIN_RESET);
-  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_10, GPIO_PIN_RESET);
-  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_5, GPIO_PIN_RESET);
-}
-void RearMotor_Forward(uint16_t duty)
-{
-  if (duty > 99)
-  {
-    duty = 99;
-  }
-
-  // RL 정방향
-  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_4, GPIO_PIN_SET);    // RL AIN1
-  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_0, GPIO_PIN_RESET);  // RL AIN2
-
-  // RR 정방향
-  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_1, GPIO_PIN_SET);    // RR BIN1
-  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_0, GPIO_PIN_RESET);  // RR BIN2
-
-  // 속도 설정
-  __HAL_TIM_SET_COMPARE(&htim14, TIM_CHANNEL_1, duty);  // RL PWM
-  __HAL_TIM_SET_COMPARE(&htim5, TIM_CHANNEL_2, duty);   // RR PWM
-}
-
-void RearMotor_Backward(uint16_t duty)
-{
-  if (duty > 99)
-  {
-    duty = 99;
-  }
-
-  // RL 역방향
-  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_4, GPIO_PIN_RESET);  // RL AIN1
-  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_0, GPIO_PIN_SET);    // RL AIN2
-
-  // RR 역방향
-  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_1, GPIO_PIN_RESET);  // RR BIN1
-  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_0, GPIO_PIN_SET);    // RR BIN2
-
-  // 속도 설정
-  __HAL_TIM_SET_COMPARE(&htim14, TIM_CHANNEL_1, duty);  // RL PWM
-  __HAL_TIM_SET_COMPARE(&htim5, TIM_CHANNEL_2, duty);   // RR PWM
-}
-
-void RearMotor_Stop(void)
-{
-  // PWM 0으로 정지
-  __HAL_TIM_SET_COMPARE(&htim14, TIM_CHANNEL_1, 0);
-  __HAL_TIM_SET_COMPARE(&htim5, TIM_CHANNEL_2, 0);
-
-  // 방향핀 LOW로 정리
-  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_4, GPIO_PIN_RESET);
-  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_0, GPIO_PIN_RESET);
-  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_1, GPIO_PIN_RESET);
-  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_0, GPIO_PIN_RESET);
-}
-void Robot_Forward(uint16_t duty)
-{
-  FrontMotor_Forward(duty);
-  RearMotor_Forward(duty);
-}
-
-void Robot_Backward(uint16_t duty)
-{
-  FrontMotor_Backward(duty);
-  RearMotor_Backward(duty);
-}
-
-void Robot_Stop(void)
-{
-  FrontMotor_Stop();
-  RearMotor_Stop();
-}
+//void FrontMotor_Forward(uint16_t duty)
+//{
+//  if (duty > 99)
+//  {
+//    duty = 99;
+//  }
+//
+//  // FL 정방향
+//  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_8, GPIO_PIN_SET);    // AIN1
+//  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_9, GPIO_PIN_RESET);  // AIN2
+//
+//  // FR 정방향
+//  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_10, GPIO_PIN_SET);   // BIN1
+//  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_5, GPIO_PIN_RESET);  // BIN2
+//
+//  // 속도 설정
+//  __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_1, duty);  // FL
+//  __HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_3, duty);  // FR
+//}
+//
+//void FrontMotor_Backward(uint16_t duty)
+//{
+//  if (duty > 99)
+//  {
+//    duty = 99;
+//  }
+//
+//  // FL 역방향
+//  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_8, GPIO_PIN_RESET);  // AIN1
+//  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_9, GPIO_PIN_SET);    // AIN2
+//
+//  // FR 역방향
+//  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_10, GPIO_PIN_RESET); // BIN1
+//  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_5, GPIO_PIN_SET);    // BIN2
+//
+//  // 속도 설정
+//  __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_1, duty);  // FL
+//  __HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_3, duty);  // FR
+//}
+//
+//void FrontMotor_Stop(void)
+//{
+//  // PWM 0으로 정지
+//  __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_1, 0);
+//  __HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_3, 0);
+//
+//  // 방향핀도 LOW로 정리
+//  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_8, GPIO_PIN_RESET);
+//  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_9, GPIO_PIN_RESET);
+//  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_10, GPIO_PIN_RESET);
+//  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_5, GPIO_PIN_RESET);
+//}
+//void RearMotor_Forward(uint16_t duty)
+//{
+//  if (duty > 99)
+//  {
+//    duty = 99;
+//  }
+//
+//  // RL 정방향
+//  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_4, GPIO_PIN_SET);    // RL AIN1
+//  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_0, GPIO_PIN_RESET);  // RL AIN2
+//
+//  // RR 정방향
+//  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_1, GPIO_PIN_SET);    // RR BIN1
+//  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_0, GPIO_PIN_RESET);  // RR BIN2
+//
+//  // 속도 설정
+//  __HAL_TIM_SET_COMPARE(&htim14, TIM_CHANNEL_1, duty);  // RL PWM
+//  __HAL_TIM_SET_COMPARE(&htim5, TIM_CHANNEL_2, duty);   // RR PWM
+//}
+//
+//void RearMotor_Backward(uint16_t duty)
+//{
+//  if (duty > 99)
+//  {
+//    duty = 99;
+//  }
+//
+//  // RL 역방향
+//  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_4, GPIO_PIN_RESET);  // RL AIN1
+//  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_0, GPIO_PIN_SET);    // RL AIN2
+//
+//  // RR 역방향
+//  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_1, GPIO_PIN_RESET);  // RR BIN1
+//  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_0, GPIO_PIN_SET);    // RR BIN2
+//
+//  // 속도 설정
+//  __HAL_TIM_SET_COMPARE(&htim14, TIM_CHANNEL_1, duty);  // RL PWM
+//  __HAL_TIM_SET_COMPARE(&htim5, TIM_CHANNEL_2, duty);   // RR PWM
+//}
+//
+//void RearMotor_Stop(void)
+//{
+//  // PWM 0으로 정지
+//  __HAL_TIM_SET_COMPARE(&htim14, TIM_CHANNEL_1, 0);
+//  __HAL_TIM_SET_COMPARE(&htim5, TIM_CHANNEL_2, 0);
+//
+//  // 방향핀 LOW로 정리
+//  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_4, GPIO_PIN_RESET);
+//  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_0, GPIO_PIN_RESET);
+//  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_1, GPIO_PIN_RESET);
+//  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_0, GPIO_PIN_RESET);
+//}
+//void Robot_Forward(uint16_t duty)
+//{
+//  FrontMotor_Forward(duty);
+//  RearMotor_Forward(duty);
+//}
+//
+//void Robot_Backward(uint16_t duty)
+//{
+//  FrontMotor_Backward(duty);
+//  RearMotor_Backward(duty);
+//}
+//
+//void Robot_Stop(void)
+//{
+//  FrontMotor_Stop();
+//  RearMotor_Stop();
+//}
+//
+//void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
+//{
+//  if (GPIO_Pin == GPIO_PIN_2)  // PC2 = ENC_FL_A
+//  {
+//    if (HAL_GPIO_ReadPin(GPIOC, GPIO_PIN_3) == GPIO_PIN_SET)
+//    {
+//      encoder_fl_count++;
+//    }
+//    else
+//    {
+//      encoder_fl_count--;
+//    }
+//  }
+//}
 
 /* USER CODE END 4 */
 
