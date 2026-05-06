@@ -17,11 +17,14 @@ def entry_parking(
     graph_builder: GraphBuilder = Depends(lambda: GraphBuilder()),
     reservation_service: ReservationService = Depends(lambda: ReservationService(db))
 ):
-    """입차 요청 - 슬롯 배정 + 경로 생성"""
+    """입차 요청"""
     slot_service = SlotAssignmentService(db, graph_builder, reservation_service)
 
     try:
-        slot, path = slot_service.assign_best_slot(request.license_plate)
+        slot, path = slot_service.assign_best_slot(
+            license_plate=request.license_plate,
+            robot_id="ROBOT-A"   # TODO: 실제 robot_id 전달 로직 추가
+        )
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
