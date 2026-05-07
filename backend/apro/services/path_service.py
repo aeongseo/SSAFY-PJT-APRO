@@ -4,6 +4,8 @@ from sqlalchemy.orm import Session
 
 from graph.builder import PARKING_COLS
 from graph.pathfinder import find_path_without_conflict
+from models.parking_record import ParkingRecord
+from models.parking_slot import ParkingSlot
 from models.robot import Robot
 from models.robot_task import RobotTask
 
@@ -104,6 +106,56 @@ def plan_entry_tasks(
         RobotTask(robot_id=robot.id, record_id=record_id,
                   task_type="move", destination="slot", seq=3,
                   path=entry_to_slot_path),
+        RobotTask(robot_id=robot.id, record_id=record_id,
+                  task_type="lower", seq=4),
+    ]
+
+    db.add_all(tasks)
+    return tasks
+
+
+def plan_exit_tasks(
+    db: Session,
+    G: nx.Graph,
+    r: redis_lib.Redis,
+    robot: Robot,
+    record_id: int,
+    t_start: float = 0.0,
+    speed: float = 60.0,
+) -> list[RobotTask]:
+    """
+    출차 이벤트용 robot_task 4개를 생성하고 DB에 저장한다.
+    [move→slot, lift, move→exit, lower]
+
+    예외: RuntimeError — record 또는 slot 정보 없음
+    """
+    record = db.query(ParkingRecord).filter(ParkingRecord.id == record_id).first()
+    if record is None:
+        raise RuntimeError(f"parking_record {record_id}를 찾을 수 없습니다.")
+
+    slot = db.query(ParkingSlot).filter(ParkingSlot.id == record.slot_id).first()
+    if slot is None or slot.apriltag_id is None:
+        raise RuntimeError(f"슬롯 정보를 찾을 수 없습니다. (record_id={record_id})")
+
+    slot_node = slot.apriltag_id
+    current_node = _get_robot_current_node(db, robot)
+
+    current_to_slot_path, _ = find_path_without_conflict(
+        G, r, robot.robot_code, current_node, slot_node, t_start, speed
+    )
+    slot_to_exit_path, _ = find_path_without_conflict(
+        G, r, robot.robot_code, slot_node, EXIT_NODE, t_start, speed
+    )
+
+    tasks = [
+        RobotTask(robot_id=robot.id, record_id=record_id,
+                  task_type="move", destination="slot", seq=1,
+                  path=current_to_slot_path),
+        RobotTask(robot_id=robot.id, record_id=record_id,
+                  task_type="lift", seq=2),
+        RobotTask(robot_id=robot.id, record_id=record_id,
+                  task_type="move", destination="exit", seq=3,
+                  path=slot_to_exit_path),
         RobotTask(robot_id=robot.id, record_id=record_id,
                   task_type="lower", seq=4),
     ]
