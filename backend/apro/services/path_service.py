@@ -3,6 +3,8 @@ import redis as redis_lib
 from sqlalchemy.orm import Session
 
 from graph.builder import PARKING_COLS
+import networkx as nx
+
 from graph.pathfinder import find_path_without_conflict
 from models.parking_record import ParkingRecord
 from models.parking_slot import ParkingSlot
@@ -93,9 +95,15 @@ def plan_entry_tasks(
     [move→entry, lift, move→slot, lower]
     """
     current_node = _get_robot_current_node(db, robot)
-    current_to_entry_path, _ = find_path_without_conflict(
-        G, r, robot.robot_code, current_node, ENTRY_NODE, t_start, speed
-    )
+
+    try:
+        current_to_entry_path, _ = find_path_without_conflict(
+            G, r, robot.robot_code, current_node, ENTRY_NODE, t_start, speed
+        )
+    except nx.NetworkXNoPath:
+        raise RuntimeError(
+            f"로봇 {robot.robot_code}: 현재 위치({current_node}) → entry 경로를 찾을 수 없습니다."
+        )
 
     tasks = [
         RobotTask(robot_id=robot.id, record_id=record_id,
@@ -137,15 +145,26 @@ def plan_exit_tasks(
     if slot is None or slot.apriltag_id is None:
         raise RuntimeError(f"슬롯 정보를 찾을 수 없습니다. (record_id={record_id})")
 
-    slot_node = slot.apriltag_id
+    slot_node    = slot.apriltag_id
     current_node = _get_robot_current_node(db, robot)
 
-    current_to_slot_path, _ = find_path_without_conflict(
-        G, r, robot.robot_code, current_node, slot_node, t_start, speed
-    )
-    slot_to_exit_path, _ = find_path_without_conflict(
-        G, r, robot.robot_code, slot_node, EXIT_NODE, t_start, speed
-    )
+    try:
+        current_to_slot_path, _ = find_path_without_conflict(
+            G, r, robot.robot_code, current_node, slot_node, t_start, speed
+        )
+    except nx.NetworkXNoPath:
+        raise RuntimeError(
+            f"로봇 {robot.robot_code}: 현재 위치({current_node}) → 슬롯({slot_node}) 경로를 찾을 수 없습니다."
+        )
+
+    try:
+        slot_to_exit_path, _ = find_path_without_conflict(
+            G, r, robot.robot_code, slot_node, EXIT_NODE, t_start, speed
+        )
+    except nx.NetworkXNoPath:
+        raise RuntimeError(
+            f"로봇 {robot.robot_code}: 슬롯({slot_node}) → exit 경로를 찾을 수 없습니다."
+        )
 
     tasks = [
         RobotTask(robot_id=robot.id, record_id=record_id,
