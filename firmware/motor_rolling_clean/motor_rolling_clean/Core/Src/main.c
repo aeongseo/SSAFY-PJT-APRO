@@ -49,10 +49,40 @@ TIM_HandleTypeDef htim8;
 
 /* USER CODE BEGIN PV */
 // ========== 전역 변수 ==========
+// 현재 타이머 카운터 값
 volatile uint16_t encoder_fl_count = 0;
 volatile uint16_t encoder_fr_count = 0;
 volatile uint16_t encoder_rl_count = 0;
 volatile uint16_t encoder_rr_count = 0;
+
+// 누적 카운트
+volatile int32_t encoder_fl_accum = 0;
+volatile int32_t encoder_fr_accum = 0;
+volatile int32_t encoder_rl_accum = 0;
+volatile int32_t encoder_rr_accum = 0;
+
+// m 단위 거리
+volatile float fl_dist_m = 0.0f;
+volatile float fr_dist_m = 0.0f;
+volatile float rl_dist_m = 0.0f;
+volatile float rr_dist_m = 0.0f;
+
+// 이전 카운터 값
+static uint16_t fl_prev = 0;
+static uint16_t fr_prev = 0;
+static uint16_t rl_prev = 0;
+static uint16_t rr_prev = 0;
+
+// 앞으로 갈 때 value가 줄어들면 -1
+#define FL_ENCODER_SIGN (-1)
+#define FR_ENCODER_SIGN (-1)
+#define RL_ENCODER_SIGN (-1)
+#define RR_ENCODER_SIGN (-1)
+
+// 임시 보정값
+#define WHEEL_DIAMETER_M      0.08f
+#define ENCODER_COUNT_PER_REV 1987.0f
+#define METER_PER_COUNT       ((WHEEL_DIAMETER_M * 3.1415926f) / ENCODER_COUNT_PER_REV)
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -186,7 +216,6 @@ int main(void)
   MX_TIM8_Init();
   /* USER CODE BEGIN 2 */
 
-
   HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_1);  // FL
   HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_3);  // FR
   HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_1);  // RL
@@ -194,21 +223,29 @@ int main(void)
 
   motors_stop_all();
 
-  // 엔코더 초기화
+  // 엔코더 카운터 초기화
   __HAL_TIM_SET_COUNTER(&htim5, 0);  // FL
   __HAL_TIM_SET_COUNTER(&htim3, 0);  // FR
   __HAL_TIM_SET_COUNTER(&htim1, 0);  // RL
   __HAL_TIM_SET_COUNTER(&htim8, 0);  // RR
 
-  HAL_TIM_Encoder_Start(&htim5, TIM_CHANNEL_ALL);  // FL Encoder
-  HAL_TIM_Encoder_Start(&htim3, TIM_CHANNEL_ALL);  // FR Encoder
-  HAL_TIM_Encoder_Start(&htim1, TIM_CHANNEL_ALL);  // RL Encoder
-  HAL_TIM_Encoder_Start(&htim8, TIM_CHANNEL_ALL);  // RR Encoder
+  // 엔코더 시작
+  HAL_TIM_Encoder_Start(&htim5, TIM_CHANNEL_ALL);  // FL
+  HAL_TIM_Encoder_Start(&htim3, TIM_CHANNEL_ALL);  // FR
+  HAL_TIM_Encoder_Start(&htim1, TIM_CHANNEL_ALL);  // RL
+  HAL_TIM_Encoder_Start(&htim8, TIM_CHANNEL_ALL);  // RR
 
+  // 시작 직후 다시 0
   __HAL_TIM_SET_COUNTER(&htim5, 0);
   __HAL_TIM_SET_COUNTER(&htim3, 0);
   __HAL_TIM_SET_COUNTER(&htim1, 0);
   __HAL_TIM_SET_COUNTER(&htim8, 0);
+
+  // 이전값 초기화
+  fl_prev = __HAL_TIM_GET_COUNTER(&htim5);
+  fr_prev = __HAL_TIM_GET_COUNTER(&htim3);
+  rl_prev = __HAL_TIM_GET_COUNTER(&htim1);
+  rr_prev = __HAL_TIM_GET_COUNTER(&htim8);
 
   /* USER CODE END 2 */
 
@@ -216,12 +253,37 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-    encoder_fl_count = __HAL_TIM_GET_COUNTER(&htim5);
-    encoder_fr_count = __HAL_TIM_GET_COUNTER(&htim3);
-    encoder_rl_count = __HAL_TIM_GET_COUNTER(&htim1);
-    encoder_rr_count = __HAL_TIM_GET_COUNTER(&htim8);
+    uint16_t fl_now = __HAL_TIM_GET_COUNTER(&htim5);
+    uint16_t fr_now = __HAL_TIM_GET_COUNTER(&htim3);
+    uint16_t rl_now = __HAL_TIM_GET_COUNTER(&htim1);
+    uint16_t rr_now = __HAL_TIM_GET_COUNTER(&htim8);
 
-    HAL_Delay(100);
+    encoder_fl_count = fl_now;
+    encoder_fr_count = fr_now;
+    encoder_rl_count = rl_now;
+    encoder_rr_count = rr_now;
+
+    int16_t fl_delta = (int16_t)(fl_now - fl_prev);
+    int16_t fr_delta = (int16_t)(fr_now - fr_prev);
+    int16_t rl_delta = (int16_t)(rl_now - rl_prev);
+    int16_t rr_delta = (int16_t)(rr_now - rr_prev);
+
+    fl_prev = fl_now;
+    fr_prev = fr_now;
+    rl_prev = rl_now;
+    rr_prev = rr_now;
+
+    encoder_fl_accum += (int32_t)(FL_ENCODER_SIGN * fl_delta);
+    encoder_fr_accum += (int32_t)(FR_ENCODER_SIGN * fr_delta);
+    encoder_rl_accum += (int32_t)(RL_ENCODER_SIGN * rl_delta);
+    encoder_rr_accum += (int32_t)(RR_ENCODER_SIGN * rr_delta);
+
+    fl_dist_m = encoder_fl_accum * METER_PER_COUNT;
+    fr_dist_m = encoder_fr_accum * METER_PER_COUNT;
+    rl_dist_m = encoder_rl_accum * METER_PER_COUNT;
+    rr_dist_m = encoder_rr_accum * METER_PER_COUNT;
+
+    HAL_Delay(10);
 
     /* USER CODE END WHILE */
 
@@ -302,7 +364,7 @@ static void MX_TIM1_Init(void)
   htim1.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
   htim1.Init.RepetitionCounter = 0;
   htim1.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
-  sConfig.EncoderMode = TIM_ENCODERMODE_TI12;
+  sConfig.EncoderMode = TIM_ENCODERMODE_TI1;
   sConfig.IC1Polarity = TIM_ICPOLARITY_RISING;
   sConfig.IC1Selection = TIM_ICSELECTION_DIRECTTI;
   sConfig.IC1Prescaler = TIM_ICPSC_DIV1;
@@ -404,7 +466,7 @@ static void MX_TIM3_Init(void)
   htim3.Init.Period = 65535;
   htim3.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
   htim3.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
-  sConfig.EncoderMode = TIM_ENCODERMODE_TI12;
+  sConfig.EncoderMode = TIM_ENCODERMODE_TI1;
   sConfig.IC1Polarity = TIM_ICPOLARITY_RISING;
   sConfig.IC1Selection = TIM_ICSELECTION_DIRECTTI;
   sConfig.IC1Prescaler = TIM_ICPSC_DIV1;
@@ -506,7 +568,7 @@ static void MX_TIM5_Init(void)
   htim5.Init.Period = 4294967295;
   htim5.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
   htim5.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
-  sConfig.EncoderMode = TIM_ENCODERMODE_TI12;
+  sConfig.EncoderMode = TIM_ENCODERMODE_TI1;
   sConfig.IC1Polarity = TIM_ICPOLARITY_RISING;
   sConfig.IC1Selection = TIM_ICSELECTION_DIRECTTI;
   sConfig.IC1Prescaler = TIM_ICPSC_DIV1;
@@ -556,7 +618,7 @@ static void MX_TIM8_Init(void)
   htim8.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
   htim8.Init.RepetitionCounter = 0;
   htim8.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
-  sConfig.EncoderMode = TIM_ENCODERMODE_TI12;
+  sConfig.EncoderMode = TIM_ENCODERMODE_TI1;
   sConfig.IC1Polarity = TIM_ICPOLARITY_RISING;
   sConfig.IC1Selection = TIM_ICSELECTION_DIRECTTI;
   sConfig.IC1Prescaler = TIM_ICPSC_DIV1;
