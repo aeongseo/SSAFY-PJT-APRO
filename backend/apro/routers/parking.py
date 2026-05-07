@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 from models.parking_record import ParkingRecord
 from schemas.parking import ParkingEntryRequest, ParkingResponse
-from services.path_service import ENTRY_NODE, plan_entry_tasks
+from services.path_service import ENTRY_NODE, plan_entry_tasks, select_best_robot
 from services.slot_assignment import assign_best_slot
 
 router = APIRouter(prefix="/parking", tags=["parking"])
@@ -21,6 +21,7 @@ def entry_parking(
     r = request.app.state.redis
 
     try:
+        robot = select_best_robot(db=db, G=G, r=r, target_node=ENTRY_NODE)
         slot, path = assign_best_slot(db=db, G=G, r=r, robot_code=robot.robot_code)
     except RuntimeError as e:
         raise HTTPException(status_code=400, detail=str(e))
