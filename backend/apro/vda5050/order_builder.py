@@ -7,8 +7,18 @@ serialize_path() 결과를 VDA5050 order 메시지의 nodes[], edges[]로 변환
 출력 형태:
   nodes: [VDA5050NodeDict, ...]  — sequenceId 1, 3, 5, ...
   edges: [VDA5050EdgeDict, ...]  — sequenceId 2, 4, 6, ...
+
+orderId / orderUpdateId 생성 규칙:
+  - orderId      : UUID v4. 새로운 이동 지시(task)마다 새로 발급한다.
+                   동일한 task를 경로 수정 없이 재전송하는 경우에도 orderId는 유지된다.
+  - orderUpdateId: 같은 orderId 내에서 경로가 수정될 때마다 1씩 증가하는 정수.
+                   최초 발급 시 항상 0. MVP에서는 경로를 수정하지 않으므로 항상 0.
+  - headerId     : 로봇 1대당 독립적으로 단조 증가하는 정수.
+                   프로세스 재시작 시 0으로 초기화해도 무방하다 (로봇이 더 작은 값을 받으면
+                   구버전 메시지로 간주해 무시하므로, 재시작 후 첫 메시지는 항상 수리된다).
 """
 
+import uuid
 from typing import TypedDict
 
 MAP_ID = "apro_map"
@@ -133,3 +143,38 @@ def build_nodes_and_edges(
         (nodes, edges) 튜플
     """
     return build_nodes(serialized_path), build_edges(serialized_path)
+
+
+# ── ID 생성 함수 ─────────────────────────────────────────────────────────────
+
+def new_order_id() -> str:
+    """
+    새로운 이동 지시마다 고유한 orderId(UUID v4)를 발급한다.
+
+    규칙:
+    - robot_task 1건 = order 1건 = orderId 1개
+    - 같은 task를 재전송해도 orderId는 변경하지 않는다
+      (재전송 여부는 orderUpdateId로 구분)
+    - UUID v4는 랜덤 생성이므로 충돌 확률이 사실상 0이다
+    """
+    return str(uuid.uuid4())
+
+
+def next_header_id(current: int) -> int:
+    """
+    headerId를 1 증가시킨다. 로봇 1대당 독립적으로 관리한다.
+
+    규칙:
+    - 프로세스 기동 시 0에서 시작한다
+    - 메시지를 발행할 때마다 호출해 단조 증가를 보장한다
+    - 오버플로 방지를 위해 2^31 - 1 초과 시 0으로 리셋한다
+      (로봇은 headerId가 급격히 감소하면 재시작으로 간주한다)
+
+    Args:
+        current: 직전에 사용한 headerId
+
+    Returns:
+        다음에 사용할 headerId
+    """
+    MAX_HEADER_ID = 2**31 - 1
+    return 0 if current >= MAX_HEADER_ID else current + 1
