@@ -11,6 +11,71 @@ ENTRY_NODE   = 6 * PARKING_COLS + 3
 STANDBY_NODE = 6 * PARKING_COLS + 4  # STANDBY_TOP (기본 대기 위치)
 EXIT_NODE    = 6 * PARKING_COLS + 6
 
+
+def _get_robot_current_node(db: Session, robot: Robot) -> int:
+    """
+    로봇의 마지막 move 태스크 경로 끝 노드를 현재 위치로 반환한다.
+    태스크가 없으면 기본 대기 위치(STANDBY_NODE)를 반환한다.
+    """
+    last_task = (
+        db.query(RobotTask)
+        .filter(RobotTask.robot_id == robot.id, RobotTask.path.isnot(None))
+        .order_by(RobotTask.id.desc())
+        .first()
+    )
+    if last_task and last_task.path:
+        return last_task.path[-1]["apriltag_id"]
+    return STANDBY_NODE
+
+
+def select_best_robot(
+    db: Session,
+    G: nx.Graph,
+    r: redis_lib.Redis,
+    target_node: int,
+    t_start: float = 0.0,
+    speed: float = 60.0,
+) -> Robot:
+    """
+    모든 로봇 중 target_node까지 가장 적합한 로봇을 선택한다.
+
+    점수 = pending 태스크 수 * 1000 + target_node까지 경로 노드 수
+    점수가 낮을수록 우선 선택된다.
+
+    예외: RuntimeError — 선택 가능한 로봇 없음
+    """
+    robots = db.query(Robot).all()
+
+    best_robot = None
+    min_score = float("inf")
+
+    for robot in robots:
+        pending_count = (
+            db.query(RobotTask)
+            .filter(RobotTask.robot_id == robot.id, RobotTask.status == "pending")
+            .count()
+        )
+
+        current_node = _get_robot_current_node(db, robot)
+
+        try:
+            path, _ = find_path_without_conflict(
+                G, r, robot.robot_code, current_node, target_node, t_start, speed
+            )
+        except Exception:
+            continue
+
+        score = pending_count * 1000 + len(path)
+        if score < min_score:
+            min_score = score
+            best_robot = robot
+
+    if best_robot is None:
+        raise RuntimeError("할당 가능한 로봇이 없습니다.")
+
+    return best_robot
+
+
 def plan_entry_tasks(
     db: Session,
     G: nx.Graph,
