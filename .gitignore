@@ -80,3 +80,7 @@ tmp/
 # ---- Hardware exports ----
 *.stl.backup
 *.step.backup
+
+# Claude Code
+.ai/
+.claude/
