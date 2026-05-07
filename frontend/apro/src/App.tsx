@@ -1,18 +1,18 @@
-import { useState } from 'react'
-import './App.css'
+import { Routes, Route } from 'react-router-dom';
+import KioskLayout from './pages/kiosk/KioskLayout';
+import AdminLayout from './pages/admin/AdminLayout';
 
 function App() {
-  const [count, setCount] = useState(0)
-
   return (
-    <>
-      <h1>apro-frontend 초기 세팅 완료</h1>
-      <p>Task 211 - FE 초기 세팅 진행 중</p>
-      <button onClick={() => setCount((count) => count + 1)}>
-        count is {count}
-      </button>
-    </>
-  )
+    <Routes>
+      {/* Kiosk 화면 (고객이 보는 화면) */}
+      <Route path="/" element={<KioskLayout />} />
+      <Route path="/kiosk/*" element={<KioskLayout />} />
+
+      {/* Admin 화면 (관리자 화면) */}
+      <Route path="/admin/*" element={<AdminLayout />} />
+    </Routes>
+  );
 }
 
-export default App
+export default App;
