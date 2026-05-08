@@ -1,3 +1,4 @@
+import asyncio
 import os
 from contextlib import asynccontextmanager
 
@@ -9,6 +10,8 @@ from dotenv import load_dotenv
 from database import SessionLocal, init_db
 from graph.builder import build_graph
 from routers.parking import router as parking_router
+from services.dispatcher import dispatch_loop
+from services.task_queue import RobotQueueManager
 
 load_dotenv()
 
@@ -29,6 +32,10 @@ async def lifespan(app: FastAPI):
     # 3. Redis 연결
     app.state.redis = redis.from_url(os.getenv("REDIS_URL", "redis://redis:6379"))
 
+    # 4. 로봇별 우선순위 큐 초기화
+    # asyncio.Lock을 내부에서 사용하므로 이벤트 루프가 실행 중인 이 시점에 생성한다.
+    app.state.robot_queue_manager = RobotQueueManager()
+
     # 4. MQTT 클라이언트 연결
     # headerId는 로봇별로 단조 증가하므로 프로세스 단위로 메모리에서 관리한다.
     # 프로세스 재시작 시 0으로 초기화해도 VDA5050 규칙상 허용된다.
@@ -43,7 +50,20 @@ async def lifespan(app: FastAPI):
         app.state.mqtt = mqtt_client
         print(f"✅ MQTT broker connected ({broker_host}:{broker_port})")
 
+        # 5. dispatcher 백그라운드 루프 시작
+        dispatcher_task = asyncio.create_task(
+            dispatch_loop(app, app.state.robot_queue_manager)
+        )
+        print("✅ Dispatcher loop started")
+
         yield  # 앱 실행
+
+        # 앱 종료 시 dispatcher를 정상 종료한다.
+        dispatcher_task.cancel()
+        try:
+            await dispatcher_task
+        except asyncio.CancelledError:
+            pass
 
     print("🛑 Shutting down...")
 
