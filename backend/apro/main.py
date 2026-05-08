@@ -9,9 +9,15 @@ from dotenv import load_dotenv
 
 from database import SessionLocal, init_db
 from graph.builder import build_graph
+from mqtt.state_handler import handle_state_message
 from routers.parking import router as parking_router
 from services.dispatcher import dispatch_loop
 from services.task_queue import RobotQueueManager
+
+# VDA5050 state 토픽 구독 패턴.
+# 형식: uagv/v2/apro/{robot_code}/state
+# '+' 는 단일 레벨 와일드카드로 모든 robot_code를 한 번에 구독한다.
+_STATE_TOPIC = "uagv/v2/apro/+/state"
 
 load_dotenv()
 
@@ -50,18 +56,36 @@ async def lifespan(app: FastAPI):
         app.state.mqtt = mqtt_client
         print(f"✅ MQTT broker connected ({broker_host}:{broker_port})")
 
-        # 5. dispatcher 백그라운드 루프 시작
+        # 5. state 토픽 구독 등록
+        # 브로커에게 uagv/v2/+/state 패턴의 메시지를 이 클라이언트로 전달하도록 요청한다.
+        # QoS=1: 메시지가 최소 1회 전달 보장 (로봇 상태 유실 방지)
+        await mqtt_client.subscribe(_STATE_TOPIC, qos=1)
+        print(f"✅ Subscribed to {_STATE_TOPIC}")
+
+        # 6. dispatcher 백그라운드 루프 시작
         dispatcher_task = asyncio.create_task(
             dispatch_loop(app, app.state.robot_queue_manager)
         )
         print("✅ Dispatcher loop started")
 
+        # 7. state 리스너 백그라운드 루프 시작
+        # 구독한 토픽으로 수신되는 메시지를 비동기로 처리한다.
+        listener_task = asyncio.create_task(
+            _state_listener(app, mqtt_client)
+        )
+        print("✅ State listener started")
+
         yield  # 앱 실행
 
-        # 앱 종료 시 dispatcher를 정상 종료한다.
+        # 앱 종료 시 두 태스크를 모두 정상 종료한다.
         dispatcher_task.cancel()
+        listener_task.cancel()
         try:
             await dispatcher_task
+        except asyncio.CancelledError:
+            pass
+        try:
+            await listener_task
         except asyncio.CancelledError:
             pass
 
@@ -89,3 +113,40 @@ async def health(request: Request):
 @app.get("/")
 async def root():
     return {"message": "apro Backend is running"}
+
+
+# ── MQTT state 리스너 ──────────────────────────────────────────────────────────
+
+async def _state_listener(app: FastAPI, mqtt_client: aiomqtt.Client) -> None:
+    """
+    uagv/v2/+/state 토픽 메시지를 수신하는 백그라운드 루프.
+
+    aiomqtt v2.x 에서 client.messages 는 구독된 모든 토픽의 메시지를
+    순서대로 yield 하는 AsyncIterator 이다.
+    앱 종료 시 CancelledError 가 발생해 루프가 자동으로 멈춘다.
+    """
+    loop = asyncio.get_event_loop()
+
+    try:
+        async for message in mqtt_client.messages:
+            topic = str(message.topic)
+            parts = topic.split("/")
+
+            # uagv/v2/apro/{robot_code}/state 형식인지 검증한다.
+            # parts = ["uagv", "v2", "apro", "{robot_code}", "state"]
+            if len(parts) != 5 or parts[4] != "state":
+                continue
+
+            robot_code = parts[3]
+
+            # handle_state_message 는 동기 SQLAlchemy 세션을 사용하므로
+            # run_in_executor 로 스레드 풀에서 실행해 이벤트 루프 블로킹을 방지한다.
+            await loop.run_in_executor(
+                None,
+                handle_state_message,
+                app,
+                robot_code,
+                bytes(message.payload),
+            )
+    except asyncio.CancelledError:
+        raise
