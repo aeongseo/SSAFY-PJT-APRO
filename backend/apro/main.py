@@ -1,6 +1,7 @@
 import os
 from contextlib import asynccontextmanager
 
+import aiomqtt
 import redis
 from fastapi import FastAPI, Request
 from dotenv import load_dotenv
@@ -28,7 +29,21 @@ async def lifespan(app: FastAPI):
     # 3. Redis 연결
     app.state.redis = redis.from_url(os.getenv("REDIS_URL", "redis://redis:6379"))
 
-    yield  # 앱 실행
+    # 4. MQTT 클라이언트 연결
+    # headerId는 로봇별로 단조 증가하므로 프로세스 단위로 메모리에서 관리한다.
+    # 프로세스 재시작 시 0으로 초기화해도 VDA5050 규칙상 허용된다.
+    # 형식: {robot_code: last_used_header_id}  (첫 발행 전까지 키 없음 → -1로 fallback)
+    app.state.header_ids = {}
+
+    broker_host = os.getenv("MQTT_BROKER_HOST", "mqtt")
+    broker_port  = int(os.getenv("MQTT_BROKER_PORT", "1883"))
+
+    # async with 블록 전체가 앱 실행 구간이므로 MQTT 연결이 유지된다.
+    async with aiomqtt.Client(broker_host, port=broker_port) as mqtt_client:
+        app.state.mqtt = mqtt_client
+        print(f"✅ MQTT broker connected ({broker_host}:{broker_port})")
+
+        yield  # 앱 실행
 
     print("🛑 Shutting down...")
 
