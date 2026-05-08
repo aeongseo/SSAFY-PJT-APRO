@@ -22,6 +22,7 @@ from models.robot import Robot
 from mqtt.publisher import publish_order
 from services.path_service import ENTRY_NODE, plan_entry_tasks, plan_exit_tasks
 from services.reservation import reserve_path
+from services.robot_service import is_unavailable
 from services.task_queue import RobotQueueManager, QueuedTask
 from vda5050.order_builder import new_order_id, next_header_id
 from vda5050.schemas import build_order
@@ -56,7 +57,8 @@ async def dispatch_loop(app: FastAPI, rqm: RobotQueueManager) -> None:
 async def _tick(app: FastAPI, rqm: RobotQueueManager) -> None:
     """
     한 주기 처리.
-    모든 로봇의 큐를 순회해 idle 상태인 로봇의 태스크를 배정한다.
+    모든 로봇의 큐를 순회해 태스크를 MQTT로 즉시 발행한다.
+    estop 상태인 로봇만 건너뛴다. 로봇은 수신한 태스크를 내부적으로 순서대로 실행한다.
     """
     queues = rqm.all_queues()
     if not queues:
@@ -69,7 +71,7 @@ async def _tick(app: FastAPI, rqm: RobotQueueManager) -> None:
                 continue
 
             robot = db.query(Robot).filter(Robot.robot_code == robot_code).first()
-            if robot is None or robot.status != "idle":
+            if robot is None or is_unavailable(robot):
                 continue
 
             task = await queue.dequeue_by_aging()
@@ -77,13 +79,12 @@ async def _tick(app: FastAPI, rqm: RobotQueueManager) -> None:
                 continue
 
             logger.info(
-                "[dispatcher] dequeue | robot=%s type=%s record_id=%d",
-                robot_code, task.task_type, task.record_id,
+                "[dispatcher] dequeue | robot=%s type=%s record_id=%d status=%s",
+                robot_code, task.task_type, task.record_id, robot.status,
             )
 
             success = await _assign(app, db, robot, task)
             if not success:
-                # 배정 실패 시 동일 로봇 큐에 반환해 재시도한다.
                 await _requeue(rqm, robot_code, task)
     finally:
         db.close()
