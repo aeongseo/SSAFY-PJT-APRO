@@ -1,0 +1,183 @@
+import networkx as nx
+import redis as redis_lib
+from sqlalchemy.orm import Session
+
+from graph.builder import PARKING_COLS
+import networkx as nx
+
+from graph.pathfinder import find_path_without_conflict
+from models.parking_record import ParkingRecord
+from models.parking_slot import ParkingSlot
+from models.robot import Robot
+from models.robot_task import RobotTask
+
+ENTRY_NODE   = 6 * PARKING_COLS + 3
+STANDBY_NODE = 6 * PARKING_COLS + 4  # STANDBY_TOP (기본 대기 위치)
+EXIT_NODE    = 6 * PARKING_COLS + 6
+
+
+def _get_robot_current_node(db: Session, robot: Robot) -> int:
+    """
+    로봇의 마지막 move 태스크 경로 끝 노드를 현재 위치로 반환한다.
+    태스크가 없으면 기본 대기 위치(STANDBY_NODE)를 반환한다.
+    """
+    last_task = (
+        db.query(RobotTask)
+        .filter(RobotTask.robot_id == robot.id, RobotTask.path.isnot(None))
+        .order_by(RobotTask.id.desc())
+        .first()
+    )
+    if last_task and last_task.path:
+        return last_task.path[-1]["apriltag_id"]
+    return STANDBY_NODE
+
+
+def select_best_robot(
+    db: Session,
+    G: nx.Graph,
+    r: redis_lib.Redis,
+    target_node: int,
+    t_start: float = 0.0,
+    speed: float = 60.0,
+) -> Robot:
+    """
+    모든 로봇 중 target_node까지 가장 적합한 로봇을 선택한다.
+
+    점수 = pending 태스크 수 * 1000 + target_node까지 경로 노드 수
+    점수가 낮을수록 우선 선택된다.
+
+    예외: RuntimeError — 선택 가능한 로봇 없음
+    """
+    robots = db.query(Robot).all()
+
+    best_robot = None
+    min_score = float("inf")
+
+    for robot in robots:
+        pending_count = (
+            db.query(RobotTask)
+            .filter(RobotTask.robot_id == robot.id, RobotTask.status == "pending")
+            .count()
+        )
+
+        current_node = _get_robot_current_node(db, robot)
+
+        try:
+            path, _ = find_path_without_conflict(
+                G, r, robot.robot_code, current_node, target_node, t_start, speed
+            )
+        except Exception:
+            continue
+
+        score = pending_count * 1000 + len(path)
+        if score < min_score:
+            min_score = score
+            best_robot = robot
+
+    if best_robot is None:
+        raise RuntimeError("할당 가능한 로봇이 없습니다.")
+
+    return best_robot
+
+
+def plan_entry_tasks(
+    db: Session,
+    G: nx.Graph,
+    r: redis_lib.Redis,
+    robot: Robot,
+    entry_to_slot_path: list[dict],
+    record_id: int,
+    t_start: float = 0.0,
+    speed: float = 60.0,
+) -> list[RobotTask]:
+    """
+    입차 이벤트용 robot_task 4개를 생성하고 DB에 저장한다.
+    [move→entry, lift, move→slot, lower]
+    """
+    current_node = _get_robot_current_node(db, robot)
+
+    try:
+        current_to_entry_path, _ = find_path_without_conflict(
+            G, r, robot.robot_code, current_node, ENTRY_NODE, t_start, speed
+        )
+    except nx.NetworkXNoPath:
+        raise RuntimeError(
+            f"로봇 {robot.robot_code}: 현재 위치({current_node}) → entry 경로를 찾을 수 없습니다."
+        )
+
+    tasks = [
+        RobotTask(robot_id=robot.id, record_id=record_id,
+                  task_type="move", destination="entry", seq=1,
+                  path=current_to_entry_path),
+        RobotTask(robot_id=robot.id, record_id=record_id,
+                  task_type="lift", seq=2),
+        RobotTask(robot_id=robot.id, record_id=record_id,
+                  task_type="move", destination="slot", seq=3,
+                  path=entry_to_slot_path),
+        RobotTask(robot_id=robot.id, record_id=record_id,
+                  task_type="lower", seq=4),
+    ]
+
+    db.add_all(tasks)
+    return tasks
+
+
+def plan_exit_tasks(
+    db: Session,
+    G: nx.Graph,
+    r: redis_lib.Redis,
+    robot: Robot,
+    record_id: int,
+    t_start: float = 0.0,
+    speed: float = 60.0,
+) -> list[RobotTask]:
+    """
+    출차 이벤트용 robot_task 4개를 생성하고 DB에 저장한다.
+    [move→slot, lift, move→exit, lower]
+
+    예외: RuntimeError — record 또는 slot 정보 없음
+    """
+    record = db.query(ParkingRecord).filter(ParkingRecord.id == record_id).first()
+    if record is None:
+        raise RuntimeError(f"parking_record {record_id}를 찾을 수 없습니다.")
+
+    slot = db.query(ParkingSlot).filter(ParkingSlot.id == record.slot_id).first()
+    if slot is None or slot.apriltag_id is None:
+        raise RuntimeError(f"슬롯 정보를 찾을 수 없습니다. (record_id={record_id})")
+
+    slot_node    = slot.apriltag_id
+    current_node = _get_robot_current_node(db, robot)
+
+    try:
+        current_to_slot_path, _ = find_path_without_conflict(
+            G, r, robot.robot_code, current_node, slot_node, t_start, speed
+        )
+    except nx.NetworkXNoPath:
+        raise RuntimeError(
+            f"로봇 {robot.robot_code}: 현재 위치({current_node}) → 슬롯({slot_node}) 경로를 찾을 수 없습니다."
+        )
+
+    try:
+        slot_to_exit_path, _ = find_path_without_conflict(
+            G, r, robot.robot_code, slot_node, EXIT_NODE, t_start, speed
+        )
+    except nx.NetworkXNoPath:
+        raise RuntimeError(
+            f"로봇 {robot.robot_code}: 슬롯({slot_node}) → exit 경로를 찾을 수 없습니다."
+        )
+
+    tasks = [
+        RobotTask(robot_id=robot.id, record_id=record_id,
+                  task_type="move", destination="slot", seq=1,
+                  path=current_to_slot_path),
+        RobotTask(robot_id=robot.id, record_id=record_id,
+                  task_type="lift", seq=2),
+        RobotTask(robot_id=robot.id, record_id=record_id,
+                  task_type="move", destination="exit", seq=3,
+                  path=slot_to_exit_path),
+        RobotTask(robot_id=robot.id, record_id=record_id,
+                  task_type="lower", seq=4),
+    ]
+
+    db.add_all(tasks)
+    return tasks

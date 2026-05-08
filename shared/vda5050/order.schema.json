@@ -1,0 +1,174 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://apro.local/vda5050/order.schema.json",
+  "title": "VDA5050 Order",
+  "description": "FMS → 로봇 경로 지시 메시지. VDA5050 v2 order 토픽 스키마 (코어 필드만 포함).",
+  "type": "object",
+  "required": [
+    "headerId",
+    "timestamp",
+    "version",
+    "manufacturer",
+    "serialNumber",
+    "orderId",
+    "orderUpdateId",
+    "nodes",
+    "edges"
+  ],
+  "properties": {
+    "headerId": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "메시지 순서 번호. 동일 세션 내에서 단조 증가한다."
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "메시지 발행 시각 (ISO 8601, UTC). 예: 2026-05-07T12:00:00.000Z"
+    },
+    "version": {
+      "type": "string",
+      "const": "2.0.0",
+      "description": "VDA5050 프로토콜 버전. 본 프로젝트는 2.0.0 고정."
+    },
+    "manufacturer": {
+      "type": "string",
+      "const": "apro",
+      "description": "제조사 식별자. ADR-0008에서 'apro'로 고정."
+    },
+    "serialNumber": {
+      "type": "string",
+      "pattern": "^robot[0-9]+$",
+      "description": "로봇 일련번호. 예: robot1, robot2"
+    },
+    "orderId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "주문 고유 식별자 (UUID v4). 새 이동 지시마다 새로 발급된다."
+    },
+    "orderUpdateId": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "동일 orderId 내 갱신 횟수. 최초 발급 시 0, 경로 수정 시 1씩 증가."
+    },
+    "nodes": {
+      "type": "array",
+      "description": "경로를 구성하는 노드 목록. 홀수 sequenceId(1, 3, 5, …)를 가진다.",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/definitions/Node"
+      }
+    },
+    "edges": {
+      "type": "array",
+      "description": "인접 노드를 연결하는 엣지 목록. 짝수 sequenceId(2, 4, 6, …)를 가진다.",
+      "items": {
+        "$ref": "#/definitions/Edge"
+      }
+    }
+  },
+  "definitions": {
+    "NodePosition": {
+      "type": "object",
+      "description": "노드의 맵 좌표. AprilTag 절대 좌표계를 사용한다.",
+      "required": ["x", "y", "mapId"],
+      "properties": {
+        "x": {
+          "type": "number",
+          "description": "맵 상의 X 좌표 (미터)."
+        },
+        "y": {
+          "type": "number",
+          "description": "맵 상의 Y 좌표 (미터)."
+        },
+        "theta": {
+          "type": ["number", "null"],
+          "description": "목표 방향각 (라디안). null이면 로봇이 자체 판단."
+        },
+        "mapId": {
+          "type": "string",
+          "description": "맵 식별자. 본 프로젝트에서는 'apro_map' 고정."
+        }
+      },
+      "additionalProperties": false
+    },
+    "Node": {
+      "type": "object",
+      "description": "경로 상의 한 정류 지점. AprilTag ID를 nodeId로 사용한다.",
+      "required": ["nodeId", "sequenceId", "released", "actions"],
+      "properties": {
+        "nodeId": {
+          "type": "string",
+          "description": "노드 고유 식별자. AprilTag ID를 문자열로 변환한 값 (예: '42')."
+        },
+        "sequenceId": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "DAG 내 순서 번호. 노드는 1부터 시작해 2씩 증가 (1, 3, 5, …)."
+        },
+        "released": {
+          "type": "boolean",
+          "description": "true이면 로봇이 즉시 진입 가능. false이면 추후 갱신을 기다린다."
+        },
+        "nodeDescription": {
+          "type": "string",
+          "description": "사람이 읽을 수 있는 노드 설명 (선택)."
+        },
+        "nodePosition": {
+          "$ref": "#/definitions/NodePosition"
+        },
+        "actions": {
+          "type": "array",
+          "description": "이 노드에서 수행할 액션 목록. MVP에서는 항상 빈 배열.",
+          "items": {}
+        }
+      },
+      "additionalProperties": false
+    },
+    "Edge": {
+      "type": "object",
+      "description": "인접한 두 노드를 연결하는 이동 구간.",
+      "required": [
+        "edgeId",
+        "sequenceId",
+        "released",
+        "startNodeId",
+        "endNodeId",
+        "actions"
+      ],
+      "properties": {
+        "edgeId": {
+          "type": "string",
+          "description": "엣지 고유 식별자. '{startNodeId}_{endNodeId}' 형식."
+        },
+        "sequenceId": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "DAG 내 순서 번호. 엣지는 2부터 시작해 2씩 증가 (2, 4, 6, …)."
+        },
+        "released": {
+          "type": "boolean",
+          "description": "true이면 로봇이 즉시 이 구간을 이동 가능."
+        },
+        "startNodeId": {
+          "type": "string",
+          "description": "출발 노드 ID."
+        },
+        "endNodeId": {
+          "type": "string",
+          "description": "도착 노드 ID."
+        },
+        "maxSpeed": {
+          "type": ["number", "null"],
+          "description": "이 구간 최대 속도 (m/s). null이면 로봇 기본값 사용."
+        },
+        "actions": {
+          "type": "array",
+          "description": "이동 중 수행할 액션 목록. MVP에서는 항상 빈 배열.",
+          "items": {}
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}
