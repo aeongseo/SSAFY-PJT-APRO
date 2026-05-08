@@ -1,5 +1,9 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
+
+logger = logging.getLogger(__name__)
 
 from database import get_db
 from models.parking_record import ParkingRecord
@@ -91,6 +95,10 @@ async def entry_parking(
             destination=destination,
         )
 
+        logger.info(
+            "[task→order] 발행 시도 | robot=%s task_id=%d type=%s seq=%d header_id=%d",
+            robot.robot_code, task_id, task_type, seq, new_hid,
+        )
         await publish_order(mqtt_client, robot.robot_code, order.to_mqtt_payload())
 
     return {
