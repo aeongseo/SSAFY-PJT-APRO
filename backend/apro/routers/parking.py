@@ -13,6 +13,7 @@ from schemas.parking import (
     ParkingQueuedResponse,
     ParkingResponse,
 )
+from services.path_service import ENTRY_NODE, EXIT_NODE, select_best_robot
 from services.slot_assignment import assign_best_slot
 
 router = APIRouter(prefix="/parking", tags=["parking"])
@@ -27,17 +28,16 @@ async def entry_parking(
     """
     입차 요청.
 
-    슬롯을 즉시 선점하고 ParkingRecord를 생성한 뒤 우선순위 큐에 등록한다.
-    로봇 배정과 MQTT 발행은 dispatcher가 idle 로봇을 감지한 시점에 수행한다.
+    요청 시점에 슬롯과 로봇을 선택하고, 해당 로봇의 우선순위 큐에 등록한다.
+    실제 태스크 생성과 MQTT 발행은 dispatcher가 로봇이 idle 상태일 때 처리한다.
     """
     G = request.app.state.graph
     r = request.app.state.redis
-    queue = request.app.state.task_queue
+    rqm = request.app.state.robot_queue_manager
 
-    # 슬롯을 즉시 선점해 동시 입차 요청 간 중복 배정을 방지한다.
-    # 실제 로봇 배정 전이므로 경로 충돌 제외용 robot_code는 "__pending__"을 사용한다.
     try:
-        slot, _ = assign_best_slot(db=db, G=G, r=r, robot_code="__pending__")
+        robot = select_best_robot(db=db, G=G, r=r, target_node=ENTRY_NODE)
+        slot, _ = assign_best_slot(db=db, G=G, r=r, robot_code=robot.robot_code)
     except RuntimeError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -49,17 +49,18 @@ async def entry_parking(
     )
     db.add(record)
     slot.status = "reserved"
-    db.flush()  # record.id 확보
+    db.flush()
 
     record_id = record.id
     slot_code  = slot.slot_code
     db.commit()
     db.refresh(record)
 
-    await queue.enqueue_entry(record_id)
+    # 선택된 로봇의 큐에 등록한다.
+    await rqm.enqueue_entry(robot.robot_code, record_id)
     logger.info(
-        "[entry] 큐 등록 | record_id=%d license=%s slot=%s",
-        record_id, body.license_plate, slot_code,
+        "[entry] 큐 등록 | robot=%s record_id=%d license=%s slot=%s",
+        robot.robot_code, record_id, body.license_plate, slot_code,
     )
 
     return {
@@ -82,11 +83,12 @@ async def exit_parking(
     """
     출차 요청.
 
-    주차 중인 record를 조회해 retrieve_requested 상태로 전환하고
-    우선순위 큐(출차 우선)에 등록한다.
-    로봇 배정과 MQTT 발행은 dispatcher가 처리한다.
+    주차 중인 record를 조회해 retrieve_requested 상태로 전환하고,
+    최적 로봇을 선택해 해당 로봇의 큐(출차 우선순위)에 등록한다.
     """
-    queue = request.app.state.task_queue
+    G = request.app.state.graph
+    r = request.app.state.redis
+    rqm = request.app.state.robot_queue_manager
 
     record = (
         db.query(ParkingRecord)
@@ -103,13 +105,19 @@ async def exit_parking(
             detail=f"주차 중인 차량을 찾을 수 없습니다: {body.license_plate}",
         )
 
+    try:
+        robot = select_best_robot(db=db, G=G, r=r, target_node=EXIT_NODE)
+    except RuntimeError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
     record.parking_status = "retrieve_requested"
     db.commit()
 
-    await queue.enqueue_exit(record.id)
+    # 출차는 입차보다 높은 우선순위로 로봇 큐에 등록된다.
+    await rqm.enqueue_exit(robot.robot_code, record.id)
     logger.info(
-        "[exit] 큐 등록 | record_id=%d license=%s",
-        record.id, body.license_plate,
+        "[exit] 큐 등록 | robot=%s record_id=%d license=%s",
+        robot.robot_code, record.id, body.license_plate,
     )
 
     return ParkingQueuedResponse(

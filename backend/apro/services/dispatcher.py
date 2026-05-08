@@ -1,11 +1,11 @@
 """
-우선순위 큐 기반 태스크 배정 루프.
+로봇별 우선순위 큐 기반 태스크 배정 루프.
 
 동작 흐름:
-  1. 1초마다 큐 상태와 idle 로봇 목록을 확인한다.
-  2. idle 로봇이 있고 큐가 비어 있지 않으면
-     idle 로봇 수만큼 dequeue해 각 로봇에 태스크를 배정한다.
-  3. 배정 실패 시 해당 태스크를 큐에 다시 넣어 재시도한다.
+  1. 1초마다 모든 로봇의 큐를 순회한다.
+  2. 로봇이 idle 상태이고 해당 로봇의 큐가 비어 있지 않으면
+     aging이 적용된 우선순위로 태스크를 꺼내 배정한다.
+  3. 배정 실패 시 해당 태스크를 동일 로봇의 큐에 다시 넣어 재시도한다.
 """
 
 import asyncio
@@ -20,22 +20,21 @@ from models.parking_record import ParkingRecord
 from models.parking_slot import ParkingSlot
 from models.robot import Robot
 from mqtt.publisher import publish_order
-from services.path_service import ENTRY_NODE, EXIT_NODE, plan_entry_tasks, plan_exit_tasks, select_best_robot
+from services.path_service import ENTRY_NODE, plan_entry_tasks, plan_exit_tasks
 from services.reservation import reserve_path
-from services.robot_service import get_idle_robots
-from services.task_queue import TaskQueue, QueuedTask
+from services.task_queue import RobotQueueManager, QueuedTask
 from vda5050.order_builder import new_order_id, next_header_id
 from vda5050.schemas import build_order
 
 logger = logging.getLogger(__name__)
 
 _DEFAULT_SPEED: float = 60.0
-_POLL_INTERVAL: float = 1.0  # idle 로봇 감지 주기 (초)
+_POLL_INTERVAL: float = 1.0  # 순회 주기 (초)
 
 
 # ── 메인 루프 ─────────────────────────────────────────────────────────────────
 
-async def dispatch_loop(app: FastAPI, queue: TaskQueue) -> None:
+async def dispatch_loop(app: FastAPI, rqm: RobotQueueManager) -> None:
     """
     백그라운드에서 실행되는 무한 루프.
     앱 종료 시 CancelledError가 발생해 자동으로 종료된다.
@@ -44,7 +43,7 @@ async def dispatch_loop(app: FastAPI, queue: TaskQueue) -> None:
 
     while True:
         try:
-            await _tick(app, queue)
+            await _tick(app, rqm)
         except asyncio.CancelledError:
             logger.info("🛑 Dispatcher loop stopped")
             raise
@@ -54,63 +53,40 @@ async def dispatch_loop(app: FastAPI, queue: TaskQueue) -> None:
         await asyncio.sleep(_POLL_INTERVAL)
 
 
-async def _tick(app: FastAPI, queue: TaskQueue) -> None:
+async def _tick(app: FastAPI, rqm: RobotQueueManager) -> None:
     """
     한 주기 처리.
-
-    idle 로봇이 있으면 → 해당 로봇에 바로 배정
-    idle 로봇이 없으면 → select_best_robot()으로 점수화해 가장 적합한 로봇에 배정
+    모든 로봇의 큐를 순회해 idle 상태인 로봇의 태스크를 배정한다.
     """
-    if queue.empty():
+    queues = rqm.all_queues()
+    if not queues:
         return
 
     db = SessionLocal()
     try:
-        idle_robots = get_idle_robots(db)
+        for robot_code, queue in queues.items():
+            if queue.empty():
+                continue
 
-        task = await queue.dequeue_by_aging()
-        if task is None:
-            return
+            robot = db.query(Robot).filter(Robot.robot_code == robot_code).first()
+            if robot is None or robot.status != "idle":
+                continue
 
-        G = app.state.graph
-        r = app.state.redis
+            task = await queue.dequeue_by_aging()
+            if task is None:
+                continue
 
-        # 태스크 유형별 목표 노드 (로봇 선택 점수 계산 기준)
-        target_node = ENTRY_NODE if task.task_type == "entry" else EXIT_NODE
+            logger.info(
+                "[dispatcher] dequeue | robot=%s type=%s record_id=%d",
+                robot_code, task.task_type, task.record_id,
+            )
 
-        try:
-            if idle_robots:
-                # idle 로봇 중 target_node까지 경로가 가장 짧은 로봇을 선택한다.
-                robot = select_best_robot(
-                    db=db, G=G, r=r, target_node=target_node,
-                    candidates=idle_robots,
-                )
-            else:
-                # idle 로봇이 없으면 전체 로봇을 대상으로 점수화해 선택한다.
-                robot = select_best_robot(db=db, G=G, r=r, target_node=target_node)
-        except RuntimeError as e:
-            logger.warning("[dispatcher] 로봇 선택 실패 — 큐에 반환: %s", e)
-            await _requeue(queue, task)
-            return
-
-        logger.info(
-            "[dispatcher] dequeue | type=%s record_id=%d robot=%s idle=%s",
-            task.task_type, task.record_id, robot.robot_code, bool(idle_robots),
-        )
-
-        success = await _assign(app, db, robot, task)
-        if not success:
-            await _requeue(queue, task)
+            success = await _assign(app, db, robot, task)
+            if not success:
+                # 배정 실패 시 동일 로봇 큐에 반환해 재시도한다.
+                await _requeue(rqm, robot_code, task)
     finally:
         db.close()
-
-
-async def _requeue(queue: TaskQueue, task: QueuedTask) -> None:
-    """배정 실패한 태스크를 큐에 다시 넣는다. enqueued_at을 유지해 aging이 누적된다."""
-    if task.task_type == "entry":
-        await queue.enqueue_entry(task.record_id)
-    else:
-        await queue.enqueue_exit(task.record_id)
 
 
 # ── 태스크 배정 ───────────────────────────────────────────────────────────────
@@ -207,6 +183,14 @@ async def _assign_exit(app: FastAPI, db, robot: Robot, record_id: int) -> bool:
     return True
 
 
+async def _requeue(rqm: RobotQueueManager, robot_code: str, task: QueuedTask) -> None:
+    """배정 실패한 태스크를 동일 로봇의 큐에 다시 넣는다."""
+    if task.task_type == "entry":
+        await rqm.enqueue_entry(robot_code, task.record_id)
+    else:
+        await rqm.enqueue_exit(robot_code, task.record_id)
+
+
 # ── MQTT 발행 ─────────────────────────────────────────────────────────────────
 
 async def _publish_tasks(app: FastAPI, robot: Robot, task_snapshots: list) -> None:
@@ -247,10 +231,6 @@ async def _publish_tasks(app: FastAPI, robot: Robot, task_snapshots: list) -> No
                 path=task_path,
                 t_start=time.time(),
                 speed=_DEFAULT_SPEED,
-            )
-            logger.info(
-                "[reserve] 경로 예약 | robot=%s task_id=%d nodes=%d",
-                robot.robot_code, task_id, len(task_path),
             )
 
         logger.info(

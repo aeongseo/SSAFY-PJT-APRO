@@ -9,12 +9,13 @@ dequeue 시점에 effective_priority()를 재계산해
 import asyncio
 from dataclasses import dataclass, field
 
+import time
+
 from services.priority_policy import (
     BASE_PRIORITY_ENTRY,
     BASE_PRIORITY_EXIT,
     effective_priority,
 )
-import time
 
 
 @dataclass
@@ -97,3 +98,37 @@ class TaskQueue:
 
     def size(self) -> int:
         return len(self._items)
+
+
+class RobotQueueManager:
+    """
+    로봇별 우선순위 큐를 관리한다.
+
+    각 로봇은 독립적인 TaskQueue를 가지며,
+    서버는 요청 시점에 로봇을 선택하고 해당 로봇의 큐에 태스크를 등록한다.
+    dispatcher는 각 로봇의 큐를 순회하며 idle 상태인 로봇의 태스크를 처리한다.
+    """
+
+    def __init__(self) -> None:
+        self._queues: dict[str, TaskQueue] = {}
+
+    def _get_or_create(self, robot_code: str) -> TaskQueue:
+        if robot_code not in self._queues:
+            self._queues[robot_code] = TaskQueue()
+        return self._queues[robot_code]
+
+    async def enqueue_entry(self, robot_code: str, record_id: int) -> None:
+        """특정 로봇의 큐에 입차 태스크를 등록한다."""
+        await self._get_or_create(robot_code).enqueue_entry(record_id)
+
+    async def enqueue_exit(self, robot_code: str, record_id: int) -> None:
+        """특정 로봇의 큐에 출차 태스크를 등록한다. 입차보다 높은 우선순위로 처리된다."""
+        await self._get_or_create(robot_code).enqueue_exit(record_id)
+
+    def get_queue(self, robot_code: str) -> TaskQueue | None:
+        """로봇의 큐를 반환한다. 큐가 없으면 None을 반환한다."""
+        return self._queues.get(robot_code)
+
+    def all_queues(self) -> dict[str, TaskQueue]:
+        """전체 로봇 큐를 반환한다. dispatcher가 순회할 때 사용한다."""
+        return self._queues
