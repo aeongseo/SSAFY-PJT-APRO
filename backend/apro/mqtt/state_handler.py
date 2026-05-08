@@ -39,22 +39,24 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
         logger.warning("[state] JSON 파싱 실패 | robot=%s payload=%s", robot_code, raw_payload)
         return
 
-    # 위치 정보 (agvPosition 객체)
+    # ── 위치 파싱 (agvPosition 객체) ──────────────────────────────────────────
+    # 대시보드 WebSocket 전송용 좌표. robot 테이블에는 저장하지 않는다.
+    # robot.current_node_id 는 move 태스크 완료 시 경로의 마지막 apriltag_id 로 갱신된다.
     agv_position = payload.get("agvPosition") or {}
     pos_x     = agv_position.get("x")
     pos_y     = agv_position.get("y")
     pos_theta = agv_position.get("theta")
 
-    # 로봇 상태 및 현재 태스크
+    # ── 로봇 상태 및 현재 태스크 파싱 ─────────────────────────────────────────
     robot_status    = payload.get("robotStatus")
     current_task_id = payload.get("currentTaskId")
 
-    # 마지막 태스크 ACK 정보
-    last_ack  = payload.get("lastAck") or {}
+    # ── 마지막 태스크 ACK 파싱 ────────────────────────────────────────────────
+    last_ack    = payload.get("lastAck") or {}
     ack_task_id = last_ack.get("taskId")
     ack_type    = last_ack.get("ackType")  # "received" | "done"
 
-    # 장애 정보
+    # ── 장애 정보 파싱 ────────────────────────────────────────────────────────
     errors = payload.get("errors") or []
 
     logger.info(
