@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { cn } from '../../../lib/utils';
+import SlotAssignmentResult from './SlotAssignmentResult';
+import { useEntryMutation } from '../../../api/parking';
 
-interface VehicleNumberInputProps {
-  onSubmit: (plateNumber: string) => void;
-}
-
-export default function VehicleNumberInput({ onSubmit }: VehicleNumberInputProps) {
+export default function VehicleNumberInput() {
   const [plateNumber, setPlateNumber] = useState('');
   const [isComposing, setIsComposing] = useState(false);
+  const [showResult, setShowResult] = useState(false);
+
+  const entryMutation = useEntryMutation();
 
   const handleCompositionStart = () => setIsComposing(true);
 
@@ -31,12 +32,35 @@ export default function VehicleNumberInput({ onSubmit }: VehicleNumberInputProps
   };
 
   const handleSubmit = () => {
-    if (plateNumber.length >= 7) {
-      onSubmit(plateNumber);
-    } else {
+    if (plateNumber.length < 7) {
       alert('차량 번호를 7자리 이상 입력해주세요.');
+      return;
     }
+
+    // 입차 API 호출
+    entryMutation.mutate(plateNumber, {
+      onSuccess: (data) => {
+        console.log('입차 API 성공:', data);
+        setShowResult(true);
+      },
+      onError: (error: any) => {
+        console.error('입차 API 실패:', error);
+        alert('입차 요청에 실패했습니다. 다시 시도해주세요.');
+      }
+    });
   };
+
+  // API 호출 성공 후 결과 화면 표시
+  if (showResult) {
+    return (
+      <SlotAssignmentResult
+        licensePlate={plateNumber}
+        slotCode="A-12"                    // 나중에 API 응답에서 받아올 예정
+        onConfirm={() => alert('로봇이 차량을 이동시킵니다!')}
+        onCancel={() => setShowResult(false)}
+      />
+    );
+  }
 
   return (
     <div className="flex flex-col items-center justify-center min-h-[80vh] gap-10">
@@ -64,10 +88,10 @@ export default function VehicleNumberInput({ onSubmit }: VehicleNumberInputProps
 
       <button
         onClick={handleSubmit}
-        disabled={plateNumber.length < 7}
+        disabled={plateNumber.length < 7 || entryMutation.isPending}
         className="kiosk-button bg-primary-600 hover:bg-primary-700 disabled:bg-zinc-600 w-full max-w-md"
       >
-        확인
+        {entryMutation.isPending ? '처리 중...' : '확인'}
       </button>
     </div>
   );
