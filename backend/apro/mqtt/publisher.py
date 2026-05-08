@@ -42,6 +42,16 @@ async def publish_order(
     """
     topic = ORDER_TOPIC.format(robot_code=robot_code)
 
-    # QoS=1: 브로커가 최소 1회 수신 보장 (at-least-once)
-    # VDA5050 order는 유실되면 로봇이 동작하지 않으므로 QoS 0은 사용하지 않는다.
-    await client.publish(topic, payload=payload.encode("utf-8"), qos=1)
+    try:
+        # QoS=1: 브로커가 최소 1회 수신 보장 (at-least-once)
+        # VDA5050 order는 유실되면 로봇이 동작하지 않으므로 QoS 0은 사용하지 않는다.
+        await client.publish(topic, payload=payload.encode("utf-8"), qos=1)
+        logger.info("[MQTT] publish 성공 | topic=%s", topic)
+    except aiomqtt.MqttError as e:
+        # 브로커 연결 끊김, 타임아웃 등 MQTT 수준 오류
+        logger.error("[MQTT] publish 실패 | topic=%s | error=%s", topic, e)
+        raise
+    except Exception as e:
+        # 인코딩 오류 등 예상치 못한 오류
+        logger.error("[MQTT] publish 중 예외 발생 | topic=%s | error=%s", topic, e)
+        raise
