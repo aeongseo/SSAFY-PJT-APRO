@@ -39,16 +39,20 @@ def select_best_robot(
     target_node: int,
     t_start: float = 0.0,
     speed: float = 60.0,
+    candidates: list[Robot] | None = None,
 ) -> Robot:
     """
-    모든 로봇 중 target_node까지 가장 적합한 로봇을 선택한다.
+    target_node까지 가장 적합한 로봇을 선택한다.
+
+    candidates가 주어지면 해당 목록에서만 선택한다 (idle 로봇 직접 배정 시 사용).
+    candidates가 None이면 DB의 전체 로봇을 대상으로 점수화한다.
 
     점수 = pending 태스크 수 * 1000 + target_node까지 경로 노드 수
     점수가 낮을수록 우선 선택된다.
 
     예외: RuntimeError — 선택 가능한 로봇 없음
     """
-    robots = db.query(Robot).all()
+    robots = candidates if candidates is not None else db.query(Robot).all()
 
     best_robot = None
     min_score = float("inf")

@@ -1,3 +1,4 @@
+import asyncio
 import os
 from contextlib import asynccontextmanager
 
@@ -9,6 +10,7 @@ from dotenv import load_dotenv
 from database import SessionLocal, init_db
 from graph.builder import build_graph
 from routers.parking import router as parking_router
+from services.dispatcher import dispatch_loop
 from services.task_queue import TaskQueue
 
 load_dotenv()
@@ -48,7 +50,20 @@ async def lifespan(app: FastAPI):
         app.state.mqtt = mqtt_client
         print(f"✅ MQTT broker connected ({broker_host}:{broker_port})")
 
+        # 5. dispatcher 백그라운드 루프 시작
+        dispatcher_task = asyncio.create_task(
+            dispatch_loop(app, app.state.task_queue)
+        )
+        print("✅ Dispatcher loop started")
+
         yield  # 앱 실행
+
+        # 앱 종료 시 dispatcher를 정상 종료한다.
+        dispatcher_task.cancel()
+        try:
+            await dispatcher_task
+        except asyncio.CancelledError:
+            pass
 
     print("🛑 Shutting down...")
 
