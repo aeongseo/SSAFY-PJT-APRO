@@ -1,0 +1,99 @@
+"""
+Aging 기반 우선순위 태스크 큐.
+
+asyncio.PriorityQueue를 내부 저장소로 사용하되,
+dequeue 시점에 effective_priority()를 재계산해
+대기 시간이 반영된 순서로 꺼낸다.
+"""
+
+import asyncio
+from dataclasses import dataclass, field
+
+from services.priority_policy import (
+    BASE_PRIORITY_ENTRY,
+    BASE_PRIORITY_EXIT,
+    effective_priority,
+)
+import time
+
+
+@dataclass
+class QueuedTask:
+    """
+    큐에 저장되는 태스크 항목.
+
+    base_priority : 태스크 유형별 초기 우선순위 (출차=0, 입차=10)
+    enqueued_at   : 큐 삽입 시각 (Unix timestamp) — Aging 계산 기준점
+    task_type     : "entry" | "exit"
+    record_id     : parking_record.id
+    """
+    base_priority: int
+    enqueued_at:   float
+    task_type:     str
+    record_id:     int
+
+    def current_priority(self) -> float:
+        """현재 시각 기준 aging이 적용된 실효 우선순위."""
+        return effective_priority(self.base_priority, self.enqueued_at)
+
+
+class TaskQueue:
+    """
+    Aging 기반 우선순위 큐.
+
+    내부적으로 asyncio.Queue(일반 FIFO)에 항목을 보관하고,
+    dequeue_by_aging()에서 전체 항목을 순회해 실효 우선순위가
+    가장 낮은(= 가장 먼저 처리돼야 할) 항목을 꺼낸다.
+
+    asyncio.PriorityQueue 대신 이 방식을 택한 이유:
+      PriorityQueue는 삽입 시점의 우선순위로 고정 정렬되므로
+      시간이 지나면서 변하는 Aging 값을 반영할 수 없다.
+    """
+
+    def __init__(self) -> None:
+        self._items: list[QueuedTask] = []
+        self._lock = asyncio.Lock()
+
+    # ── 삽입 ──────────────────────────────────────────────────────────────────
+
+    async def enqueue_entry(self, record_id: int) -> None:
+        """입차 요청을 큐에 넣는다."""
+        async with self._lock:
+            self._items.append(QueuedTask(
+                base_priority=BASE_PRIORITY_ENTRY,
+                enqueued_at=time.time(),
+                task_type="entry",
+                record_id=record_id,
+            ))
+
+    async def enqueue_exit(self, record_id: int) -> None:
+        """출차 요청을 큐에 넣는다. 기본 우선순위가 입차보다 높다."""
+        async with self._lock:
+            self._items.append(QueuedTask(
+                base_priority=BASE_PRIORITY_EXIT,
+                enqueued_at=time.time(),
+                task_type="exit",
+                record_id=record_id,
+            ))
+
+    # ── 추출 ──────────────────────────────────────────────────────────────────
+
+    async def dequeue_by_aging(self) -> QueuedTask | None:
+        """
+        현재 시각 기준 effective_priority가 가장 낮은 항목을 꺼낸다.
+        큐가 비어 있으면 None을 반환한다.
+        """
+        async with self._lock:
+            if not self._items:
+                return None
+            best = min(self._items, key=lambda t: t.current_priority())
+            self._items.remove(best)
+            return best
+
+    # ── 상태 조회 ─────────────────────────────────────────────────────────────
+
+    def empty(self) -> bool:
+        return len(self._items) == 0
+
+    def size(self) -> int:
+        return len(self._items)
