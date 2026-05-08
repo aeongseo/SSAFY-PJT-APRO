@@ -1,4 +1,5 @@
 import logging
+import time
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
@@ -9,10 +10,14 @@ from database import get_db
 from models.parking_record import ParkingRecord
 from schemas.parking import ParkingEntryRequest, ParkingResponse
 from services.path_service import ENTRY_NODE, plan_entry_tasks, select_best_robot
+from services.reservation import reserve_path
 from services.slot_assignment import assign_best_slot
 from vda5050.order_builder import new_order_id, next_header_id
 from vda5050.schemas import build_order
 from mqtt.publisher import publish_order
+
+# 로봇 이동 속도 기본값 (단위/초). reserve_path()의 노드 체류 시간 계산에 사용한다.
+_DEFAULT_SPEED: float = 60.0
 
 router = APIRouter(prefix="/parking", tags=["parking"])
 
@@ -94,6 +99,21 @@ async def entry_parking(
             serialized_path=path_for_order,
             destination=destination,
         )
+
+        # move 태스크에 한해 publish 직전 경로를 Redis에 선점 예약한다.
+        # publish 이후 예약하면 다른 로봇의 경로 계획 요청 시 충돌 판정이 누락될 수 있다.
+        if task_type == "move" and task_path:
+            reserve_path(
+                r=r,
+                robot_id=robot.robot_code,
+                path=task_path,
+                t_start=time.time(),
+                speed=_DEFAULT_SPEED,
+            )
+            logger.info(
+                "[reserve] 경로 예약 완료 | robot=%s task_id=%d nodes=%d",
+                robot.robot_code, task_id, len(task_path),
+            )
 
         logger.info(
             "[task→order] 발행 시도 | robot=%s task_id=%d type=%s seq=%d header_id=%d",
