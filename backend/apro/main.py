@@ -35,7 +35,7 @@ async def lifespan(app: FastAPI):
     # 형식: {robot_code: last_used_header_id}  (첫 발행 전까지 키 없음 → -1로 fallback)
     app.state.header_ids = {}
 
-    broker_host = os.getenv("MQTT_BROKER_HOST", "mqtt")
+    broker_host = os.getenv("MQTT_BROKER_HOST", "mosquitto")
     broker_port  = int(os.getenv("MQTT_BROKER_PORT", "1883"))
 
     # async with 블록 전체가 앱 실행 구간이므로 MQTT 연결이 유지된다.
