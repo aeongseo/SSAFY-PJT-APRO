@@ -8,6 +8,18 @@ class ParkingEntryRequest(BaseModel):
     license_plate: str
 
 
+class ParkingExitRequest(BaseModel):
+    license_plate: str
+
+
+class ParkingQueuedResponse(BaseModel):
+    """큐 등록 확인 응답."""
+    record_id: int
+    license_plate: str
+    parking_status: str
+    message: str
+
+
 class ParkingResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
