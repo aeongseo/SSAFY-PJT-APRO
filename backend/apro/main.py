@@ -9,6 +9,7 @@ from dotenv import load_dotenv
 from database import SessionLocal, init_db
 from graph.builder import build_graph
 from routers.parking import router as parking_router
+from services.task_queue import TaskQueue
 
 load_dotenv()
 
@@ -28,6 +29,10 @@ async def lifespan(app: FastAPI):
 
     # 3. Redis 연결
     app.state.redis = redis.from_url(os.getenv("REDIS_URL", "redis://redis:6379"))
+
+    # 4. 우선순위 큐 초기화
+    # asyncio.Lock을 내부에서 사용하므로 이벤트 루프가 실행 중인 이 시점에 생성한다.
+    app.state.task_queue = TaskQueue()
 
     # 4. MQTT 클라이언트 연결
     # headerId는 로봇별로 단조 증가하므로 프로세스 단위로 메모리에서 관리한다.
