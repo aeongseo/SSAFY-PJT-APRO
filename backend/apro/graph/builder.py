@@ -88,6 +88,11 @@ def _build_edges(G: nx.Graph, cols: int) -> None:
 def build_graph(db: Session, cols: int = PARKING_COLS) -> nx.Graph:
     G = nx.Graph()
     _load_nodes(G, db)
+    if G.number_of_nodes() == 0:
+        raise RuntimeError(
+            "apriltag 테이블에 데이터가 없습니다. "
+            "서버 시작 전에 seed.py를 먼저 실행하세요."
+        )
     _build_edges(G, cols)
     _apply_penalties(G, db)
     return G
