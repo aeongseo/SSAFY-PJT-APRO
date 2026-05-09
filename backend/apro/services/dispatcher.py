@@ -147,8 +147,13 @@ async def _assign_entry(app: FastAPI, db, robot: Robot, record_id: int) -> bool:
         entry_to_slot_path=entry_to_slot_path,
         record_id=record_id,
     )
+    # 경로 재계산 시 동일 order_id + 증가된 orderUpdateId로 재발행할 수 있도록
+    # 최초 dispatch 시점에 order_id를 생성해 DB에 저장한다.
+    for task in tasks:
+        task.order_id = new_order_id()
+        task.order_update_id = 0
     db.flush()
-    task_snapshots = [(t.id, t.task_type, t.seq, t.path, t.destination) for t in tasks]
+    task_snapshots = [(t.id, t.task_type, t.seq, t.path, t.destination, t.order_id, t.order_update_id) for t in tasks]
     db.commit()
 
     await _publish_tasks(app, robot, task_snapshots)
@@ -172,8 +177,13 @@ async def _assign_exit(app: FastAPI, db, robot: Robot, record_id: int) -> bool:
         record_id=record_id,
         t_start=time.time(), speed=_DEFAULT_SPEED,
     )
+    # 경로 재계산 시 동일 order_id + 증가된 orderUpdateId로 재발행할 수 있도록
+    # 최초 dispatch 시점에 order_id를 생성해 DB에 저장한다.
+    for task in tasks:
+        task.order_id = new_order_id()
+        task.order_update_id = 0
     db.flush()
-    task_snapshots = [(t.id, t.task_type, t.seq, t.path, t.destination) for t in tasks]
+    task_snapshots = [(t.id, t.task_type, t.seq, t.path, t.destination, t.order_id, t.order_update_id) for t in tasks]
     db.commit()
 
     await _publish_tasks(app, robot, task_snapshots)
@@ -201,7 +211,7 @@ async def _publish_tasks(app: FastAPI, robot: Robot, task_snapshots: list) -> No
     r           = app.state.redis
 
     prev_path = None
-    for task_id, task_type, seq, task_path, destination in task_snapshots:
+    for task_id, task_type, seq, task_path, destination, order_id, order_update_id in task_snapshots:
         if task_path:
             path_for_order = task_path
             prev_path = task_path
@@ -214,9 +224,13 @@ async def _publish_tasks(app: FastAPI, robot: Robot, task_snapshots: list) -> No
         new_hid = next_header_id(header_ids.get(robot.robot_code, -1))
         header_ids[robot.robot_code] = new_hid
 
+        # DB에 저장된 order_id를 그대로 사용한다.
+        # 경로 재계산 시 동일 order_id에 orderUpdateId만 올려 재발행하므로
+        # 즉석 생성(new_order_id()) 대신 저장된 값을 참조한다.
         order = build_order(
             serial_number=robot.robot_code,
-            order_id=new_order_id(),
+            order_id=order_id,
+            order_update_id=order_update_id,
             header_id=new_hid,
             task_id=task_id,
             task_type=task_type,
