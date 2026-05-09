@@ -18,7 +18,18 @@ state 페이로드 주요 필드:
 import json
 import logging
 
+from database import SessionLocal
+from models.robot import Robot
+
 logger = logging.getLogger(__name__)
+
+# robot 테이블의 status 컬럼이 허용하는 값 집합 (DB Enum과 동기화)
+_VALID_ROBOT_STATUSES = {
+    "idle", "moving", "moving_done",
+    "lifting", "lifting_done",
+    "lowering", "lowering_done",
+    "estop",
+}
 
 
 def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
@@ -70,3 +81,40 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
         ack_type,
         len(errors),
     )
+
+    # ── DB 업데이트 ────────────────────────────────────────────────────────────
+    db = SessionLocal()
+    try:
+        _update_robot_status(db, robot_code, robot_status)
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("[state] DB 업데이트 실패 | robot=%s", robot_code)
+    finally:
+        db.close()
+
+
+def _update_robot_status(db, robot_code: str, robot_status: str | None) -> None:
+    """
+    robotStatus 값을 robot 테이블에 반영한다.
+
+    - 알 수 없는 status 값은 무시한다 (DB Enum 위반 방지).
+    - 현재 값과 동일하면 UPDATE를 건너뛴다 (불필요한 쓰기 제거).
+    """
+    if robot_status not in _VALID_ROBOT_STATUSES:
+        # 로봇이 알 수 없는 상태를 보내면 경고만 남기고 DB는 건드리지 않는다.
+        logger.warning("[state] 알 수 없는 robotStatus=%s | robot=%s", robot_status, robot_code)
+        return
+
+    robot = db.query(Robot).filter(Robot.robot_code == robot_code).first()
+    if robot is None:
+        logger.warning("[state] 미등록 로봇 | robot_code=%s", robot_code)
+        return
+
+    if robot.status == robot_status:
+        # 이미 동일한 상태이면 UPDATE 불필요
+        return
+
+    old_status = robot.status
+    robot.status = robot_status
+    logger.info("[state] robot.status 업데이트 | robot=%s %s→%s", robot_code, old_status, robot_status)
