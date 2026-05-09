@@ -27,6 +27,10 @@ async def lifespan(app: FastAPI):
     # 1. DB 초기화
     init_db()
 
+    # state_handler의 run_in_executor 스레드에서 비동기 MQTT 발행을 스케줄하기 위해
+    # 메인 이벤트 루프를 저장한다.
+    app.state.loop = asyncio.get_event_loop()
+
     # 2. 그래프 빌드
     db = SessionLocal()
     try:
