@@ -17,9 +17,11 @@ state 페이로드 주요 필드:
 
 import json
 import logging
+from datetime import datetime, timezone
 
 from database import SessionLocal
 from models.robot import Robot
+from models.robot_task import RobotTask
 
 logger = logging.getLogger(__name__)
 
@@ -86,6 +88,12 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
     db = SessionLocal()
     try:
         _update_robot_status(db, robot_code, robot_status)
+
+        # ackType 에 따라 태스크 상태를 전이한다.
+        if ack_task_id is not None:
+            if ack_type == "received":
+                _mark_task_in_progress(db, ack_task_id)
+
         db.commit()
     except Exception:
         db.rollback()
@@ -118,3 +126,25 @@ def _update_robot_status(db, robot_code: str, robot_status: str | None) -> None:
     old_status = robot.status
     robot.status = robot_status
     logger.info("[state] robot.status 업데이트 | robot=%s %s→%s", robot_code, old_status, robot_status)
+
+
+def _mark_task_in_progress(db, task_id: int) -> None:
+    """
+    로봇이 태스크를 수신했음을 확인(ackType="received")하면 해당 태스크를 in_progress로 전이한다.
+    
+    - pending → in_progress 만 허용한다. 이미 in_progress 이면 중복 ACK이므로 무시.
+    - started_at 을 현재 시각으로 기록해 소요 시간 추적에 활용한다.
+    """
+    task = db.query(RobotTask).filter(RobotTask.id == task_id).first()
+    if task is None:
+        logger.warning("[state] 태스크 없음 | task_id=%s (received ACK)", task_id)
+        return
+
+    if task.status != "pending":
+        # 동일 ACK이 여러 번 올 수 있으므로 이미 전이된 경우는 조용히 무시한다.
+        logger.debug("[state] received ACK 무시 (이미 %s) | task_id=%s", task.status, task_id)
+        return
+
+    task.status = "in_progress"
+    task.started_at = datetime.now(timezone.utc)
+    logger.info("[state] 태스크 in_progress 전이 | task_id=%s", task_id)
