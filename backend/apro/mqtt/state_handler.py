@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from database import SessionLocal
 from models.robot import Robot
 from models.robot_task import RobotTask
+from services.reservation import release_path
 
 logger = logging.getLogger(__name__)
 
@@ -93,6 +94,8 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
         if ack_task_id is not None:
             if ack_type == "received":
                 _mark_task_in_progress(db, ack_task_id)
+            elif ack_type == "done":
+                _mark_task_done(db, app, robot_code, ack_task_id)
 
         db.commit()
     except Exception:
@@ -148,3 +151,50 @@ def _mark_task_in_progress(db, task_id: int) -> None:
     task.status = "in_progress"
     task.started_at = datetime.now(timezone.utc)
     logger.info("[state] 태스크 in_progress 전이 | task_id=%s", task_id)
+
+
+def _mark_task_done(db, app, robot_code: str, task_id: int) -> None:
+    """
+    로봇이 태스크를 완료했음을 확인(ackType="done")하면 해당 태스크를 done으로 전이한다.
+
+    move 태스크인 경우 추가 처리:
+      1. robot.current_node_id 를 경로의 마지막 apriltag_id 로 갱신한다.
+         (다음 job 배정 시 출발 노드로 사용)
+      2. release_path() 를 호출해 Redis에 등록된 예약을 해제한다.
+         (다른 로봇의 경로 계획에 해당 노드들이 다시 사용 가능해진다)
+      standby 목적지 move는 주차 슬롯과 무관한 대기 이동이므로 current_node_id 갱신에서 제외한다.
+    """
+    task = db.query(RobotTask).filter(RobotTask.id == task_id).first()
+    if task is None:
+        logger.warning("[state] 태스크 없음 | task_id=%s (done ACK)", task_id)
+        return
+
+    if task.status == "done":
+        # 중복 ACK 방어: 이미 완료된 태스크는 재처리하지 않는다.
+        logger.debug("[state] done ACK 무시 (이미 done) | task_id=%s", task_id)
+        return
+
+    task.status = "done"
+    task.completed_at = datetime.now(timezone.utc)
+    logger.info("[state] 태스크 done 전이 | task_id=%s type=%s dest=%s", task_id, task.task_type, task.destination)
+
+    # move 태스크 완료 시 로봇 위치 갱신 및 경로 예약 해제
+    if task.task_type == "move" and task.destination != "standby":
+        path = task.path  # JSON 컬럼 → list[dict]
+
+        # ── current_node_id 갱신 ───────────────────────────────────────────────
+        # 경로의 마지막 노드가 로봇이 최종 도착한 apriltag 위치다.
+        if path:
+            last_apriltag_id = path[-1]["apriltag_id"]
+            robot = db.query(Robot).filter(Robot.robot_code == robot_code).first()
+            if robot is not None:
+                robot.current_node_id = last_apriltag_id
+                logger.info(
+                    "[state] robot.current_node_id 갱신 | robot=%s node_id=%s",
+                    robot_code, last_apriltag_id,
+                )
+
+        # ── 경로 예약 해제 ─────────────────────────────────────────────────────
+        # reserve_path() 에서 robot_id 로 robot_code(문자열)를 사용하므로 동일하게 전달한다.
+        release_path(app.state.redis, robot_code, path)
+        logger.info("[state] 경로 예약 해제 완료 | robot=%s task_id=%s", robot_code, task_id)
