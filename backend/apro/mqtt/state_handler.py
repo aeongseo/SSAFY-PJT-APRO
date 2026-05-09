@@ -15,16 +15,25 @@ state 페이로드 주요 필드:
   errors         : 장애 정보 배열 [{errorType, errorLevel, errorDescription, taskId}]
 """
 
+import asyncio
 import json
 import logging
+import time
 from datetime import datetime, timezone
 
 from database import SessionLocal
+from graph.pathfinder import find_path_without_conflict
 from models.robot import Robot
 from models.robot_task import RobotTask
-from services.reservation import release_path
+from mqtt.publisher import publish_order
+from services.path_service import STANDBY_NODE
+from services.reservation import release_path, reserve_path
+from vda5050.order_builder import new_order_id, next_header_id
+from vda5050.schemas import build_order
 
 logger = logging.getLogger(__name__)
+
+_DEFAULT_SPEED: float = 60.0  # dispatcher.py와 동일한 값
 
 # robot 테이블의 status 컬럼이 허용하는 값 집합 (DB Enum과 동기화)
 _VALID_ROBOT_STATUSES = {
@@ -87,6 +96,7 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
 
     # ── DB 업데이트 ────────────────────────────────────────────────────────────
     db = SessionLocal()
+    standby_info = None
     try:
         _update_robot_status(db, robot_code, robot_status)
 
@@ -95,7 +105,7 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
             if ack_type == "received":
                 _mark_task_in_progress(db, ack_task_id)
             elif ack_type == "done":
-                _mark_task_done(db, app, robot_code, ack_task_id)
+                standby_info = _mark_task_done(db, app, robot_code, ack_task_id)
 
         db.commit()
     except Exception:
@@ -103,6 +113,18 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
         logger.exception("[state] DB 업데이트 실패 | robot=%s", robot_code)
     finally:
         db.close()
+
+    # Todo 4: DB 커밋 후 standby 태스크를 비동기로 발행한다.
+    # run_in_executor 스레드에서 async publish를 호출하기 위해 run_coroutine_threadsafe를 사용한다.
+    if standby_info is not None:
+        loop = getattr(app.state, "loop", None)
+        if loop is not None and loop.is_running():
+            asyncio.run_coroutine_threadsafe(
+                _send_standby_task(app, robot_code, standby_info),
+                loop,
+            )
+        else:
+            logger.warning("[state] 이벤트 루프 없음 — standby 발행 건너뜀 | robot=%s", robot_code)
 
 
 def _update_robot_status(db, robot_code: str, robot_status: str | None) -> None:
@@ -153,7 +175,7 @@ def _mark_task_in_progress(db, task_id: int) -> None:
     logger.info("[state] 태스크 in_progress 전이 | task_id=%s", task_id)
 
 
-def _mark_task_done(db, app, robot_code: str, task_id: int) -> None:
+def _mark_task_done(db, app, robot_code: str, task_id: int) -> dict | None:
     """
     로봇이 태스크를 완료했음을 확인(ackType="done")하면 해당 태스크를 done으로 전이한다.
 
@@ -163,20 +185,25 @@ def _mark_task_done(db, app, robot_code: str, task_id: int) -> None:
       2. release_path() 를 호출해 Redis에 등록된 예약을 해제한다.
          (다른 로봇의 경로 계획에 해당 노드들이 다시 사용 가능해진다)
       standby 목적지 move는 주차 슬롯과 무관한 대기 이동이므로 current_node_id 갱신에서 제외한다.
+
+    모든 태스크 완료 후 다음 잡이 없으면 standby 복귀 태스크를 생성해 반환한다.
+    반환값: standby 발행 정보 dict, 다음 잡이 있거나 불필요하면 None
     """
     task = db.query(RobotTask).filter(RobotTask.id == task_id).first()
     if task is None:
         logger.warning("[state] 태스크 없음 | task_id=%s (done ACK)", task_id)
-        return
+        return None
 
     if task.status == "done":
         # 중복 ACK 방어: 이미 완료된 태스크는 재처리하지 않는다.
         logger.debug("[state] done ACK 무시 (이미 done) | task_id=%s", task_id)
-        return
+        return None
 
     task.status = "done"
     task.completed_at = datetime.now(timezone.utc)
     logger.info("[state] 태스크 done 전이 | task_id=%s type=%s dest=%s", task_id, task.task_type, task.destination)
+
+    robot = None  # move 태스크에서 조회한 robot 객체를 재사용한다.
 
     # move 태스크 완료 시 로봇 위치 갱신 및 경로 예약 해제
     if task.task_type == "move" and task.destination != "standby":
@@ -198,3 +225,103 @@ def _mark_task_done(db, app, robot_code: str, task_id: int) -> None:
         # reserve_path() 에서 robot_id 로 robot_code(문자열)를 사용하므로 동일하게 전달한다.
         release_path(app.state.redis, robot_code, path)
         logger.info("[state] 경로 예약 해제 완료 | robot=%s task_id=%s", robot_code, task_id)
+
+    # ── Todo 4: 남은 태스크 없으면 standby 복귀 ───────────────────────────────
+    # pending·in_progress 태스크가 하나도 없을 때만 standby로 복귀한다.
+    # 다음 잡이 이미 dispatch돼 있으면 해당 태스크가 pending에 남아 있으므로 이 분기에 진입하지 않는다.
+    pending_count = (
+        db.query(RobotTask)
+        .filter(
+            RobotTask.robot_id == task.robot_id,
+            RobotTask.status.in_(["pending", "in_progress"]),
+        )
+        .count()
+    )
+    if pending_count == 0:
+        if robot is None:
+            robot = db.query(Robot).filter(Robot.robot_code == robot_code).first()
+        if robot is not None:
+            return _create_standby_task(db, app, robot, robot_code)
+
+    return None
+
+
+def _create_standby_task(db, app, robot: Robot, robot_code: str) -> dict | None:
+    """
+    모든 태스크 완료 후 로봇을 standby 위치로 복귀시키는 태스크를 생성하고 발행 정보를 반환한다.
+
+    robot.current_node_id 가 이미 standby이면 이동이 불필요하므로 None을 반환한다.
+    """
+    current_node = robot.current_node_id
+    if current_node is None or current_node == STANDBY_NODE:
+        return None
+
+    try:
+        path, _ = find_path_without_conflict(
+            app.state.graph, app.state.redis,
+            robot_code, current_node, STANDBY_NODE,
+            t_start=time.time(), speed=_DEFAULT_SPEED,
+        )
+    except Exception as e:
+        logger.warning("[state] standby 경로 계산 실패 | robot=%s error=%s", robot_code, e)
+        return None
+
+    order_id = new_order_id()
+    standby_task = RobotTask(
+        robot_id=robot.id,
+        record_id=None,
+        task_type="move",
+        destination="standby",
+        seq=1,
+        path=path,
+        order_id=order_id,
+        order_update_id=0,
+    )
+    db.add(standby_task)
+    db.flush()  # MQTT 발행 전에 task_id가 필요하므로 flush로 ID를 확보한다.
+
+    reserve_path(app.state.redis, robot_code, path, t_start=time.time(), speed=_DEFAULT_SPEED)
+    logger.info(
+        "[state] standby 복귀 태스크 생성 | robot=%s task_id=%d node=%d→%d",
+        robot_code, standby_task.id, current_node, STANDBY_NODE,
+    )
+
+    return {
+        "task_id":  standby_task.id,
+        "order_id": order_id,
+        "seq":      1,
+        "path":     path,
+    }
+
+
+async def _send_standby_task(app, robot_code: str, info: dict) -> None:
+    """standby 복귀 태스크를 VDA5050 Order로 변환해 MQTT로 발행한다."""
+    mqtt_client = app.state.mqtt
+    header_ids  = app.state.header_ids
+
+    new_hid = next_header_id(header_ids.get(robot_code, -1))
+    header_ids[robot_code] = new_hid
+
+    try:
+        order = build_order(
+            serial_number=robot_code,
+            order_id=info["order_id"],
+            order_update_id=0,
+            header_id=new_hid,
+            task_id=info["task_id"],
+            task_type="move",
+            seq=info["seq"],
+            serialized_path=info["path"],
+            destination=None,  # standby는 VDA5050 destination 없음
+        )
+    except Exception as e:
+        logger.error(
+            "[state→mqtt] standby 태스크 Order 생성 실패 | robot=%s error=%s", robot_code, e
+        )
+        return
+
+    logger.info(
+        "[state→mqtt] standby 복귀 발행 | robot=%s task_id=%d",
+        robot_code, info["task_id"],
+    )
+    await publish_order(mqtt_client, robot_code, order.to_mqtt_payload())
