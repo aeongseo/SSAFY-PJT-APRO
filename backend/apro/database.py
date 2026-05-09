@@ -1,5 +1,5 @@
 import os
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from dotenv import load_dotenv
 
@@ -22,8 +22,18 @@ engine = create_engine(DATABASE_URL)
 SessionLocal = sessionmaker(bind=engine)
 
 def init_db():
-    """테이블 생성 (초기화 시 사용)"""
+    """테이블 생성 및 스키마 마이그레이션 (서버 시작 시 호출)"""
     Base.metadata.create_all(bind=engine)
+
+    # create_all()은 이미 존재하는 테이블에 새 컬럼을 추가하지 않는다.
+    # IF NOT EXISTS로 안전하게 컬럼을 추가한다 (이미 있으면 무시).
+    with engine.begin() as conn:
+        conn.execute(text(
+            "ALTER TABLE robot_task ADD COLUMN IF NOT EXISTS order_id VARCHAR(36)"
+        ))
+        conn.execute(text(
+            "ALTER TABLE robot_task ADD COLUMN IF NOT EXISTS order_update_id INTEGER NOT NULL DEFAULT 0"
+        ))
 
 def get_db():
     db = SessionLocal()
