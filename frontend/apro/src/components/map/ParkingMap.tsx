@@ -1,0 +1,156 @@
+// 주차장 맵 SVG 컴포넌트.
+//
+// AprilTag 좌표 + 슬롯 정보를 받아 SVG 로 렌더링한다.
+// children prop 으로 추가 오버레이(경로, 차량 마커, 로봇 마커 등) 를 받는다.
+//
+// 좌표계: BE 의 pos_x, pos_y 는 실세계 미터 단위. SVG 에 그릴 때는
+// 모든 노드 좌표의 min/max 로 viewBox 를 잡고 padding 을 더한다.
+import { useMemo, type ReactNode } from 'react';
+
+import type { AprilTagItem, SlotItem } from '@/types/api';
+
+export interface ParkingMapBounds {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  width: number;
+  height: number;
+}
+
+interface Props {
+  apriltags: AprilTagItem[];
+  slots: SlotItem[];
+  /** 강조 표시할 슬롯 id (예: 입차로 배정된 슬롯). 색깔 다르게 표시. */
+  highlightedSlotId?: number | null;
+  /** 추가 오버레이(경로, 마커 등) — bounds 정보를 받아 자기 좌표 변환을 수행한다. */
+  children?: (bounds: ParkingMapBounds) => ReactNode;
+  className?: string;
+}
+
+const PADDING = 1.0; // 미터 단위 여백
+const SLOT_W = 0.8;
+const SLOT_H = 0.8;
+
+const ZONE_COLORS: Record<string, string> = {
+  entry: 'fill-sky-500',
+  exit: 'fill-rose-500',
+  standby: 'fill-violet-500',
+};
+
+const SLOT_STATUS_COLORS: Record<string, string> = {
+  available: 'fill-emerald-500/60',
+  reserved: 'fill-amber-400',
+  occupied: 'fill-zinc-500',
+};
+
+export default function ParkingMap({
+  apriltags,
+  slots,
+  highlightedSlotId,
+  children,
+  className,
+}: Props) {
+  const bounds = useMemo<ParkingMapBounds>(() => {
+    if (apriltags.length === 0) {
+      return { minX: 0, maxX: 1, minY: 0, maxY: 1, width: 1, height: 1 };
+    }
+    const xs = apriltags.map((a) => a.pos_x);
+    const ys = apriltags.map((a) => a.pos_y);
+    const minX = Math.min(...xs) - PADDING;
+    const maxX = Math.max(...xs) + PADDING;
+    const minY = Math.min(...ys) - PADDING;
+    const maxY = Math.max(...ys) + PADDING;
+    return {
+      minX,
+      maxX,
+      minY,
+      maxY,
+      width: maxX - minX,
+      height: maxY - minY,
+    };
+  }, [apriltags]);
+
+  // apriltag id → 좌표 매핑 (슬롯 위치 찾을 때 사용)
+  const apriltagById = useMemo(() => {
+    const map = new Map<number, AprilTagItem>();
+    for (const a of apriltags) map.set(a.id, a);
+    return map;
+  }, [apriltags]);
+
+  return (
+    <svg
+      viewBox={`${bounds.minX} ${bounds.minY} ${bounds.width} ${bounds.height}`}
+      className={className}
+      preserveAspectRatio="xMidYMid meet"
+    >
+      {/* 배경 */}
+      <rect
+        x={bounds.minX}
+        y={bounds.minY}
+        width={bounds.width}
+        height={bounds.height}
+        className="fill-zinc-900"
+      />
+
+      {/* zone 노드 (entry/exit/standby) */}
+      {apriltags
+        .filter((a) => a.zone && a.zone !== 'slot')
+        .map((a) => (
+          <g key={`zone-${a.id}`}>
+            <circle
+              cx={a.pos_x}
+              cy={a.pos_y}
+              r={0.3}
+              className={ZONE_COLORS[a.zone as string] ?? 'fill-zinc-600'}
+            />
+            <text
+              x={a.pos_x}
+              y={a.pos_y - 0.5}
+              textAnchor="middle"
+              className="fill-white"
+              style={{ fontSize: 0.35 }}
+            >
+              {a.zone}
+            </text>
+          </g>
+        ))}
+
+      {/* 슬롯 — apriltag 위에 사각형으로 표시 */}
+      {slots.map((slot) => {
+        if (slot.apriltag_id == null) return null;
+        const tag = apriltagById.get(slot.apriltag_id);
+        if (!tag) return null;
+        const isHighlighted = highlightedSlotId === slot.slot_id;
+        const colorClass = isHighlighted
+          ? 'fill-sky-400'
+          : SLOT_STATUS_COLORS[slot.status] ?? 'fill-zinc-600';
+        return (
+          <g key={`slot-${slot.slot_id}`}>
+            <rect
+              x={tag.pos_x - SLOT_W / 2}
+              y={tag.pos_y - SLOT_H / 2}
+              width={SLOT_W}
+              height={SLOT_H}
+              rx={0.1}
+              className={`${colorClass} stroke-zinc-700`}
+              strokeWidth={0.02}
+            />
+            <text
+              x={tag.pos_x}
+              y={tag.pos_y + 0.05}
+              textAnchor="middle"
+              className="fill-white pointer-events-none"
+              style={{ fontSize: 0.25 }}
+            >
+              {slot.slot_code}
+            </text>
+          </g>
+        );
+      })}
+
+      {/* 자식 오버레이 (경로, 마커 등) */}
+      {children?.(bounds)}
+    </svg>
+  );
+}

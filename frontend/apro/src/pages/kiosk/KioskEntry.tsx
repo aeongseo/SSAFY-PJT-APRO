@@ -5,6 +5,7 @@ import { useParkingEntry } from '@/api/parking';
 import { toUserFriendlyMessage } from '@/lib/api';
 import type { ParkingEntryResponse } from '@/types/api';
 
+import KioskMapPreview from './components/KioskMapPreview';
 import LicensePlateInput from './components/LicensePlateInput';
 import ResultCard from './components/ResultCard';
 
@@ -36,7 +37,7 @@ export default function KioskEntry() {
   };
 
   if (view.type === 'success') {
-    const { license_plate, slot_code } = view.data;
+    const { id, license_plate, slot_code, slot_id } = view.data;
     return (
       <ResultCard
         variant="success"
@@ -45,11 +46,14 @@ export default function KioskEntry() {
         primaryLabel="홈으로"
         onPrimary={() => navigate('/')}
       >
-        <div className="bg-zinc-800 rounded-xl p-6 inline-block">
-          <p className="text-sm text-zinc-400 mb-1">차량번호</p>
-          <p className="text-2xl font-bold mb-4">{license_plate}</p>
-          <p className="text-sm text-zinc-400 mb-1">배정 슬롯</p>
-          <p className="text-2xl font-bold text-sky-400">{slot_code}</p>
+        <div className="grid grid-cols-2 gap-4 items-stretch">
+          <div className="bg-zinc-800 rounded-xl p-6 flex flex-col justify-center">
+            <p className="text-sm text-zinc-400 mb-1">차량번호</p>
+            <p className="text-2xl font-bold mb-4">{license_plate}</p>
+            <p className="text-sm text-zinc-400 mb-1">배정 슬롯</p>
+            <p className="text-2xl font-bold text-sky-400">{slot_code}</p>
+          </div>
+          <KioskMapPreview recordId={id} destination="slot" slotId={slot_id} />
         </div>
       </ResultCard>
     );

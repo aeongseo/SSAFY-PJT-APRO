@@ -5,6 +5,7 @@ import { useParkingExit } from '@/api/parking';
 import { toUserFriendlyMessage } from '@/lib/api';
 import type { ParkingExitResponse } from '@/types/api';
 
+import KioskMapPreview from './components/KioskMapPreview';
 import LicensePlateInput from './components/LicensePlateInput';
 import ResultCard from './components/ResultCard';
 
@@ -28,7 +29,7 @@ export default function KioskExit() {
   };
 
   if (view.type === 'success') {
-    const { license_plate, message } = view.data;
+    const { record_id, license_plate, message } = view.data;
     return (
       <ResultCard
         variant="success"
@@ -37,9 +38,12 @@ export default function KioskExit() {
         primaryLabel="홈으로"
         onPrimary={() => navigate('/')}
       >
-        <div className="bg-zinc-800 rounded-xl p-6 inline-block">
-          <p className="text-sm text-zinc-400 mb-1">차량번호</p>
-          <p className="text-2xl font-bold">{license_plate}</p>
+        <div className="grid grid-cols-2 gap-4 items-stretch">
+          <div className="bg-zinc-800 rounded-xl p-6 flex flex-col justify-center">
+            <p className="text-sm text-zinc-400 mb-1">차량번호</p>
+            <p className="text-2xl font-bold">{license_plate}</p>
+          </div>
+          <KioskMapPreview recordId={record_id} destination="exit" slotId={null} />
         </div>
       </ResultCard>
     );
