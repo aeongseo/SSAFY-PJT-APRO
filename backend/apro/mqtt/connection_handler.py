@@ -27,6 +27,7 @@ import logging
 
 from database import SessionLocal
 from models.robot import Robot
+from services.events import emit_robot_status_changed_threadsafe
 
 logger = logging.getLogger(__name__)
 
@@ -65,13 +66,13 @@ def handle_connection_message(app, robot_code: str, raw_payload: bytes) -> None:
     )
 
     # ── DB 반영 ────────────────────────────────────────────────────────────────
-    # connected=false 시 robot.status 를 offline 으로 전환한다.
-    # connected=true 의 복구 처리는 투두 4에서 동일 함수에 확장한다.
+    # connected=false → robot.status = offline / connected=true → idle 복구.
     # 트랜잭션 실패 시 외부 부수효과(WebSocket 브로드캐스트)를 막기 위해 변경 정보만
-    # 모아두는 패턴을 따른다 (state_handler 와 동일).
+    # 모아두고, 실제 발행은 commit 성공 후에 수행한다 (state_handler 와 동일 패턴).
     db = SessionLocal()
+    status_change: tuple[int, str] | None = None
     try:
-        _apply_connection_status(db, robot_code, connected)
+        status_change = _apply_connection_status(db, robot_code, connected)
         db.commit()
     except Exception:
         db.rollback()
@@ -80,7 +81,15 @@ def handle_connection_message(app, robot_code: str, raw_payload: bytes) -> None:
     finally:
         db.close()
 
-    # 투두 5: DB 커밋 후 WebSocket 브로드캐스트를 이 자리에 연결한다.
+    # ── WebSocket 브로드캐스트 (commit 후) ─────────────────────────────────────
+    # status 변경이 실제로 발생한 경우에만 robot:{id}:status 채널로 푸시한다.
+    # 이 핸들러는 run_in_executor 스레드에서 실행되므로 threadsafe 버전을 사용한다
+    # (내부에서 run_coroutine_threadsafe 로 메인 이벤트 루프에 broadcast 를 스케줄).
+    # task_id 는 connection 페이로드에 없으므로 None 으로 둔다 — state 토픽이
+    # 곧이어 currentTaskId 를 푸시하므로 클라이언트는 그 시점에 task_id 를 받는다.
+    if status_change is not None:
+        rid, new_status = status_change
+        emit_robot_status_changed_threadsafe(app, rid, new_status, None)
 
 
 def _parse_connected(robot_code: str, raw_payload: bytes) -> bool | None:
