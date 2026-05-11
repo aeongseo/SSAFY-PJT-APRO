@@ -24,6 +24,7 @@ from datetime import datetime, timezone
 from database import SessionLocal
 from graph.pathfinder import find_path_without_conflict
 from models.robot import Robot
+from models.robot_location_log import RobotLocationLog
 from models.robot_task import RobotTask
 from mqtt.publisher import publish_order
 from services.path_service import STANDBY_NODE
@@ -63,12 +64,16 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
         return
 
     # ── 위치 파싱 (agvPosition 객체) ──────────────────────────────────────────
-    # 대시보드 WebSocket 전송용 좌표. robot 테이블에는 저장하지 않는다.
-    # robot.current_node_id 는 move 태스크 완료 시 경로의 마지막 apriltag_id 로 갱신된다.
+    # 시계열 위치 로그(robot_location_log)에 저장하고 대시보드 WebSocket 전송에도 사용한다.
+    # robot 테이블에는 좌표를 저장하지 않는다 (current_node_id 만 move 태스크 완료 시 갱신).
     agv_position = payload.get("agvPosition") or {}
     pos_x     = agv_position.get("x")
     pos_y     = agv_position.get("y")
     pos_theta = agv_position.get("theta")
+
+    # ── 메시지 타임스탬프 파싱 ────────────────────────────────────────────────
+    # VDA5050 spec: ISO 8601. 누락 시 수신 시각으로 fallback.
+    msg_timestamp = _parse_timestamp(payload.get("timestamp"))
 
     # ── 로봇 상태 및 현재 태스크 파싱 ─────────────────────────────────────────
     robot_status    = payload.get("robotStatus")
@@ -100,6 +105,12 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
     try:
         _update_robot_status(db, robot_code, robot_status)
 
+        # 위치 시계열 로그 적재.
+        # robot 등록 여부와 좌표 유효성을 모두 만족할 때만 INSERT 한다.
+        _insert_location_log(
+            db, robot_code, msg_timestamp, pos_x, pos_y, pos_theta
+        )
+
         # ackType 에 따라 태스크 상태를 전이한다.
         if ack_task_id is not None:
             if ack_type == "received":
@@ -125,6 +136,59 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
             )
         else:
             logger.warning("[state] 이벤트 루프 없음 — standby 발행 건너뜀 | robot=%s", robot_code)
+
+
+def _parse_timestamp(raw: str | None) -> datetime:
+    """ISO 8601 문자열을 timezone-aware datetime으로 파싱한다.
+
+    누락되거나 파싱 실패 시 수신 시각(UTC)으로 fallback 한다.
+    'Z' suffix는 fromisoformat이 지원하지 않으므로 '+00:00'로 치환한다.
+    """
+    if not raw:
+        return datetime.now(timezone.utc)
+    try:
+        normalized = raw.replace("Z", "+00:00")
+        parsed = datetime.fromisoformat(normalized)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed
+    except ValueError:
+        logger.warning("[state] timestamp 파싱 실패 | raw=%s", raw)
+        return datetime.now(timezone.utc)
+
+
+def _insert_location_log(
+    db,
+    robot_code: str,
+    msg_time: datetime,
+    pos_x: float | None,
+    pos_y: float | None,
+    heading: float | None,
+) -> None:
+    """robot_location_log 에 위치 한 행을 INSERT 한다.
+
+    - 좌표 중 하나라도 누락이면 건너뛴다 (NOT NULL 컬럼).
+    - 미등록 robot_code 이면 FK 위반 회피를 위해 건너뛴다.
+    - (time, robot_id) PK 중복 시(동일 msg 재수신 등) IntegrityError가 날 수 있으므로
+      호출부의 try/except로 rollback 처리되도록 그대로 전파한다.
+    """
+    if pos_x is None or pos_y is None or heading is None:
+        return
+
+    robot = db.query(Robot).filter(Robot.robot_code == robot_code).first()
+    if robot is None:
+        # 미등록 로봇의 위치는 저장하지 않는다 (이미 _update_robot_status에서 경고 출력됨).
+        return
+
+    db.add(
+        RobotLocationLog(
+            time=msg_time,
+            robot_id=robot.id,
+            pos_x=pos_x,
+            pos_y=pos_y,
+            heading=heading,
+        )
+    )
 
 
 def _update_robot_status(db, robot_code: str, robot_status: str | None) -> None:
