@@ -104,9 +104,16 @@ class ConnectionManager:
                     "[ws] slow client → 강제 종료 | channel=%s",
                     channel,
                 )
-                # 큐가 가득 차면 sender_loop가 알아채고 종료하도록 cancel한다.
+                # sender_task 만 cancel 하면 WS 연결은 살아 있어 클라이언트가
+                # 끊김을 인지 못한다. ws.close() 까지 호출해 핸들러의 receive 루프가
+                # WebSocketDisconnect 를 받게 한 뒤 disconnect 정리가 일어나도록 한다.
                 if sub.sender_task and not sub.sender_task.done():
                     sub.sender_task.cancel()
+                try:
+                    await sub.ws.close(code=1008)  # 1008: policy violation
+                except Exception:
+                    # 이미 닫혔거나 네트워크 오류면 핸들러가 정리한다.
+                    pass
 
     async def send_direct(self, ws: WebSocket, message: dict[str, Any]) -> None:
         """특정 WS에 직접 전송 (초기 push 등 채널 fan-out 무관한 1:1 전송용)."""
