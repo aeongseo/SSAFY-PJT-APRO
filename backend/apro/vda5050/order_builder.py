@@ -41,6 +41,30 @@ class VDA5050Node(TypedDict):
     actions: list        # MVP에서는 항상 빈 리스트
 
 
+class VDA5050ActionParameter(TypedDict):
+    """VDA5050 액션 파라미터 — key/value 쌍으로 액션별 세부 옵션을 전달한다."""
+    key: str
+    value: str
+
+
+class VDA5050Action(TypedDict):
+    """
+    VDA5050 edge/node에 첨부하는 액션 구조체.
+
+    actionId      : 액션 인스턴스를 고유하게 식별하는 UUID 문자열
+    actionType    : 로봇이 실행할 동작 이름 (예: "setMotionMode")
+    blockingType  : 액션이 다음 이동을 블로킹하는 방식
+                    - "HARD"  : 액션이 완료될 때까지 이동 중단
+                    - "SOFT"  : 이동과 병렬 실행
+                    - "NONE"  : 블로킹 없음
+    actionParameters: 액션에 필요한 파라미터 리스트 (없으면 빈 리스트)
+    """
+    actionId: str
+    actionType: str
+    blockingType: str
+    actionParameters: list[VDA5050ActionParameter]
+
+
 class VDA5050Edge(TypedDict):
     edgeId: str          # "{startNodeId}_{endNodeId}" 형식
     sequenceId: int      # 짝수: 2, 4, 6, ...
@@ -48,7 +72,7 @@ class VDA5050Edge(TypedDict):
     startNodeId: str
     endNodeId: str
     maxSpeed: None       # MVP에서는 속도 제한 없음
-    actions: list
+    actions: list[VDA5050Action]
 
 
 # ── 변환 함수 ────────────────────────────────────────────────────────────────
@@ -112,6 +136,25 @@ def build_edges(serialized_path: list[dict]) -> list[VDA5050Edge]:
         start_id = str(serialized_path[i]["apriltag_id"])
         end_id   = str(serialized_path[i + 1]["apriltag_id"])
 
+        # 첫 번째 edge에만 setMotionMode 액션을 추가한다.
+        # 로봇이 경로를 시작하기 전에 후진(reverse) 모드로 전환해야 하기 때문이다.
+        # blockingType=HARD: 모드 전환이 완료될 때까지 이동을 중단한다.
+        if i == 0:
+            actions: list[VDA5050Action] = [
+                {
+                    # UUID v4로 액션 인스턴스를 고유하게 식별한다
+                    "actionId": str(uuid.uuid4()),
+                    "actionType": "setMotionMode",
+                    # HARD: 액션 완료 전까지 다음 이동 지시를 받지 않는다
+                    "blockingType": "HARD",
+                    "actionParameters": [
+                        {"key": "mode", "value": "reverse"},
+                    ],
+                }
+            ]
+        else:
+            actions = []
+
         edge: VDA5050Edge = {
             "edgeId": f"{start_id}_{end_id}",
             # 엣지 sequenceId는 짝수: 2, 4, 6, ...
@@ -120,7 +163,7 @@ def build_edges(serialized_path: list[dict]) -> list[VDA5050Edge]:
             "startNodeId": start_id,
             "endNodeId": end_id,
             "maxSpeed": None,
-            "actions": [],
+            "actions": actions,
         }
         edges.append(edge)
 
