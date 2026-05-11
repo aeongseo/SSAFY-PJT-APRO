@@ -47,3 +47,35 @@ def build_estop_payload(serial_number: str, header_id: int) -> str:
         ],
     }
     return json.dumps(payload)
+
+
+def build_resume_payload(serial_number: str, header_id: int) -> str:
+    """
+    Resume 명령 페이로드를 JSON 문자열로 생성한다.
+
+    actionType "stopPause": E-stop으로 정지된 로봇에게 운행 재개를 지시한다.
+    blockingType "HARD": resume 처리가 완료된 후 이동을 재개하도록 한다.
+
+    Args:
+        serial_number: 로봇 일련번호 (예: "robot1")
+        header_id    : next_header_id()로 생성한 단조 증가 정수
+
+    Returns:
+        MQTT 발행용 JSON 문자열
+    """
+    payload = {
+        "headerId": header_id,
+        "timestamp": _now_iso8601(),
+        "version": "2.0.0",
+        "manufacturer": "apro",
+        "serialNumber": serial_number,
+        "instantActions": [
+            {
+                "actionId": str(uuid.uuid4()),
+                "actionType": "stopPause",    # Resume
+                "blockingType": "HARD",        # resume 완료 후 이동 재개
+                "actionParameters": [],
+            }
+        ],
+    }
+    return json.dumps(payload)
