@@ -29,6 +29,10 @@ from models.robot import Robot
 from models.robot_location_log import RobotLocationLog
 from models.robot_task import RobotTask
 from mqtt.publisher import publish_order
+from services.events import (
+    emit_location_update_threadsafe,
+    emit_robot_status_changed_threadsafe,
+)
 from services.path_service import STANDBY_NODE
 from services.reservation import release_path, reserve_path
 from vda5050.order_builder import new_order_id, next_header_id
@@ -102,14 +106,18 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
     )
 
     # ── DB 업데이트 ────────────────────────────────────────────────────────────
+    # 트랜잭션 중에는 외부 부수효과(이벤트 발행)를 피하고, 어떤 변화가 일어났는지
+    # 정보만 모은다. 실제 발행은 commit 성공 후에 수행한다 (rollback 시 잘못된 push 방지).
     db = SessionLocal()
     standby_info = None
+    status_change: tuple[int, str] | None = None
+    location_inserted: tuple[int, float, float, float] | None = None
     try:
-        _update_robot_status(db, robot_code, robot_status)
+        status_change = _update_robot_status(db, robot_code, robot_status)
 
         # 위치 시계열 로그 적재.
         # robot 등록 여부와 좌표 유효성을 모두 만족할 때만 INSERT 한다.
-        _insert_location_log(
+        location_inserted = _insert_location_log(
             db, robot_code, msg_timestamp, pos_x, pos_y, pos_theta
         )
 
@@ -124,8 +132,19 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
     except Exception:
         db.rollback()
         logger.exception("[state] DB 업데이트 실패 | robot=%s", robot_code)
+        # 롤백된 트랜잭션의 이벤트는 발행하지 않는다.
+        return
     finally:
         db.close()
+
+    # ── WebSocket 브로드캐스트 (commit 후) ─────────────────────────────────────
+    if location_inserted is not None:
+        rid, lx, ly, lh = location_inserted
+        emit_location_update_threadsafe(app, rid, lx, ly, lh, msg_timestamp)
+
+    if status_change is not None:
+        rid, new_status = status_change
+        emit_robot_status_changed_threadsafe(app, rid, new_status, current_task_id)
 
     # Todo 4: DB 커밋 후 standby 태스크를 비동기로 발행한다.
     # run_in_executor 스레드에서 async publish를 호출하기 위해 run_coroutine_threadsafe를 사용한다.
@@ -166,7 +185,7 @@ def _insert_location_log(
     pos_x: float | None,
     pos_y: float | None,
     heading: float | None,
-) -> None:
+) -> tuple[int, float, float, float] | None:
     """robot_location_log 에 위치 한 행을 INSERT 한다.
 
     - 좌표 중 하나라도 누락이면 건너뛴다 (NOT NULL 컬럼).
@@ -174,14 +193,19 @@ def _insert_location_log(
     - QoS 1 재전송으로 동일 (time, robot_id) 메시지가 중복 수신될 수 있으므로
       ON CONFLICT DO NOTHING 으로 무시한다. IntegrityError로 인한 트랜잭션
       롤백을 방지해 같은 트랜잭션의 로봇 상태 갱신·태스크 전이가 보호된다.
+
+    Returns:
+        INSERT 시도 시 (robot_id, pos_x, pos_y, heading). 좌표 누락/미등록 로봇이면 None.
+        ON CONFLICT 로 실제 INSERT 가 일어나지 않은 경우도 True 로 간주해 발행한다
+        (메시지를 받았다는 사실 자체가 위치 push 의 트리거).
     """
     if pos_x is None or pos_y is None or heading is None:
-        return
+        return None
 
     robot = db.query(Robot).filter(Robot.robot_code == robot_code).first()
     if robot is None:
         # 미등록 로봇의 위치는 저장하지 않는다 (이미 _update_robot_status에서 경고 출력됨).
-        return
+        return None
 
     stmt = pg_insert(RobotLocationLog).values(
         time=msg_time,
@@ -191,32 +215,37 @@ def _insert_location_log(
         heading=heading,
     ).on_conflict_do_nothing(index_elements=["time", "robot_id"])
     db.execute(stmt)
+    return (robot.id, pos_x, pos_y, heading)
 
 
-def _update_robot_status(db, robot_code: str, robot_status: str | None) -> None:
+def _update_robot_status(db, robot_code: str, robot_status: str | None) -> tuple[int, str] | None:
     """
     robotStatus 값을 robot 테이블에 반영한다.
 
     - 알 수 없는 status 값은 무시한다 (DB Enum 위반 방지).
     - 현재 값과 동일하면 UPDATE를 건너뛴다 (불필요한 쓰기 제거).
+
+    Returns:
+        실제로 status 가 변경된 경우 (robot_id, new_status). 그 외 None.
     """
     if robot_status not in _VALID_ROBOT_STATUSES:
         # 로봇이 알 수 없는 상태를 보내면 경고만 남기고 DB는 건드리지 않는다.
         logger.warning("[state] 알 수 없는 robotStatus=%s | robot=%s", robot_status, robot_code)
-        return
+        return None
 
     robot = db.query(Robot).filter(Robot.robot_code == robot_code).first()
     if robot is None:
         logger.warning("[state] 미등록 로봇 | robot_code=%s", robot_code)
-        return
+        return None
 
     if robot.status == robot_status:
         # 이미 동일한 상태이면 UPDATE 불필요
-        return
+        return None
 
     old_status = robot.status
     robot.status = robot_status
     logger.info("[state] robot.status 업데이트 | robot=%s %s→%s", robot_code, old_status, robot_status)
+    return (robot.id, robot_status)
 
 
 def _mark_task_in_progress(db, task_id: int) -> None:

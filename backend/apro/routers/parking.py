@@ -13,6 +13,7 @@ from schemas.parking import (
     ParkingQueuedResponse,
     ParkingResponse,
 )
+from services.events import emit_slot_status_changed_async
 from services.path_service import ENTRY_NODE, EXIT_NODE, select_best_robot
 from services.slot_assignment import assign_best_slot
 
@@ -61,6 +62,15 @@ async def entry_parking(
     logger.info(
         "[entry] 큐 등록 | robot=%s record_id=%d license=%s slot=%s",
         robot.robot_code, record_id, body.license_plate, slot_code,
+    )
+
+    # 슬롯이 reserved 로 전환된 사실을 대시보드에 브로드캐스트.
+    await emit_slot_status_changed_async(
+        request.app,
+        slot_id=slot.id,
+        slot_code=slot_code,
+        status="reserved",
+        record_id=record_id,
     )
 
     return {
