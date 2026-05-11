@@ -14,6 +14,9 @@
 #include <stdint.h>
 
 void can_init(void);
-HAL_StatusTypeDef can_send_message(uint32_t id, uint8_t *data, uint8_t len);
+void can_process(void);
+uint8_t can_is_control_active(void);
+uint8_t can_is_estop_active(void);
+HAL_StatusTypeDef can_send_message(uint32_t id, const uint8_t *data, uint8_t len);
 
 #endif /* __CAN_H */

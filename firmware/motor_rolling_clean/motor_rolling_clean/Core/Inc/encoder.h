@@ -37,11 +37,17 @@ extern volatile float fr_dist_m;
 extern volatile float rl_dist_m;
 extern volatile float rr_dist_m;
 
+extern volatile float fl_omega_rad_s;
+extern volatile float fr_omega_rad_s;
+extern volatile float rl_omega_rad_s;
+extern volatile float rr_omega_rad_s;
+
 void encoder_init(void);
 void encoder_poll(void);
 void encoder_reset(void);
 
 uint32_t encoder_get_count(EncoderId id);
 float encoder_get_distance(EncoderId id);
+float encoder_get_omega_rad_s(EncoderId id);
 
 #endif /* __ENCODER_H */

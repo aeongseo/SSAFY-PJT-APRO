@@ -12,7 +12,7 @@
 
 #include <stdint.h>
 
-void mecanum_set_direction(uint8_t direction);
+void mecanum_cmd_velocity(int16_t vx_mm_s, int16_t vy_mm_s, int16_t wz_mrad_s);
 void mecanum_rotate_clockwise(void);
 void mecanum_rotate_counterclockwise(void);
 void mecanum_stop(void);
