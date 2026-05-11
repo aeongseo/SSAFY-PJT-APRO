@@ -21,3 +21,4 @@ typing_extensions==4.15.0
 uvicorn==0.45.0
 networkx==3.4.2
 aiomqtt==2.4.0
+alembic
