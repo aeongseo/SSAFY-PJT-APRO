@@ -46,11 +46,21 @@ def path_two():
 
 @pytest.fixture
 def path_three():
-    """노드 3개짜리 경로 (엣지 2개). 일반적인 이동 경로."""
+    """노드 3개짜리 경로 (엣지 2개). (0,0)→(5,0)→(5,3): 첫 번째 엣지 후 90° 회전."""
     return [
         {"apriltag_id": 1,  "pos_x": 0.0, "pos_y": 0.0},
         {"apriltag_id": 42, "pos_x": 5.0, "pos_y": 0.0},
         {"apriltag_id": 99, "pos_x": 5.0, "pos_y": 3.0},
+    ]
+
+
+@pytest.fixture
+def path_straight():
+    """노드 3개짜리 직선 경로 (엣지 2개). 회전 없음 — forward 액션이 삽입되지 않는다."""
+    return [
+        {"apriltag_id": 1,  "pos_x": 0.0, "pos_y": 0.0},
+        {"apriltag_id": 42, "pos_x": 5.0, "pos_y": 0.0},
+        {"apriltag_id": 99, "pos_x": 10.0, "pos_y": 0.0},
     ]
 
 
@@ -124,7 +134,6 @@ class TestBuildEdges:
         assert edges[0]["sequenceId"] == 2
         assert edges[0]["released"] is True
         assert edges[0]["maxSpeed"] is None
-        assert edges[0]["actions"] == []
 
     def test_three_nodes_produce_two_edges(self, path_three):
         """노드 3개는 엣지 2개를 만든다."""
@@ -145,6 +154,71 @@ class TestBuildEdges:
     def test_empty_path_returns_empty_list(self):
         """빈 경로는 빈 리스트를 반환한다."""
         assert build_edges([]) == []
+
+    # ── setMotionMode 액션 검증 ───────────────────────────────────────────────
+
+    def test_first_edge_has_reverse_action(self, path_three):
+        """첫 번째 엣지에는 항상 setMotionMode: reverse 액션이 포함된다."""
+        edges = build_edges(path_three)
+
+        actions = edges[0]["actions"]
+        assert len(actions) == 1
+        assert actions[0]["actionType"] == "setMotionMode"
+        assert actions[0]["blockingType"] == "HARD"
+        assert actions[0]["actionParameters"] == [{"key": "mode", "value": "reverse"}]
+
+    def test_action_id_is_uuid_v4(self, path_two):
+        """setMotionMode 액션의 actionId는 UUID v4 형식이어야 한다."""
+        import re
+        UUID4 = re.compile(
+            r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        )
+        edges = build_edges(path_two)
+        action_id = edges[0]["actions"][0]["actionId"]
+        assert UUID4.match(action_id), f"UUID v4 형식이 아닙니다: {action_id}"
+
+    def test_forward_action_inserted_after_first_turn(self, path_three):
+        """
+        path_three: (0,0)→(5,0)→(5,3) — 첫 번째 엣지 끝에서 90° 회전.
+        따라서 forward 액션은 두 번째 엣지(edge[1])에 삽입된다.
+        """
+        edges = build_edges(path_three)
+
+        # 두 번째 엣지에 forward 액션이 있어야 한다
+        actions = edges[1]["actions"]
+        assert len(actions) == 1
+        assert actions[0]["actionType"] == "setMotionMode"
+        assert actions[0]["actionParameters"] == [{"key": "mode", "value": "forward"}]
+
+    def test_straight_path_has_no_forward_action(self, path_straight):
+        """
+        직선 경로(회전 없음)에서는 reverse만 삽입되고 forward는 생략된다.
+        """
+        edges = build_edges(path_straight)
+
+        # 첫 번째 엣지: reverse
+        assert edges[0]["actions"][0]["actionParameters"] == [{"key": "mode", "value": "reverse"}]
+        # 두 번째 엣지: 액션 없음
+        assert edges[1]["actions"] == []
+
+    def test_middle_edges_have_no_actions(self, path_three):
+        """회전이 있는 경로에서 첫/forward 삽입 엣지를 제외한 나머지는 actions가 비어 있다."""
+        # path_three는 엣지가 2개뿐이므로 첫 번째=reverse, 두 번째=forward
+        # 엣지가 4개 이상인 경로를 사용해 중간 엣지 검증
+        path_long = [
+            {"apriltag_id": 1,  "pos_x": 0.0, "pos_y": 0.0},
+            {"apriltag_id": 2,  "pos_x": 5.0, "pos_y": 0.0},
+            {"apriltag_id": 3,  "pos_x": 5.0, "pos_y": 3.0},  # 회전
+            {"apriltag_id": 4,  "pos_x": 5.0, "pos_y": 6.0},
+            {"apriltag_id": 5,  "pos_x": 5.0, "pos_y": 9.0},
+        ]
+        edges = build_edges(path_long)
+
+        assert edges[0]["actions"][0]["actionParameters"] == [{"key": "mode", "value": "reverse"}]
+        assert edges[1]["actions"][0]["actionParameters"] == [{"key": "mode", "value": "forward"}]
+        # 나머지 엣지는 액션 없음
+        assert edges[2]["actions"] == []
+        assert edges[3]["actions"] == []
 
 
 # ── build_nodes_and_edges ─────────────────────────────────────────────────────
@@ -354,3 +428,44 @@ class TestMqttPayload:
         edge = parsed["edges"][0]
 
         assert edge["edgeId"] == f"{edge['startNodeId']}_{edge['endNodeId']}"
+
+    def test_payload_first_edge_contains_reverse_action(self, path_three):
+        """직렬화된 JSON의 첫 번째 엣지에 setMotionMode: reverse 액션이 포함된다."""
+        order = build_order(
+            serial_number="robot1",
+            order_id=new_order_id(),
+            header_id=1,
+            task_id=3,
+            task_type="move",
+            seq=1,
+            destination="slot",
+            serialized_path=path_three,
+        )
+        parsed = json.loads(order.to_mqtt_payload())
+        first_edge_actions = parsed["edges"][0]["actions"]
+
+        assert len(first_edge_actions) == 1
+        action = first_edge_actions[0]
+        assert action["actionType"] == "setMotionMode"
+        assert action["blockingType"] == "HARD"
+        assert action["actionParameters"] == [{"key": "mode", "value": "reverse"}]
+
+    def test_payload_forward_action_after_turn(self, path_three):
+        """
+        path_three는 첫 번째 엣지 이후 회전 — 두 번째 엣지에 forward 액션이 직렬화된다.
+        """
+        order = build_order(
+            serial_number="robot1",
+            order_id=new_order_id(),
+            header_id=1,
+            task_id=3,
+            task_type="move",
+            seq=1,
+            destination="slot",
+            serialized_path=path_three,
+        )
+        parsed = json.loads(order.to_mqtt_payload())
+        second_edge_actions = parsed["edges"][1]["actions"]
+
+        assert len(second_edge_actions) == 1
+        assert second_edge_actions[0]["actionParameters"] == [{"key": "mode", "value": "forward"}]
