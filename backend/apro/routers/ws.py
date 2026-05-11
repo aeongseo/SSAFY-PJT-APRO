@@ -13,6 +13,7 @@
 
 인증·인가 없음 (사내 대시보드 전용, 명세 미정의).
 """
+import asyncio
 import logging
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -48,8 +49,10 @@ async def _close_with(ws: WebSocket, code: int, reason: str) -> None:
     await ws.close(code=code)
 
 
-def _get_robot_id(robot_id: int) -> Robot | None:
-    """robot_id 가 등록된 로봇인지 확인한다."""
+# 동기 SQLAlchemy 호출은 이벤트 루프를 블로킹하므로 run_in_executor 로 감싼다.
+# async SQLAlchemy 로 교체하기 전까지의 임시 패턴 (다른 동기 라우터들과 일관성 유지).
+
+def _query_robot(robot_id: int) -> Robot | None:
     db: Session = SessionLocal()
     try:
         return db.query(Robot).filter(Robot.id == robot_id).first()
@@ -57,7 +60,7 @@ def _get_robot_id(robot_id: int) -> Robot | None:
         db.close()
 
 
-def _get_latest_location(robot_id: int) -> RobotLocationLog | None:
+def _query_latest_location(robot_id: int) -> RobotLocationLog | None:
     db: Session = SessionLocal()
     try:
         return (
@@ -70,6 +73,18 @@ def _get_latest_location(robot_id: int) -> RobotLocationLog | None:
         db.close()
 
 
+async def _get_robot(robot_id: int) -> Robot | None:
+    return await asyncio.get_event_loop().run_in_executor(
+        None, _query_robot, robot_id
+    )
+
+
+async def _get_latest_location(robot_id: int) -> RobotLocationLog | None:
+    return await asyncio.get_event_loop().run_in_executor(
+        None, _query_latest_location, robot_id
+    )
+
+
 # ── 엔드포인트 ────────────────────────────────────────────────────────────────
 
 @router.websocket("/robots/{robot_id}/location")
@@ -79,17 +94,19 @@ async def ws_robot_location(websocket: WebSocket, robot_id: int):
     연결 직후 최신 위치 1건을 초기 push 한다. 이후 state_handler 가 emit 하는
     location_update 이벤트를 그대로 전달한다.
     """
-    robot = _get_robot_id(robot_id)
+    robot = await _get_robot(robot_id)
     if robot is None:
         await _close_with(websocket, code=4404, reason="robot not found")
         return
+
+    # 초기 push 데이터를 connect 이전에 조회한다.
+    # connect 후 조회하면 그 사이 broadcast 가 도착해 [신규 → 초기] 역순으로 보일 수 있다.
+    latest = await _get_latest_location(robot_id)
 
     manager = websocket.app.state.broadcast
     channel = channel_robot_location(robot_id)
     sub = await manager.connect(channel, websocket)
 
-    # 초기 push (있을 때만).
-    latest = _get_latest_location(robot_id)
     if latest is not None:
         await manager.send_direct(
             websocket,
@@ -119,23 +136,25 @@ async def ws_robot_status(websocket: WebSocket, robot_id: int):
 
     연결 직후 현재 robot.status 를 초기 push 한다.
     """
-    robot = _get_robot_id(robot_id)
+    robot = await _get_robot(robot_id)
     if robot is None:
         await _close_with(websocket, code=4404, reason="robot not found")
         return
+
+    # 초기 push 데이터(현재 status)는 robot 객체에 이미 들어있으므로 추가 조회 불필요.
+    initial_status = robot.status
 
     manager = websocket.app.state.broadcast
     channel = channel_robot_status(robot_id)
     sub = await manager.connect(channel, websocket)
 
-    # 초기 push: 현재 상태. task_id 는 state_handler 가 보내는 currentTaskId 와 동등한 정보가
-    # robot 테이블에 별도로 보관되지 않으므로 일단 null 로 둔다.
+    # 초기 push: 현재 상태. task_id 는 robot 테이블에 별도 보관되지 않으므로 null 로 둔다.
     # (이후 state 메시지 수신 시 정확한 currentTaskId 가 갱신 push 된다.)
     await manager.send_direct(
         websocket,
         {
             "robot_id": robot_id,
-            "status": robot.status,
+            "status": initial_status,
             "task_id": None,
         },
     )
