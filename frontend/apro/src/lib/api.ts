@@ -38,3 +38,36 @@ export function extractErrorMessage(err: unknown): string {
   }
   return err instanceof Error ? err.message : String(err);
 }
+
+/**
+ * 키오스크 사용자에게 보여줄 친화적 에러 메시지.
+ * 기술 메시지(예: "Request failed with status code 502")를 그대로 노출하지 않는다.
+ */
+export function toUserFriendlyMessage(
+  err: unknown,
+  fallback = '잠시 후 다시 시도해주세요. 문제가 지속되면 직원에게 문의해주세요.',
+): string {
+  if (!axios.isAxiosError(err)) {
+    return fallback;
+  }
+
+  const status = err.response?.status;
+  const detail = extractErrorMessage(err);
+
+  // 422: 유효성 검증 실패 (백엔드 Pydantic). 차량번호 형식 문제로 통일.
+  if (status === 422) {
+    return '차량번호 형식이 올바르지 않습니다.';
+  }
+
+  // 404, 409 등 비즈니스 에러는 백엔드 detail 메시지가 한국어로 적절함.
+  if (status === 404 || status === 409 || status === 400) {
+    return detail || fallback;
+  }
+
+  // 5xx 또는 네트워크 에러
+  if (!status || status >= 500) {
+    return '서버 연결에 문제가 있습니다. 잠시 후 다시 시도해주세요.';
+  }
+
+  return detail || fallback;
+}
