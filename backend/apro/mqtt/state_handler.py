@@ -206,12 +206,12 @@ def _mark_task_done(db, app, robot_code: str, task_id: int) -> dict | None:
     robot = None  # move 태스크에서 조회한 robot 객체를 재사용한다.
 
     # move 태스크 완료 시 로봇 위치 갱신 및 경로 예약 해제
-    if task.task_type == "move" and task.destination != "standby":
+    if task.task_type == "move":
         path = task.path  # JSON 컬럼 → list[dict]
 
         # ── current_node_id 갱신 ───────────────────────────────────────────────
-        # 경로의 마지막 노드가 로봇이 최종 도착한 apriltag 위치다.
-        if path:
+        # standby 복귀 이동은 다음 job 배정의 출발점으로 사용하지 않으므로 갱신에서 제외한다.
+        if task.destination != "standby" and path:
             last_apriltag_id = path[-1]["apriltag_id"]
             robot = db.query(Robot).filter(Robot.robot_code == robot_code).first()
             if robot is not None:
@@ -222,9 +222,12 @@ def _mark_task_done(db, app, robot_code: str, task_id: int) -> dict | None:
                 )
 
         # ── 경로 예약 해제 ─────────────────────────────────────────────────────
-        # reserve_path() 에서 robot_id 로 robot_code(문자열)를 사용하므로 동일하게 전달한다.
-        release_path(app.state.redis, robot_code, path)
-        logger.info("[state] 경로 예약 해제 완료 | robot=%s task_id=%s", robot_code, task_id)
+        # standby 포함 모든 move 완료 시 해제한다.
+        # _create_standby_task()에서 reserve_path()를 호출하므로 반드시 release해야 한다.
+        # path가 None이면 release_path() 내부의 for 루프에서 TypeError가 발생하므로 가드한다.
+        if path:
+            release_path(app.state.redis, robot_code, path)
+            logger.info("[state] 경로 예약 해제 완료 | robot=%s task_id=%s", robot_code, task_id)
 
     # ── Todo 4: 남은 태스크 없으면 standby 복귀 ───────────────────────────────
     # pending·in_progress 태스크가 하나도 없을 때만 standby로 복귀한다.

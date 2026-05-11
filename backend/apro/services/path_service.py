@@ -10,6 +10,7 @@ from models.parking_record import ParkingRecord
 from models.parking_slot import ParkingSlot
 from models.robot import Robot
 from models.robot_task import RobotTask
+from services.robot_service import get_idle_robots
 
 ENTRY_NODE   = 6 * PARKING_COLS + 3
 STANDBY_NODE = 6 * PARKING_COLS + 4  # STANDBY_TOP (기본 대기 위치)
@@ -40,19 +41,30 @@ def select_best_robot(
     t_start: float = 0.0,
     speed: float = 60.0,
     candidates: list[Robot] | None = None,
+    prefer_idle: bool = True,
 ) -> Robot:
     """
     target_node까지 가장 적합한 로봇을 선택한다.
 
-    candidates가 주어지면 해당 목록에서만 선택한다 (idle 로봇 직접 배정 시 사용).
-    candidates가 None이면 DB의 전체 로봇을 대상으로 점수화한다.
+    candidates가 주어지면 해당 목록에서만 선택한다.
+    candidates가 None이고 prefer_idle=True(기본값)이면 idle 로봇을 우선 후보로 삼는다.
+    idle 로봇이 없으면 전체 로봇을 대상으로 점수화한다.
+    idle 로봇이 있지만 모두 경로를 찾지 못하면 RuntimeError가 발생한다.
+    (busy 로봇으로 자동 fallback이 필요하면 prefer_idle=False로 호출한다.)
 
     점수 = pending 태스크 수 * 1000 + target_node까지 경로 노드 수
     점수가 낮을수록 우선 선택된다.
 
     예외: RuntimeError — 선택 가능한 로봇 없음
     """
-    robots = candidates if candidates is not None else db.query(Robot).all()
+    if candidates is not None:
+        robots = candidates
+    elif prefer_idle:
+        # idle 로봇을 우선 후보로 삼고, 없으면 전체 로봇을 대상으로 한다.
+        idle = get_idle_robots(db)
+        robots = idle if idle else db.query(Robot).all()
+    else:
+        robots = db.query(Robot).all()
 
     best_robot = None
     min_score = float("inf")
