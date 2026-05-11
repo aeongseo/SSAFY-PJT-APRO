@@ -1,4 +1,4 @@
-/* USER CODE BEGIN Header */
+﻿/* USER CODE BEGIN Header */
 /**
   ******************************************************************************
   * @file           : main.c
@@ -21,6 +21,10 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "can.h"
+#include "dc_motor.h"
+#include "encoder.h"
+#include "mecanum.h"
 
 /* USER CODE END Includes */
 
@@ -31,7 +35,6 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -40,19 +43,17 @@
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
+CAN_HandleTypeDef hcan1;
+
 TIM_HandleTypeDef htim1;
 TIM_HandleTypeDef htim2;
 TIM_HandleTypeDef htim3;
 TIM_HandleTypeDef htim4;
 TIM_HandleTypeDef htim5;
 TIM_HandleTypeDef htim8;
+TIM_HandleTypeDef htim12;
 
 /* USER CODE BEGIN PV */
-// ========== 전역 변수 ==========
-volatile uint16_t encoder_fl_count = 0;
-volatile uint16_t encoder_fr_count = 0;
-volatile uint16_t encoder_rl_count = 0;
-volatile uint16_t encoder_rr_count = 0;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -64,89 +65,14 @@ static void MX_TIM3_Init(void);
 static void MX_TIM5_Init(void);
 static void MX_TIM1_Init(void);
 static void MX_TIM8_Init(void);
+static void MX_TIM12_Init(void);
+static void MX_CAN1_Init(void);
 /* USER CODE BEGIN PFP */
 
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-
-typedef enum
-{
-  MOTOR_FL = 0,
-  MOTOR_FR,
-  MOTOR_RL,
-  MOTOR_RR
-} MotorId;
-
-void motor_set(MotorId motor, int speed)
-{
-  if (speed > 999) speed = 999;
-  if (speed < -999) speed = -999;
-
-  GPIO_PinState dir1 = GPIO_PIN_RESET;
-  GPIO_PinState dir2 = GPIO_PIN_RESET;
-  uint16_t duty = 0;
-
-  if (speed > 0)
-  {
-    dir1 = GPIO_PIN_SET;
-    dir2 = GPIO_PIN_RESET;
-    duty = speed;
-  }
-  else if (speed < 0)
-  {
-    dir1 = GPIO_PIN_RESET;
-    dir2 = GPIO_PIN_SET;
-    duty = -speed;
-  }
-  else
-  {
-    dir1 = GPIO_PIN_RESET;
-    dir2 = GPIO_PIN_RESET;
-    duty = 0;
-  }
-
-  switch (motor)
-  {
-    case MOTOR_FL:
-      // FL: PA5 PWM / PC4 AIN1 / PC5 AIN2
-      HAL_GPIO_WritePin(GPIOC, GPIO_PIN_4, dir1);
-      HAL_GPIO_WritePin(GPIOC, GPIO_PIN_5, dir2);
-      __HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_1, duty);
-      break;
-
-    case MOTOR_FR:
-      // FR: PB10 PWM / PB12 BIN1 / PB13 BIN2
-      HAL_GPIO_WritePin(GPIOB, GPIO_PIN_12, dir1);
-      HAL_GPIO_WritePin(GPIOB, GPIO_PIN_13, dir2);
-      __HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_3, duty);
-      break;
-
-    case MOTOR_RL:
-      // RL: PB6 PWM / PA10 AIN1 / PA11 AIN2
-      HAL_GPIO_WritePin(GPIOA, GPIO_PIN_10, dir1);
-      HAL_GPIO_WritePin(GPIOA, GPIO_PIN_11, dir2);
-      __HAL_TIM_SET_COMPARE(&htim4, TIM_CHANNEL_1, duty);
-      break;
-
-    case MOTOR_RR:
-      // RR: PB7 PWM / PC2 BIN1 / PC3 BIN2
-      HAL_GPIO_WritePin(GPIOC, GPIO_PIN_2, dir1);
-      HAL_GPIO_WritePin(GPIOC, GPIO_PIN_3, dir2);
-      __HAL_TIM_SET_COMPARE(&htim4, TIM_CHANNEL_2, duty);
-      break;
-  }
-}
-
-void motors_stop_all(void)
-{
-  motor_set(MOTOR_FL, 0);
-  motor_set(MOTOR_FR, 0);
-  motor_set(MOTOR_RL, 0);
-  motor_set(MOTOR_RR, 0);
-}
-
 /* USER CODE END 0 */
 
 /**
@@ -184,31 +110,28 @@ int main(void)
   MX_TIM5_Init();
   MX_TIM1_Init();
   MX_TIM8_Init();
+  MX_TIM12_Init();
+  MX_CAN1_Init();
   /* USER CODE BEGIN 2 */
 
+  /* TIM12 CH1/CH2???쒕낫紐⑦꽣 2媛쒖뿉 50Hz PWM ?좏샇瑜??대낫?대뒗 梨꾨꼸?낅땲?? */
+  HAL_TIM_PWM_Start(&htim12, TIM_CHANNEL_1);  // 1踰??쒕낫 PWM 異쒕젰 ?쒖옉.
+  HAL_TIM_PWM_Start(&htim12, TIM_CHANNEL_2);  // 2踰??쒕낫 PWM 異쒕젰 ?쒖옉.
 
-  HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_1);  // FL
-  HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_3);  // FR
-  HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_1);  // RL
-  HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_2);  // RR
+  /* TIM2/TIM4??硫붿뭅?섑쑀 4媛쒖뿉 ?щ┛ TT紐⑦꽣 ?띾룄 PWM???대낫?대뒗 梨꾨꼸?낅땲?? */
+  HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_1);   // ?욎쇊履?諛뷀?PWM 異쒕젰 ?쒖옉.
+  HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_3);   // ?욎삤瑜몄そ 諛뷀?PWM 異쒕젰 ?쒖옉.
+  HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_1);   // ?ㅼ쇊履?諛뷀?PWM 異쒕젰 ?쒖옉.
+  HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_2);   // ?ㅼ삤瑜몄そ 諛뷀?PWM 異쒕젰 ?쒖옉.
 
+  /* CAN 명령을 받기 전에는 모든 바퀴를 정지 상태로 둡니다. */
   motors_stop_all();
 
-  // 엔코더 초기화
-  __HAL_TIM_SET_COUNTER(&htim5, 0);  // FL
-  __HAL_TIM_SET_COUNTER(&htim3, 0);  // FR
-  __HAL_TIM_SET_COUNTER(&htim1, 0);  // RL
-  __HAL_TIM_SET_COUNTER(&htim8, 0);  // RR
+  /* ?붿퐫????대㉧瑜??쒖옉?섍퀬 ?꾩쟻 嫄곕━ 媛믪쓣 0?쇰줈 珥덇린?뷀빀?덈떎. */
+  encoder_init();
 
-  HAL_TIM_Encoder_Start(&htim5, TIM_CHANNEL_ALL);  // FL Encoder
-  HAL_TIM_Encoder_Start(&htim3, TIM_CHANNEL_ALL);  // FR Encoder
-  HAL_TIM_Encoder_Start(&htim1, TIM_CHANNEL_ALL);  // RL Encoder
-  HAL_TIM_Encoder_Start(&htim8, TIM_CHANNEL_ALL);  // RR Encoder
-
-  __HAL_TIM_SET_COUNTER(&htim5, 0);
-  __HAL_TIM_SET_COUNTER(&htim3, 0);
-  __HAL_TIM_SET_COUNTER(&htim1, 0);
-  __HAL_TIM_SET_COUNTER(&htim8, 0);
+  /* CAN ?꾪꽣/?쒖옉/RX ?명꽣?쏀듃瑜?耳?땲?? ???댄썑遺??RPi 紐낅졊??諛쏆쓣 ???덉뒿?덈떎. */
+  can_init();
 
   /* USER CODE END 2 */
 
@@ -216,12 +139,14 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-    encoder_fl_count = __HAL_TIM_GET_COUNTER(&htim5);
-    encoder_fr_count = __HAL_TIM_GET_COUNTER(&htim3);
-    encoder_rl_count = __HAL_TIM_GET_COUNTER(&htim1);
-    encoder_rr_count = __HAL_TIM_GET_COUNTER(&htim8);
+    /* CAN timeout 寃?ъ? 0x200/0x210 二쇨린 ?≪떊???ш린??泥섎━?⑸땲?? */
+    can_process();
 
-    HAL_Delay(100);
+    /* 엔코더 값을 갱신하고 각 바퀴 omega(rad/s)를 계산합니다. */
+    encoder_poll();
+
+    /* 50Hz CAN 피드백(20ms)을 놓치지 않도록 loop delay를 짧게 유지합니다. */
+    HAL_Delay(5);
 
     /* USER CODE END WHILE */
 
@@ -278,6 +203,44 @@ void SystemClock_Config(void)
 }
 
 /**
+  * @brief CAN1 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_CAN1_Init(void)
+{
+
+  /* USER CODE BEGIN CAN1_Init 0 */
+
+  /* USER CODE END CAN1_Init 0 */
+
+  /* USER CODE BEGIN CAN1_Init 1 */
+
+  /* USER CODE END CAN1_Init 1 */
+  hcan1.Instance = CAN1;
+  /* APB1 42MHz / (7 * (1 + 8 + 3)) = 500kbps, sample point 75% */
+  hcan1.Init.Prescaler = 7;
+  hcan1.Init.Mode = CAN_MODE_NORMAL;
+  hcan1.Init.SyncJumpWidth = CAN_SJW_1TQ;
+  hcan1.Init.TimeSeg1 = CAN_BS1_8TQ;
+  hcan1.Init.TimeSeg2 = CAN_BS2_3TQ;
+  hcan1.Init.TimeTriggeredMode = DISABLE;
+  hcan1.Init.AutoBusOff = ENABLE;
+  hcan1.Init.AutoWakeUp = DISABLE;
+  hcan1.Init.AutoRetransmission = ENABLE;
+  hcan1.Init.ReceiveFifoLocked = DISABLE;
+  hcan1.Init.TransmitFifoPriority = DISABLE;
+  if (HAL_CAN_Init(&hcan1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN CAN1_Init 2 */
+
+  /* USER CODE END CAN1_Init 2 */
+
+}
+
+/**
   * @brief TIM1 Initialization Function
   * @param None
   * @retval None
@@ -302,7 +265,7 @@ static void MX_TIM1_Init(void)
   htim1.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
   htim1.Init.RepetitionCounter = 0;
   htim1.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
-  sConfig.EncoderMode = TIM_ENCODERMODE_TI12;
+  sConfig.EncoderMode = TIM_ENCODERMODE_TI1;
   sConfig.IC1Polarity = TIM_ICPOLARITY_RISING;
   sConfig.IC1Selection = TIM_ICSELECTION_DIRECTTI;
   sConfig.IC1Prescaler = TIM_ICPSC_DIV1;
@@ -404,7 +367,7 @@ static void MX_TIM3_Init(void)
   htim3.Init.Period = 65535;
   htim3.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
   htim3.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
-  sConfig.EncoderMode = TIM_ENCODERMODE_TI12;
+  sConfig.EncoderMode = TIM_ENCODERMODE_TI1;
   sConfig.IC1Polarity = TIM_ICPOLARITY_RISING;
   sConfig.IC1Selection = TIM_ICSELECTION_DIRECTTI;
   sConfig.IC1Prescaler = TIM_ICPSC_DIV1;
@@ -506,7 +469,7 @@ static void MX_TIM5_Init(void)
   htim5.Init.Period = 4294967295;
   htim5.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
   htim5.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
-  sConfig.EncoderMode = TIM_ENCODERMODE_TI12;
+  sConfig.EncoderMode = TIM_ENCODERMODE_TI1;
   sConfig.IC1Polarity = TIM_ICPOLARITY_RISING;
   sConfig.IC1Selection = TIM_ICSELECTION_DIRECTTI;
   sConfig.IC1Prescaler = TIM_ICPSC_DIV1;
@@ -556,7 +519,7 @@ static void MX_TIM8_Init(void)
   htim8.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
   htim8.Init.RepetitionCounter = 0;
   htim8.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
-  sConfig.EncoderMode = TIM_ENCODERMODE_TI12;
+  sConfig.EncoderMode = TIM_ENCODERMODE_TI1;
   sConfig.IC1Polarity = TIM_ICPOLARITY_RISING;
   sConfig.IC1Selection = TIM_ICSELECTION_DIRECTTI;
   sConfig.IC1Prescaler = TIM_ICPSC_DIV1;
@@ -578,6 +541,52 @@ static void MX_TIM8_Init(void)
   /* USER CODE BEGIN TIM8_Init 2 */
 
   /* USER CODE END TIM8_Init 2 */
+
+}
+
+/**
+  * @brief TIM12 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_TIM12_Init(void)
+{
+
+  /* USER CODE BEGIN TIM12_Init 0 */
+
+  /* USER CODE END TIM12_Init 0 */
+
+  TIM_OC_InitTypeDef sConfigOC = {0};
+
+  /* USER CODE BEGIN TIM12_Init 1 */
+
+  /* USER CODE END TIM12_Init 1 */
+  htim12.Instance = TIM12;
+  htim12.Init.Prescaler = 83;
+  htim12.Init.CounterMode = TIM_COUNTERMODE_UP;
+  htim12.Init.Period = 19999;
+  htim12.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
+  htim12.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
+  if (HAL_TIM_PWM_Init(&htim12) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  sConfigOC.OCMode = TIM_OCMODE_PWM1;
+  sConfigOC.Pulse = 0;
+  sConfigOC.OCPolarity = TIM_OCPOLARITY_HIGH;
+  sConfigOC.OCFastMode = TIM_OCFAST_DISABLE;
+  if (HAL_TIM_PWM_ConfigChannel(&htim12, &sConfigOC, TIM_CHANNEL_1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  if (HAL_TIM_PWM_ConfigChannel(&htim12, &sConfigOC, TIM_CHANNEL_2) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN TIM12_Init 2 */
+
+  /* USER CODE END TIM12_Init 2 */
+  HAL_TIM_MspPostInit(&htim12);
 
 }
 
@@ -613,6 +622,12 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
+
+  /*Configure GPIO pin : PB1 */
+  GPIO_InitStruct.Pin = GPIO_PIN_1;
+  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
 
   /*Configure GPIO pins : PB12 PB13 */
   GPIO_InitStruct.Pin = GPIO_PIN_12|GPIO_PIN_13;
