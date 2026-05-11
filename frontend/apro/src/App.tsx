@@ -1,15 +1,16 @@
-import { Routes, Route } from 'react-router-dom';
-import KioskLayout from './pages/kiosk/KioskLayout';
+import { Route, Routes } from 'react-router-dom';
+
 import AdminLayout from './pages/admin/AdminLayout';
+import KioskLayout from './pages/kiosk/KioskLayout';
 
 function App() {
   return (
     <Routes>
-      {/* Kiosk 화면 (고객이 보는 화면) */}
+      {/* Kiosk — / 와 /kiosk/* 모두 키오스크 라우팅으로 위임 */}
       <Route path="/" element={<KioskLayout />} />
       <Route path="/kiosk/*" element={<KioskLayout />} />
 
-      {/* Admin 화면 (관리자 화면) */}
+      {/* Admin — 추후 Phase 2 에서 구현 */}
       <Route path="/admin/*" element={<AdminLayout />} />
     </Routes>
   );
