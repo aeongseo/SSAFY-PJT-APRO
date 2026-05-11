@@ -9,6 +9,7 @@ from dotenv import load_dotenv
 
 from database import SessionLocal, init_db
 from graph.builder import build_graph
+from mqtt.connection_handler import handle_connection_message
 from mqtt.state_handler import handle_state_message
 from routers.apriltag import router as apriltag_router
 from routers.location import router as location_router
@@ -202,9 +203,17 @@ async def _mqtt_listener(app: FastAPI, mqtt_client: aiomqtt.Client) -> None:
                     bytes(message.payload),
                 )
             elif topic_type == "connection":
-                # connection 핸들러는 투두 2에서 구현 예정
-                # (현재는 구독 라우팅 골격만 작성)
-                pass
+                # connection 페이로드(connected=true|false / connectionState)를 파싱한다.
+                # 향후 투두에서 DB(robot.status) 업데이트가 추가되면 동기 SQLAlchemy
+                # 세션을 사용하게 되므로, state 핸들러와 동일하게 run_in_executor
+                # 스레드 풀에서 실행하여 이벤트 루프 블로킹을 미리 방지한다.
+                await loop.run_in_executor(
+                    None,
+                    handle_connection_message,
+                    app,
+                    robot_code,
+                    bytes(message.payload),
+                )
 
     except asyncio.CancelledError:
         raise
