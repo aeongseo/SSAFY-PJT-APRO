@@ -183,5 +183,23 @@ def _apply_connection_status(db, robot_code: str, connected: bool) -> tuple[int,
         )
         return (robot.id, new_status)
 
-    # connected=True 분기는 투두 4에서 구현한다.
-    return None
+    # ── 온라인 복구 ───────────────────────────────────────────────────────────
+    # connected=True 는 로봇이 브로커에 (재)접속했음을 의미한다.
+    # 기존 상태가 offline 이었을 때만 idle 로 되돌린다.
+    #
+    # 다른 상태(예: moving, lifting, estop)였다면 그 값은 직전 state 토픽에서
+    # 셋팅된 실제 로봇 상태이므로 connection 한 통으로 덮어쓰면 안 된다.
+    # 로봇이 재연결 직후 곧바로 state 토픽을 다시 발행하므로, 정상 상태 복구는
+    # state 핸들러가 처리하도록 위임한다. 여기서는 offline 잠금 해제 역할만 담당한다.
+    if robot.status != "offline":
+        # 이미 정상 상태 → 중복 ONLINE 메시지이거나 retain 메시지 재수신. UPDATE 불필요.
+        return None
+
+    new_status = "idle"
+    old_status = robot.status
+    robot.status = new_status
+    logger.info(
+        "[connection] robot.status 복구 | robot=%s %s→%s (online)",
+        robot_code, old_status, new_status,
+    )
+    return (robot.id, new_status)
