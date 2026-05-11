@@ -1,11 +1,12 @@
 """
 VDA5050 Order를 MQTT 브로커를 통해 로봇에 발행하는 모듈.
 
-토픽 형식: uagv/v2/{robot_code}/order
-  - uagv : VDA5050 표준 네임스페이스
-  - v2   : 프로토콜 버전 (VDA5050 2.0)
+토픽 형식: uagv/v2/apro/{robot_code}/order
+  - uagv       : VDA5050 표준 네임스페이스
+  - v2         : 프로토콜 버전 (VDA5050 2.0)
+  - apro       : 프로젝트 네임스페이스 (API 명세 8-2 변경 반영)
   - {robot_code} : 로봇 식별자 (예: robot1)
-  - order : 메시지 종류
+  - order      : 메시지 종류
 
 페이로드: VDA5050Order.to_mqtt_payload() 반환 JSON 문자열 (UTF-8 인코딩)
 """
@@ -16,8 +17,9 @@ import aiomqtt
 
 logger = logging.getLogger(__name__)
 
-# VDA5050 표준 order 토픽 경로 (robot_code를 format으로 삽입)
-ORDER_TOPIC = "uagv/v2/{robot_code}/order"
+# VDA5050 order 토픽 경로 — API 명세 8-2에서 apro 네임스페이스 추가됨
+# state/ack 토픽과 동일한 경로 구조: uagv/v2/apro/{robot_code}/...
+ORDER_TOPIC = "uagv/v2/apro/{robot_code}/order"
 
 
 async def publish_order(
