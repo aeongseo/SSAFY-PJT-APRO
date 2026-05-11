@@ -22,3 +22,6 @@ TaskType = Literal["move", "lift", "lower"]
 
 # robot_task.status
 TaskStatus = Literal["pending", "in_progress", "done", "cancelled"]
+
+# apriltag.zone
+AprilTagZone = Literal["entry", "slot", "exit", "standby"]
