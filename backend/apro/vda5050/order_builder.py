@@ -41,6 +41,30 @@ class VDA5050Node(TypedDict):
     actions: list        # MVP에서는 항상 빈 리스트
 
 
+class VDA5050ActionParameter(TypedDict):
+    """VDA5050 액션 파라미터 — key/value 쌍으로 액션별 세부 옵션을 전달한다."""
+    key: str
+    value: str
+
+
+class VDA5050Action(TypedDict):
+    """
+    VDA5050 edge/node에 첨부하는 액션 구조체.
+
+    actionId      : 액션 인스턴스를 고유하게 식별하는 UUID 문자열
+    actionType    : 로봇이 실행할 동작 이름 (예: "setMotionMode")
+    blockingType  : 액션이 다음 이동을 블로킹하는 방식
+                    - "HARD"  : 액션이 완료될 때까지 이동 중단
+                    - "SOFT"  : 이동과 병렬 실행
+                    - "NONE"  : 블로킹 없음
+    actionParameters: 액션에 필요한 파라미터 리스트 (없으면 빈 리스트)
+    """
+    actionId: str
+    actionType: str
+    blockingType: str
+    actionParameters: list[VDA5050ActionParameter]
+
+
 class VDA5050Edge(TypedDict):
     edgeId: str          # "{startNodeId}_{endNodeId}" 형식
     sequenceId: int      # 짝수: 2, 4, 6, ...
@@ -48,7 +72,48 @@ class VDA5050Edge(TypedDict):
     startNodeId: str
     endNodeId: str
     maxSpeed: None       # MVP에서는 속도 제한 없음
-    actions: list
+    actions: list[VDA5050Action]
+
+
+# ── 헬퍼 함수 ────────────────────────────────────────────────────────────────
+
+def _direction_vector(p1: dict, p2: dict) -> tuple[float, float]:
+    """두 웨이포인트 사이의 방향 벡터를 반환한다."""
+    return (p2["pos_x"] - p1["pos_x"], p2["pos_y"] - p1["pos_y"])
+
+
+def _is_same_direction(v1: tuple[float, float], v2: tuple[float, float]) -> bool:
+    """외적이 0에 가까우면 두 벡터가 같은 방향(직진)으로 판단한다."""
+    cross = v1[0] * v2[1] - v1[1] * v2[0]
+    return abs(cross) < 1e-6
+
+
+def _find_first_turn_index(serialized_path: list[dict]) -> int:
+    """
+    경로에서 첫 번째 회전이 발생하는 edge 인덱스를 반환한다.
+
+    node[i] → node[i+1] 방향과 node[i+1] → node[i+2] 방향을 비교해
+    꺾이는 지점을 찾는다. 반환값 i는 '회전이 끝나는 edge'의 인덱스이며,
+    forward 액션은 edge[i+1]에 삽입한다.
+
+    직선 경로처럼 회전이 없으면 -1을 반환한다 (forward 액션 삽입 안 함).
+    """
+    for i in range(len(serialized_path) - 2):
+        v1 = _direction_vector(serialized_path[i],     serialized_path[i + 1])
+        v2 = _direction_vector(serialized_path[i + 1], serialized_path[i + 2])
+        if not _is_same_direction(v1, v2):
+            return i
+    return -1
+
+
+def _make_motion_mode_action(mode: str) -> VDA5050Action:
+    """setMotionMode 액션 딕셔너리를 생성한다."""
+    return {
+        "actionId": str(uuid.uuid4()),
+        "actionType": "setMotionMode",
+        "blockingType": "HARD",
+        "actionParameters": [{"key": "mode", "value": mode}],
+    }
 
 
 # ── 변환 함수 ────────────────────────────────────────────────────────────────
@@ -100,6 +165,12 @@ def build_edges(serialized_path: list[dict]) -> list[VDA5050Edge]:
     VDA5050 DAG 규칙: 엣지의 sequenceId는 2부터 시작해 2씩 증가한다 (2, 4, 6, …).
     i번째 엣지 (node[i] → node[i+1]) → sequenceId = 2*(i+1)
 
+    setMotionMode 액션 삽입 규칙:
+      - edge[0]               : reverse (경로 시작 시 후진 모드 진입)
+      - edge[first_turn + 1]  : forward (첫 회전 이후 전진 모드로 복원)
+      - 회전이 없는 직선 경로  : reverse만 삽입, forward 생략
+      - 나머지 모든 edge      : actions: []
+
     Args:
         serialized_path: [{"apriltag_id": int, "pos_x": float, "pos_y": float}, ...]
 
@@ -108,9 +179,22 @@ def build_edges(serialized_path: list[dict]) -> list[VDA5050Edge]:
     """
     edges: list[VDA5050Edge] = []
 
+    # 첫 번째 회전 edge 인덱스 — forward 액션을 삽입할 위치(+1) 계산에 사용
+    first_turn_idx = _find_first_turn_index(serialized_path)
+
     for i in range(len(serialized_path) - 1):
         start_id = str(serialized_path[i]["apriltag_id"])
         end_id   = str(serialized_path[i + 1]["apriltag_id"])
+
+        actions: list[VDA5050Action] = []
+
+        if i == 0:
+            # 첫 번째 edge: 후진 모드로 전환 (리더/팔로워 쌍 구성을 위해 후진 출발)
+            actions.append(_make_motion_mode_action("reverse"))
+        elif first_turn_idx != -1 and i == first_turn_idx + 1:
+            # 첫 회전 직후 edge: 전진 모드로 복원
+            # 직선 경로(first_turn_idx == -1)에서는 forward를 삽입하지 않는다
+            actions.append(_make_motion_mode_action("forward"))
 
         edge: VDA5050Edge = {
             "edgeId": f"{start_id}_{end_id}",
@@ -120,7 +204,7 @@ def build_edges(serialized_path: list[dict]) -> list[VDA5050Edge]:
             "startNodeId": start_id,
             "endNodeId": end_id,
             "maxSpeed": None,
-            "actions": [],
+            "actions": actions,
         }
         edges.append(edge)
 

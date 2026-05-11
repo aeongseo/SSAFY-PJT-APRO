@@ -12,6 +12,8 @@ import asyncio
 import logging
 import time
 
+import aiomqtt
+
 from fastapi import FastAPI
 
 from database import SessionLocal
@@ -207,6 +209,8 @@ async def _requeue(rqm: RobotQueueManager, robot_code: str, task: QueuedTask) ->
 async def _publish_tasks(app: FastAPI, robot: Robot, task_snapshots: list) -> None:
     """태스크 목록을 VDA5050 Order로 변환해 MQTT로 발행한다."""
     mqtt_client = app.state.mqtt
+    if mqtt_client is None:
+        raise aiomqtt.MqttError("MQTT 연결 없음 — 재연결 대기 중")
     header_ids  = app.state.header_ids
     r           = app.state.redis
 

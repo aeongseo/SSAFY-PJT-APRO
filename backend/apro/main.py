@@ -25,6 +25,9 @@ from services.task_queue import RobotQueueManager
 # '+' 는 단일 레벨 와일드카드로 모든 robot_code를 한 번에 구독한다.
 _STATE_TOPIC = "uagv/v2/apro/+/state"
 
+# 재연결 대기 시간(초). 연결이 끊길 때마다 이 간격으로 재시도한다.
+_RECONNECT_INTERVAL = 5
+
 load_dotenv()
 
 @asynccontextmanager
@@ -56,50 +59,30 @@ async def lifespan(app: FastAPI):
     # 내부에서 asyncio.Lock을 사용하므로 이벤트 루프 실행 중에 생성한다.
     app.state.broadcast = ConnectionManager()
 
-    # 4. MQTT 클라이언트 연결
+    # 5. MQTT 상태 초기화
     # headerId는 로봇별로 단조 증가하므로 프로세스 단위로 메모리에서 관리한다.
     # 프로세스 재시작 시 0으로 초기화해도 VDA5050 규칙상 허용된다.
     # 형식: {robot_code: last_used_header_id}  (첫 발행 전까지 키 없음 → -1로 fallback)
     app.state.header_ids = {}
+    app.state.mqtt = None  # 연결 전·재연결 중에는 None
 
-    broker_host = os.getenv("MQTT_BROKER_HOST", "mosquitto")
-    broker_port  = int(os.getenv("MQTT_BROKER_PORT", "1883"))
+    # 6. MQTT 재연결 루프와 dispatcher를 백그라운드 태스크로 시작한다.
+    mqtt_task = asyncio.create_task(_mqtt_loop(app))
+    print("✅ MQTT reconnect loop started")
 
-    # async with 블록 전체가 앱 실행 구간이므로 MQTT 연결이 유지된다.
-    async with aiomqtt.Client(broker_host, port=broker_port) as mqtt_client:
-        app.state.mqtt = mqtt_client
-        print(f"✅ MQTT broker connected ({broker_host}:{broker_port})")
+    dispatcher_task = asyncio.create_task(
+        dispatch_loop(app, app.state.robot_queue_manager)
+    )
+    print("✅ Dispatcher loop started")
 
-        # 5. state 토픽 구독 등록
-        # 브로커에게 uagv/v2/+/state 패턴의 메시지를 이 클라이언트로 전달하도록 요청한다.
-        # QoS=1: 메시지가 최소 1회 전달 보장 (로봇 상태 유실 방지)
-        await mqtt_client.subscribe(_STATE_TOPIC, qos=1)
-        print(f"✅ Subscribed to {_STATE_TOPIC}")
+    yield  # 앱 실행
 
-        # 6. dispatcher 백그라운드 루프 시작
-        dispatcher_task = asyncio.create_task(
-            dispatch_loop(app, app.state.robot_queue_manager)
-        )
-        print("✅ Dispatcher loop started")
-
-        # 7. state 리스너 백그라운드 루프 시작
-        # 구독한 토픽으로 수신되는 메시지를 비동기로 처리한다.
-        listener_task = asyncio.create_task(
-            _state_listener(app, mqtt_client)
-        )
-        print("✅ State listener started")
-
-        yield  # 앱 실행
-
-        # 앱 종료 시 두 태스크를 모두 정상 종료한다.
-        dispatcher_task.cancel()
-        listener_task.cancel()
+    # 앱 종료 시 두 태스크를 모두 정상 종료한다.
+    mqtt_task.cancel()
+    dispatcher_task.cancel()
+    for task in (mqtt_task, dispatcher_task):
         try:
-            await dispatcher_task
-        except asyncio.CancelledError:
-            pass
-        try:
-            await listener_task
+            await task
         except asyncio.CancelledError:
             pass
 
@@ -132,6 +115,43 @@ async def health(request: Request):
 @app.get("/")
 async def root():
     return {"message": "apro Backend is running"}
+
+
+# ── MQTT 재연결 루프 ───────────────────────────────────────────────────────────
+
+async def _mqtt_loop(app: FastAPI) -> None:
+    """
+    MQTT 브로커 연결·재연결을 담당하는 백그라운드 루프.
+
+    연결이 끊기면 app.state.mqtt 를 None 으로 초기화한 뒤
+    _RECONNECT_INTERVAL 초 후 재연결을 시도한다.
+    재연결 시 구독과 state 리스너도 함께 재시작한다.
+    앱 종료(CancelledError) 시에는 루프를 빠져나온다.
+    """
+    broker_host = os.getenv("MQTT_BROKER_HOST", "mosquitto")
+    broker_port  = int(os.getenv("MQTT_BROKER_PORT", "1883"))
+
+    while True:
+        try:
+            async with aiomqtt.Client(broker_host, port=broker_port) as mqtt_client:
+                app.state.mqtt = mqtt_client
+                print(f"✅ MQTT broker connected ({broker_host}:{broker_port})")
+
+                await mqtt_client.subscribe(_STATE_TOPIC, qos=1)
+                print(f"✅ Subscribed to {_STATE_TOPIC}")
+
+                # 연결이 살아 있는 동안 state 메시지를 처리한다.
+                # 브로커 연결이 끊기면 MqttError 가 발생해 except 블록으로 이동한다.
+                await _state_listener(app, mqtt_client)
+
+        except aiomqtt.MqttError as e:
+            app.state.mqtt = None
+            print(f"⚠️  MQTT 연결 끊김: {e} — {_RECONNECT_INTERVAL}초 후 재연결...")
+            await asyncio.sleep(_RECONNECT_INTERVAL)
+
+        except asyncio.CancelledError:
+            app.state.mqtt = None
+            raise
 
 
 # ── MQTT state 리스너 ──────────────────────────────────────────────────────────
