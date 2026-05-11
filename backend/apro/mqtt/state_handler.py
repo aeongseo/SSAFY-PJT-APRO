@@ -224,8 +224,10 @@ def _mark_task_done(db, app, robot_code: str, task_id: int) -> dict | None:
         # ── 경로 예약 해제 ─────────────────────────────────────────────────────
         # standby 포함 모든 move 완료 시 해제한다.
         # _create_standby_task()에서 reserve_path()를 호출하므로 반드시 release해야 한다.
-        release_path(app.state.redis, robot_code, path)
-        logger.info("[state] 경로 예약 해제 완료 | robot=%s task_id=%s", robot_code, task_id)
+        # path가 None이면 release_path() 내부의 for 루프에서 TypeError가 발생하므로 가드한다.
+        if path:
+            release_path(app.state.redis, robot_code, path)
+            logger.info("[state] 경로 예약 해제 완료 | robot=%s task_id=%s", robot_code, task_id)
 
     # ── Todo 4: 남은 태스크 없으면 standby 복귀 ───────────────────────────────
     # pending·in_progress 태스크가 하나도 없을 때만 standby로 복귀한다.
