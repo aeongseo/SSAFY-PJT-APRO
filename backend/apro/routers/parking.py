@@ -14,6 +14,7 @@ from schemas.parking import (
     ParkingResponse,
 )
 from services.path_service import ENTRY_NODE, EXIT_NODE, select_best_robot
+from services.robot_service import get_idle_robots
 from services.slot_assignment import assign_best_slot
 
 router = APIRouter(prefix="/parking", tags=["parking"])
@@ -36,7 +37,12 @@ async def entry_parking(
     rqm = request.app.state.robot_queue_manager
 
     try:
-        robot = select_best_robot(db=db, G=G, r=r, target_node=ENTRY_NODE)
+        # idle 로봇이 있으면 그 중에서, 없으면 전체 로봇을 대상으로 점수화해 선택한다.
+        idle_robots = get_idle_robots(db)
+        robot = select_best_robot(
+            db=db, G=G, r=r, target_node=ENTRY_NODE,
+            candidates=idle_robots if idle_robots else None,
+        )
         slot, _ = assign_best_slot(db=db, G=G, r=r, robot_code=robot.robot_code)
     except RuntimeError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -106,7 +112,12 @@ async def exit_parking(
         )
 
     try:
-        robot = select_best_robot(db=db, G=G, r=r, target_node=EXIT_NODE)
+        # idle 로봇이 있으면 그 중에서, 없으면 전체 로봇을 대상으로 점수화해 선택한다.
+        idle_robots = get_idle_robots(db)
+        robot = select_best_robot(
+            db=db, G=G, r=r, target_node=EXIT_NODE,
+            candidates=idle_robots if idle_robots else None,
+        )
     except RuntimeError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
