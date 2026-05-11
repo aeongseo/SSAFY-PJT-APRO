@@ -25,6 +25,9 @@ boolean 필드 connected: true|false 도 함께 사용한다. 두 표기를 모�
 import json
 import logging
 
+from database import SessionLocal
+from models.robot import Robot
+
 logger = logging.getLogger(__name__)
 
 
@@ -61,7 +64,23 @@ def handle_connection_message(app, robot_code: str, raw_payload: bytes) -> None:
         robot_code, connected,
     )
 
-    # 투두 3·4·5에서 DB 업데이트와 WebSocket 브로드캐스트를 이 자리에 연결한다.
+    # ── DB 반영 ────────────────────────────────────────────────────────────────
+    # connected=false 시 robot.status 를 offline 으로 전환한다.
+    # connected=true 의 복구 처리는 투두 4에서 동일 함수에 확장한다.
+    # 트랜잭션 실패 시 외부 부수효과(WebSocket 브로드캐스트)를 막기 위해 변경 정보만
+    # 모아두는 패턴을 따른다 (state_handler 와 동일).
+    db = SessionLocal()
+    try:
+        _apply_connection_status(db, robot_code, connected)
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("[connection] DB 업데이트 실패 | robot=%s", robot_code)
+        return
+    finally:
+        db.close()
+
+    # 투두 5: DB 커밋 후 WebSocket 브로드캐스트를 이 자리에 연결한다.
 
 
 def _parse_connected(robot_code: str, raw_payload: bytes) -> bool | None:
@@ -123,4 +142,46 @@ def _parse_connected(robot_code: str, raw_payload: bytes) -> bool | None:
         "[connection] connected/connectionState 누락 | robot=%s payload=%s",
         robot_code, payload,
     )
+    return None
+
+
+def _apply_connection_status(db, robot_code: str, connected: bool) -> tuple[int, str] | None:
+    """
+    connection 페이로드의 connected 값을 robot.status 컬럼에 반영한다.
+
+    동작:
+      - connected=False (LWT 포함) → robot.status = "offline"
+      - connected=True             → 투두 4에서 idle 복구 로직을 추가한다 (현재는 no-op).
+
+    설계 메모:
+      - 미등록 robot_code 는 경고만 남기고 DB 를 건드리지 않는다 (FK 위반·잘못된 row 생성 방지).
+      - 이미 동일한 status 면 UPDATE 를 건너뛴다 (불필요한 쓰기·이벤트 중복 방지).
+
+    Returns:
+        실제로 status 가 변경된 경우 (robot_id, new_status). 그 외 None.
+        반환값은 투두 5에서 WebSocket 브로드캐스트 트리거로 사용된다.
+    """
+    robot = db.query(Robot).filter(Robot.robot_code == robot_code).first()
+    if robot is None:
+        logger.warning("[connection] 미등록 로봇 | robot_code=%s", robot_code)
+        return None
+
+    if not connected:
+        # ── 오프라인 전이 ─────────────────────────────────────────────────────
+        # 브로커가 LWT 를 발행했거나 로봇이 명시적으로 OFFLINE 을 보냈을 때.
+        # estop 등 다른 상태였더라도 물리적 연결이 끊긴 시점부터는 offline 이 우선이다.
+        new_status = "offline"
+        if robot.status == new_status:
+            # 이미 offline 이면 추가 작업 없음 (중복 LWT 방어).
+            return None
+
+        old_status = robot.status
+        robot.status = new_status
+        logger.info(
+            "[connection] robot.status 업데이트 | robot=%s %s→%s (LWT/offline)",
+            robot_code, old_status, new_status,
+        )
+        return (robot.id, new_status)
+
+    # connected=True 분기는 투두 4에서 구현한다.
     return None

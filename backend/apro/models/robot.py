@@ -13,6 +13,9 @@ class Robot(Base):
             "lifting", "lifting_done",
             "lowering", "lowering_done",
             "estop",
+            # offline: 브로커-로봇 연결이 끊겼을 때(LWT 트리거) 설정되는 상태.
+            # connection 토픽의 connected=false 메시지 수신 시 진입한다.
+            "offline",
             name="robot_status"
         ),
         default="idle",
