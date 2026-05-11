@@ -18,6 +18,7 @@ from services.task_queue import RobotQueueManager
 # 형식: uagv/v2/apro/{robot_code}/state
 # '+' 는 단일 레벨 와일드카드로 모든 robot_code를 한 번에 구독한다.
 _STATE_TOPIC = "uagv/v2/apro/+/state"
+from routers.record import router as record_router
 from routers.slot import router as slot_router
 
 load_dotenv()
@@ -104,6 +105,7 @@ app = FastAPI(
 
 # Router 등록
 app.include_router(parking_router)
+app.include_router(record_router)
 app.include_router(slot_router)
 
 
