@@ -44,7 +44,7 @@ def get_location_history(
     robot_id: int,
     from_: Optional[datetime] = Query(None, alias="from", description="시작 시각 (ISO 8601)"),
     to: Optional[datetime] = Query(None, description="종료 시각 (ISO 8601)"),
-    limit: int = Query(100, ge=1, le=10000, description="최대 반환 건수"),
+    limit: int = Query(100, ge=1, le=1000, description="최대 반환 건수"),
     db: Session = Depends(get_db),
 ):
     """로봇 위치 시계열 이력."""
