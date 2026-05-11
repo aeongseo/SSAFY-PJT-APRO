@@ -143,6 +143,24 @@ export interface LocationHistoryResponse {
   items: LocationHistoryItem[];
 }
 
+// ── 태스크 (예영 BE 명세 기반, 본인 구현 영역 X) ─────────────────────────────
+
+export interface TaskPathPoint {
+  pos_x: number;
+  pos_y: number;
+}
+
+export interface TaskDetailResponse {
+  task_id: number;
+  robot_id: number;
+  task_type: TaskType;
+  status: TaskStatus;
+  destination: 'entry' | 'slot' | 'exit' | 'standby' | null;
+  path: TaskPathPoint[] | null;
+  started_at: string | null;
+  completed_at: string | null;
+}
+
 // ── AprilTag ──────────────────────────────────────────────────────────────────
 
 export interface AprilTagItem {
