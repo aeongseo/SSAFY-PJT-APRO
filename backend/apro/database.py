@@ -38,8 +38,14 @@ def init_db():
     Base.metadata.create_all(bind=engine)
 
     with engine.begin() as conn:
-        # TimescaleDB 확장은 docker-compose 이미지(timescale/timescaledb-ha:pg16)에 포함되어 있다.
-        conn.execute(text("CREATE EXTENSION IF NOT EXISTS timescaledb"))
+        # TimescaleDB 확장 활성화.
+        # docker-compose 이미지(timescale/timescaledb-ha:pg16)에는 확장이 포함되어 있다.
+        # 표준 PostgreSQL 환경에서는 이 단계가 실패하므로 동일하게 로그 후 raise 한다.
+        try:
+            conn.execute(text("CREATE EXTENSION IF NOT EXISTS timescaledb"))
+        except Exception:
+            logger.exception("[init_db] CREATE EXTENSION timescaledb 실패")
+            raise
 
         # robot_location_log 를 hypertable 로 변환한다.
         # 이미 hypertable 이면 if_not_exists=TRUE 로 인해 NOTICE 만 발생하고 통과한다.
@@ -58,14 +64,17 @@ def init_db():
         # retention 정책 등록.
         # N일 이전 chunk를 백그라운드 worker가 자동 DROP 한다.
         # 정책이 이미 있으면 if_not_exists=TRUE 로 인해 NOTICE 만 발생하고 통과한다.
+        # INTERVAL 키워드는 SQL 문법상 리터럴이라 바인드 파라미터로 직접 받을 수 없어
+        # make_interval(days => :days) 를 사용한다.
         try:
             conn.execute(
                 text(
                     "SELECT add_retention_policy("
                     "'robot_location_log', "
-                    f"INTERVAL '{LOCATION_LOG_RETENTION_DAYS} days', "
+                    "make_interval(days => :days), "
                     "if_not_exists => TRUE)"
-                )
+                ),
+                {"days": LOCATION_LOG_RETENTION_DAYS},
             )
         except Exception:
             logger.exception("[init_db] add_retention_policy 실패")
