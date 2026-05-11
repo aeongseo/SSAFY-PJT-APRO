@@ -15,6 +15,7 @@ from routers.location import router as location_router
 from routers.parking import router as parking_router
 from routers.record import router as record_router
 from routers.slot import router as slot_router
+from routers.ws import router as ws_router
 from services.broadcast import ConnectionManager
 from services.dispatcher import dispatch_loop
 from services.task_queue import RobotQueueManager
@@ -116,6 +117,7 @@ app.include_router(record_router)
 app.include_router(slot_router)
 app.include_router(location_router)
 app.include_router(apriltag_router)
+app.include_router(ws_router)
 
 
 # Health Check
