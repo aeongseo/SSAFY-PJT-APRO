@@ -1,9 +1,12 @@
 """
 Aging 기반 우선순위 태스크 큐.
 
-asyncio.PriorityQueue를 내부 저장소로 사용하되,
-dequeue 시점에 effective_priority()를 재계산해
-대기 시간이 반영된 순서로 꺼낸다.
+내부 저장소로 list를 사용하고, dequeue 시점에 effective_priority()를
+전체 항목에 대해 재계산(O(n) min-scan)해 우선순위를 결정한다.
+
+PriorityQueue(min-heap)는 삽입 시점의 우선순위로 고정 정렬되므로
+시간에 따라 변하는 Aging 값을 반영할 수 없어 채택하지 않았다.
+로봇 1대당 큐 크기는 수 개 수준이므로 O(n) 스캔의 성능 부담은 무시 가능하다.
 """
 
 import asyncio
