@@ -24,6 +24,10 @@ if not DATABASE_URL:
 engine = create_engine(DATABASE_URL)
 SessionLocal = sessionmaker(bind=engine)
 
+# robot_location_log retention 기간 (일). 기본 30일.
+# 운영/스테이징/로컬에서 다른 값을 쓰려면 env로 덮어쓴다.
+LOCATION_LOG_RETENTION_DAYS = int(os.getenv("LOCATION_LOG_RETENTION_DAYS", "30"))
+
 def init_db():
     """테이블 생성 (초기화 시 사용).
 
@@ -49,6 +53,22 @@ def init_db():
             )
         except Exception:
             logger.exception("[init_db] create_hypertable 실패")
+            raise
+
+        # retention 정책 등록.
+        # N일 이전 chunk를 백그라운드 worker가 자동 DROP 한다.
+        # 정책이 이미 있으면 if_not_exists=TRUE 로 인해 NOTICE 만 발생하고 통과한다.
+        try:
+            conn.execute(
+                text(
+                    "SELECT add_retention_policy("
+                    "'robot_location_log', "
+                    f"INTERVAL '{LOCATION_LOG_RETENTION_DAYS} days', "
+                    "if_not_exists => TRUE)"
+                )
+            )
+        except Exception:
+            logger.exception("[init_db] add_retention_policy 실패")
             raise
 
 def get_db():
