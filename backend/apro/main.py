@@ -1,6 +1,14 @@
 import asyncio
 import os
+import sys
 from contextlib import asynccontextmanager
+
+# Windows 로컬 개발 환경 호환:
+# 기본 ProactorEventLoop 는 add_reader/add_writer 를 구현하지 않아 aiomqtt 같은
+# 소켓 기반 비동기 라이브러리가 동작하지 않는다. Selector 정책으로 교체한다.
+# 운영 환경(Linux 컨테이너)에는 영향 없음.
+if sys.platform == "win32":
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 import aiomqtt
 import redis
