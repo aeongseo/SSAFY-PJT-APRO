@@ -1,0 +1,17 @@
+can_bridge_node:
+  ros__parameters:
+    can_channel: can0          # WSL2 vcan0 단위 테스트 시 vcan0으로 override
+    can_interface: socketcan
+    send_hz: 50.0
+    cmd_timeout_s: 0.2
+    max_vx_mm_s: 1340          # 모터 spec 이론 최대 1.34 m/s
+    max_wz_mrad_s: 6090        # 메카넘 ωz 이론 최대 6.09 rad/s
+
+wheel_odom_node:
+  ros__parameters:
+    wheel_radius: 0.08         # ADR-0021 r
+    wheel_base: 0.24           # L (앞뒤 휠축 거리)
+    track_width: 0.20          # W (좌우 휠 거리)
+    base_frame: base_link
+    odom_frame: odom
+    publish_tf: true
