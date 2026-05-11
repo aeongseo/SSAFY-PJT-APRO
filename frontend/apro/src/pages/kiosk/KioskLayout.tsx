@@ -1,37 +1,10 @@
-import { useState } from 'react';
-import { Outlet } from 'react-router-dom';
-import VehicleNumberInput from './components/VehicleNumberInput';
-import SlotAssignmentResult from './components/SlotAssignmentResult';
-
+// Phase 1 에서 본격 구현 예정. 현재는 빈 화면 방지용 placeholder.
 export default function KioskLayout() {
-  const [plateNumber, setPlateNumber] = useState('');
-  const [showResult, setShowResult] = useState(false);
-
-  const handleSubmit = (number: string) => {
-    setPlateNumber(number);
-    setShowResult(true);
-  };
-
-  const handleCancel = () => {
-    setShowResult(false);
-    setPlateNumber('');
-  };
-
-  if (showResult) {
-    return (
-      <SlotAssignmentResult
-        licensePlate={plateNumber}
-        slotCode="A-12"
-        onConfirm={() => alert('로봇이 차량을 이동시킵니다!')}
-        onCancel={handleCancel}
-      />
-    );
-  }
-
   return (
-    <div className="min-h-screen bg-zinc-950 text-white flex items-center justify-center p-6">
-      <div className="w-full max-w-[1080px] mx-auto">
-        <VehicleNumberInput onSubmit={handleSubmit} />
+    <div className="min-h-screen bg-zinc-950 text-white flex items-center justify-center">
+      <div className="text-center">
+        <h1 className="text-3xl font-bold mb-2">apro Kiosk</h1>
+        <p className="text-zinc-400">Phase 1 — 키오스크 구현 대기 중</p>
       </div>
     </div>
   );

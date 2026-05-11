@@ -1,0 +1,183 @@
+// 백엔드 응답 타입 정의.
+// 백엔드 schemas/* 의 Pydantic 모델과 1:1 대응한다.
+// ERD 변경 시 백엔드와 함께 업데이트 필요.
+
+// ── Enum ─────────────────────────────────────────────────────────────────────
+
+export type SlotStatus = 'available' | 'occupied' | 'reserved';
+
+export type ParkingStatus =
+  | 'unassigned'
+  | 'assigned'
+  | 'parked'
+  | 'retrieve_requested'
+  | 'retrieved';
+
+export type EntryStatus = 'confirmed' | 'rejected';
+
+export type TaskType = 'move' | 'lift' | 'lower';
+
+export type TaskStatus = 'pending' | 'in_progress' | 'done' | 'cancelled';
+
+export type AprilTagZone = 'entry' | 'slot' | 'exit' | 'standby';
+
+export type RobotStatus =
+  | 'idle'
+  | 'moving'
+  | 'moving_done'
+  | 'lifting'
+  | 'lifting_done'
+  | 'lowering'
+  | 'lowering_done'
+  | 'estop';
+
+// ── 입출차 ────────────────────────────────────────────────────────────────────
+
+export interface ParkingEntryRequest {
+  license_plate: string;
+}
+
+export interface ParkingEntryResponse {
+  id: number;
+  license_plate: string;
+  entry_status: EntryStatus;
+  parking_status: ParkingStatus;
+  slot_code: string | null;
+  entry_time: string | null;
+  slot_id: number | null;
+}
+
+export interface ParkingExitRequest {
+  license_plate: string;
+}
+
+export interface ParkingExitResponse {
+  record_id: number;
+  license_plate: string;
+  parking_status: ParkingStatus;
+  message: string;
+}
+
+// ── 주차 기록 ─────────────────────────────────────────────────────────────────
+
+export interface RecordListItem {
+  record_id: number;
+  license_plate: string;
+  slot_code: string | null;
+  parking_status: ParkingStatus;
+}
+
+export interface RecordListResponse {
+  total: number;
+  items: RecordListItem[];
+}
+
+export interface RecordTaskItem {
+  task_id: number;
+  task_type: TaskType;
+  status: TaskStatus;
+  seq: number;
+}
+
+export interface RecordDetailResponse {
+  id: number;
+  license_plate: string;
+  slot_id: number | null;
+  slot_code: string | null;
+  entry_time: string | null;
+  exit_time: string | null;
+  entry_status: EntryStatus | null;
+  parking_status: ParkingStatus;
+  tasks: RecordTaskItem[];
+}
+
+// ── 슬롯 ──────────────────────────────────────────────────────────────────────
+
+export interface SlotItem {
+  slot_id: number;
+  slot_code: string;
+  apriltag_id: number | null;
+  status: SlotStatus;
+}
+
+export interface SlotListResponse {
+  total_slots: number;
+  total_available: number;
+  items: SlotItem[];
+}
+
+export interface SlotRecordInfo {
+  record_id: number;
+  license_plate: string;
+  entry_time: string | null;
+  parking_status: ParkingStatus;
+  duration_minutes: number;
+}
+
+export interface SlotDetailResponse {
+  slot_id: number;
+  slot_code: string;
+  apriltag_id: number | null;
+  status: SlotStatus;
+  record: SlotRecordInfo | null;
+}
+
+// ── 위치 ──────────────────────────────────────────────────────────────────────
+
+export interface LocationLatestResponse {
+  pos_x: number;
+  pos_y: number;
+  heading: number;
+  time: string;
+}
+
+export interface LocationHistoryItem {
+  time: string;
+  pos_x: number;
+  pos_y: number;
+  heading: number;
+}
+
+export interface LocationHistoryResponse {
+  robot_id: number;
+  items: LocationHistoryItem[];
+}
+
+// ── AprilTag ──────────────────────────────────────────────────────────────────
+
+export interface AprilTagItem {
+  id: number;
+  pos_x: number;
+  pos_y: number;
+  zone: AprilTagZone | null;
+}
+
+export interface AprilTagListResponse {
+  items: AprilTagItem[];
+}
+
+// ── WebSocket 메시지 ──────────────────────────────────────────────────────────
+
+export interface WsLocationMessage {
+  robot_id: number;
+  pos_x: number;
+  pos_y: number;
+  heading: number;
+  time: string;
+}
+
+export interface WsRobotStatusMessage {
+  robot_id: number;
+  status: RobotStatus;
+  task_id: number | null;
+}
+
+export interface WsSlotStatusChangedMessage {
+  event: 'slot_status_changed';
+  slot_id: number;
+  slot_code: string;
+  status: SlotStatus;
+  record_id: number | null;
+}
+
+export type WsParkingStatusMessage = WsSlotStatusChangedMessage;
