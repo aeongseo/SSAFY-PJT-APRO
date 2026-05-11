@@ -15,6 +15,8 @@ from routers.location import router as location_router
 from routers.parking import router as parking_router
 from routers.record import router as record_router
 from routers.slot import router as slot_router
+from routers.ws import router as ws_router
+from services.broadcast import ConnectionManager
 from services.dispatcher import dispatch_loop
 from services.task_queue import RobotQueueManager
 
@@ -49,6 +51,10 @@ async def lifespan(app: FastAPI):
     # 4. 로봇별 우선순위 큐 초기화
     # asyncio.Lock을 내부에서 사용하므로 이벤트 루프가 실행 중인 이 시점에 생성한다.
     app.state.robot_queue_manager = RobotQueueManager()
+
+    # 4-1. WebSocket 브로드캐스트 매니저 초기화.
+    # 내부에서 asyncio.Lock을 사용하므로 이벤트 루프 실행 중에 생성한다.
+    app.state.broadcast = ConnectionManager()
 
     # 4. MQTT 클라이언트 연결
     # headerId는 로봇별로 단조 증가하므로 프로세스 단위로 메모리에서 관리한다.
@@ -111,6 +117,7 @@ app.include_router(record_router)
 app.include_router(slot_router)
 app.include_router(location_router)
 app.include_router(apriltag_router)
+app.include_router(ws_router)
 
 
 # Health Check
