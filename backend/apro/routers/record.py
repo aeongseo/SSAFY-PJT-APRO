@@ -8,6 +8,7 @@ from database import get_db
 from models.parking_record import ParkingRecord
 from models.parking_slot import ParkingSlot
 from models.robot_task import RobotTask
+from schemas.enums import ParkingStatus
 from schemas.record import (
     RecordDetailResponse,
     RecordListItem,
@@ -20,7 +21,10 @@ router = APIRouter(prefix="/parking/records", tags=["parking-records"])
 
 @router.get("", response_model=RecordListResponse)
 def list_records(
-    status: Optional[str] = Query(None, description="parking_status 필터"),
+    status: Optional[ParkingStatus] = Query(
+        None,
+        description="parking_status 필터 (unassigned | assigned | parked | retrieve_requested | retrieved)",
+    ),
     date_from: Optional[datetime] = Query(None, description="시작 날짜 (ISO 8601)"),
     date_to: Optional[datetime] = Query(None, description="종료 날짜 (ISO 8601)"),
     license_plate: Optional[str] = Query(None, description="차량 번호 검색"),
