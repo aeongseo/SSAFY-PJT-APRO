@@ -1,83 +1,29 @@
 #include "mecanum.h"
-#include "joystick.h"
 #include "dc_motor.h"
 
 /* 조이스틱 테스트용 기본 PWM 속도입니다. */
 #define MECANUM_SPEED 500
+#define MECANUM_PWM_MAX 999
+/* L/2 + W/2 = 0.22m 입니다. 회전 속도 wz가 각 바퀴 선속도에 더해지는 계수입니다. */
+#define MECANUM_ROTATION_K_M 0.22f
+/* 160RPM, 바퀴 반지름 0.08m 기준 이론 최대 바퀴 선속도입니다. PWM 스케일 변환에 씁니다. */
+#define MECANUM_MAX_WHEEL_SPEED_M_S 1.34f
 
-/**
-  * @brief 정수의 절댓값을 구합니다.
-  * @param value 절댓값을 구할 정수입니다.
-  * @retval value의 절댓값입니다.
-  */
-static int mecanum_abs(int value)
+static int mecanum_clamp_pwm(float wheel_m_s)
 {
-  return (value < 0) ? -value : value;
-}
+  /* m/s 단위 바퀴 목표 속도를 motor_set()이 받는 -999~999 PWM 값으로 바꿉니다. */
+  int pwm = (int)((wheel_m_s * (float)MECANUM_PWM_MAX) / MECANUM_MAX_WHEEL_SPEED_M_S);
 
-/**
-  * @brief 네 바퀴 속도 중 가장 큰 절댓값을 구합니다.
-  * @param fl 앞왼쪽 바퀴 속도입니다.
-  * @param fr 앞오른쪽 바퀴 속도입니다.
-  * @param rl 뒤왼쪽 바퀴 속도입니다.
-  * @param rr 뒤오른쪽 바퀴 속도입니다.
-  * @retval 네 값 중 가장 큰 절댓값입니다.
-  */
-static int mecanum_max_abs(int fl, int fr, int rl, int rr)
-{
-  int max = mecanum_abs(fl);
-
-  if (mecanum_abs(fr) > max)
+  if (pwm > MECANUM_PWM_MAX)
   {
-    max = mecanum_abs(fr);
+    pwm = MECANUM_PWM_MAX;
+  }
+  else if (pwm < -MECANUM_PWM_MAX)
+  {
+    pwm = -MECANUM_PWM_MAX;
   }
 
-  if (mecanum_abs(rl) > max)
-  {
-    max = mecanum_abs(rl);
-  }
-
-  if (mecanum_abs(rr) > max)
-  {
-    max = mecanum_abs(rr);
-  }
-
-  return max;
-}
-
-/**
-  * @brief 전진/좌우 이동 성분을 메카넘휠 4개의 바퀴 속도로 변환합니다.
-  * @param forward 전진 성분입니다. 양수는 전진, 음수는 후진입니다.
-  * @param strafe_right 좌우 성분입니다. 양수는 오른쪽, 음수는 왼쪽입니다.
-  * @retval None
-  */
-static void mecanum_drive(int forward, int strafe_right)
-{
-  /*
-   * 메카넘 기본 조합입니다.
-   * 전진은 네 바퀴에 같은 부호로 들어가고,
-   * 좌우 이동은 대각선 바퀴쌍이 같은 부호가 되도록 더해집니다.
-   */
-  int fl = forward + strafe_right;
-  int fr = forward - strafe_right;
-  int rl = forward - strafe_right;
-  int rr = forward + strafe_right;
-
-  /* 대각선 이동처럼 합산 결과가 1000이 되면 다시 MECANUM_SPEED 범위로 줄입니다. */
-  int max = mecanum_max_abs(fl, fr, rl, rr);
-
-  if (max > MECANUM_SPEED)
-  {
-    fl = (fl * MECANUM_SPEED) / max;
-    fr = (fr * MECANUM_SPEED) / max;
-    rl = (rl * MECANUM_SPEED) / max;
-    rr = (rr * MECANUM_SPEED) / max;
-  }
-
-  motor_set(MOTOR_FL, fl);
-  motor_set(MOTOR_FR, fr);
-  motor_set(MOTOR_RL, rl);
-  motor_set(MOTOR_RR, rr);
+  return pwm;
 }
 
 /**
@@ -87,6 +33,28 @@ static void mecanum_drive(int forward, int strafe_right)
 void mecanum_stop(void)
 {
   motors_stop_all();
+}
+
+void mecanum_cmd_velocity(int16_t vx_mm_s, int16_t vy_mm_s, int16_t wz_mrad_s)
+{
+  /* CAN payload 단위(mm/s, mrad/s)를 물리 단위(m/s, rad/s)로 변환합니다. */
+  float vx = (float)vx_mm_s / 1000.0f;
+  float vy = (float)vy_mm_s / 1000.0f;
+  float wz = (float)wz_mrad_s / 1000.0f;
+
+  /*
+   * 메카넘 역기구학입니다.
+   * vx: 전후 이동, vy: 좌우 이동, wz: 제자리 회전 명령을 4개 바퀴 선속도로 변환합니다.
+   */
+  float fl_m_s = vx - vy - (MECANUM_ROTATION_K_M * wz);
+  float fr_m_s = vx + vy + (MECANUM_ROTATION_K_M * wz);
+  float rl_m_s = vx + vy - (MECANUM_ROTATION_K_M * wz);
+  float rr_m_s = vx - vy + (MECANUM_ROTATION_K_M * wz);
+
+  motor_set(MOTOR_FL, mecanum_clamp_pwm(fl_m_s));
+  motor_set(MOTOR_FR, mecanum_clamp_pwm(fr_m_s));
+  motor_set(MOTOR_RL, mecanum_clamp_pwm(rl_m_s));
+  motor_set(MOTOR_RR, mecanum_clamp_pwm(rr_m_s));
 }
 
 /**
@@ -113,60 +81,4 @@ void mecanum_rotate_counterclockwise(void)
   motor_set(MOTOR_FR, MECANUM_SPEED);
   motor_set(MOTOR_RL, -MECANUM_SPEED);
   motor_set(MOTOR_RR, MECANUM_SPEED);
-}
-
-/**
-  * @brief 조이스틱 방향값을 메카넘휠 4개 속도 조합으로 바꿉니다.
-  * @param direction JOY_FORWARD, JOY_LEFT 같은 조이스틱 방향 값입니다.
-  * @retval None
-  */
-void mecanum_set_direction(uint8_t direction)
-{
-  switch (direction)
-  {
-    case JOY_FORWARD:
-      /* 전진: 네 바퀴가 모두 같은 방향으로 돕니다. */
-      mecanum_drive(MECANUM_SPEED, 0);
-      break;
-
-    case JOY_BACKWARD:
-      /* 후진: 전진과 반대 방향으로 네 바퀴가 돕니다. */
-      mecanum_drive(-MECANUM_SPEED, 0);
-      break;
-
-    case JOY_LEFT:
-      /* 왼쪽 이동: strafe_right에 음수를 넣습니다. */
-      mecanum_drive(0, -MECANUM_SPEED);
-      break;
-
-    case JOY_RIGHT:
-      /* 오른쪽 이동: strafe_right에 양수를 넣습니다. */
-      mecanum_drive(0, MECANUM_SPEED);
-      break;
-
-    case JOY_FORWARD_RIGHT:
-      /* 전진+오른쪽: FL/RR 대각선 바퀴쌍만 정방향으로 돕니다. */
-      mecanum_drive(MECANUM_SPEED, MECANUM_SPEED);
-      break;
-
-    case JOY_FORWARD_LEFT:
-      /* 전진+왼쪽: FR/RL 대각선 바퀴쌍만 정방향으로 돕니다. */
-      mecanum_drive(MECANUM_SPEED, -MECANUM_SPEED);
-      break;
-
-    case JOY_BACKWARD_RIGHT:
-      /* 후진+오른쪽: FR/RL 대각선 바퀴쌍만 역방향으로 돕니다. */
-      mecanum_drive(-MECANUM_SPEED, MECANUM_SPEED);
-      break;
-
-    case JOY_BACKWARD_LEFT:
-      /* 후진+왼쪽: FL/RR 대각선 바퀴쌍만 역방향으로 돕니다. */
-      mecanum_drive(-MECANUM_SPEED, -MECANUM_SPEED);
-      break;
-
-    default:
-      /* 조이스틱 중앙이거나 알 수 없는 값이면 모든 바퀴를 정지합니다. */
-      mecanum_stop();
-      break;
-  }
 }

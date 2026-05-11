@@ -22,11 +22,18 @@ volatile float fr_dist_m = 0.0f;
 volatile float rl_dist_m = 0.0f;
 volatile float rr_dist_m = 0.0f;
 
+/* 각 바퀴의 현재 각속도(rad/s)입니다. 0x200 피드백을 만들 때 사용합니다. */
+volatile float fl_omega_rad_s = 0.0f;
+volatile float fr_omega_rad_s = 0.0f;
+volatile float rl_omega_rad_s = 0.0f;
+volatile float rr_omega_rad_s = 0.0f;
+
 /* 이전 카운터 값은 encoder_poll() 내부 계산에만 필요하므로 이 파일 안에서만 보이게 static으로 둡니다. */
 static uint32_t fl_prev = 0;
 static uint32_t fr_prev = 0;
 static uint32_t rl_prev = 0;
 static uint32_t rr_prev = 0;
+static uint32_t prev_tick_ms = 0;
 
 #define FL_ENCODER_SIGN (-1)
 #define FR_ENCODER_SIGN (-1)
@@ -36,6 +43,8 @@ static uint32_t rr_prev = 0;
 #define WHEEL_DIAMETER_M      0.08f
 #define ENCODER_COUNT_PER_REV 1987.0f
 #define METER_PER_COUNT       ((WHEEL_DIAMETER_M * 3.1415926f) / ENCODER_COUNT_PER_REV)
+/* 엔코더 count 1개가 바퀴 몇 rad 회전에 해당하는지입니다. */
+#define RAD_PER_COUNT         ((2.0f * 3.1415926f) / ENCODER_COUNT_PER_REV)
 
 /**
   * @brief 누적 엔코더 카운트를 바퀴 이동 거리(m)로 변환합니다.
@@ -96,6 +105,7 @@ void encoder_init(void)
   fr_prev = __HAL_TIM_GET_COUNTER(&htim3);
   rl_prev = __HAL_TIM_GET_COUNTER(&htim1);
   rr_prev = __HAL_TIM_GET_COUNTER(&htim8);
+  prev_tick_ms = HAL_GetTick();
 }
 
 /**
@@ -119,6 +129,11 @@ void encoder_reset(void)
   rl_dist_m = 0.0f;
   rr_dist_m = 0.0f;
 
+  fl_omega_rad_s = 0.0f;
+  fr_omega_rad_s = 0.0f;
+  rl_omega_rad_s = 0.0f;
+  rr_omega_rad_s = 0.0f;
+
   encoder_init();
 }
 
@@ -128,6 +143,9 @@ void encoder_reset(void)
   */
 void encoder_poll(void)
 {
+  /* 이전 poll 이후 지난 시간(dt)을 계산해서 count 변화량을 rad/s로 바꿉니다. */
+  uint32_t now_tick_ms = HAL_GetTick();
+  uint32_t dt_ms = now_tick_ms - prev_tick_ms;
   uint32_t fl_now = __HAL_TIM_GET_COUNTER(&htim5);  // TIM5는 32비트라 전체 값을 그대로 읽습니다.
   uint32_t fr_now = __HAL_TIM_GET_COUNTER(&htim3);  // TIM3는 16비트지만 자료형 통일을 위해 uint32_t에 담습니다.
   uint32_t rl_now = __HAL_TIM_GET_COUNTER(&htim1);  // TIM1은 16비트지만 자료형 통일을 위해 uint32_t에 담습니다.
@@ -157,6 +175,18 @@ void encoder_poll(void)
   fr_dist_m = encoder_calc_distance(encoder_fr_accum);
   rl_dist_m = encoder_calc_distance(encoder_rl_accum);
   rr_dist_m = encoder_calc_distance(encoder_rr_accum);
+
+  if (dt_ms > 0U)
+  {
+    /* omega = delta_count * rad_per_count / dt 입니다. dt_ms라서 1000/dt_ms를 곱합니다. */
+    float inv_dt_s = 1000.0f / (float)dt_ms;
+    fl_omega_rad_s = (float)(FL_ENCODER_SIGN * fl_delta) * RAD_PER_COUNT * inv_dt_s;
+    fr_omega_rad_s = (float)(FR_ENCODER_SIGN * fr_delta) * RAD_PER_COUNT * inv_dt_s;
+    rl_omega_rad_s = (float)(RL_ENCODER_SIGN * rl_delta) * RAD_PER_COUNT * inv_dt_s;
+    rr_omega_rad_s = (float)(RR_ENCODER_SIGN * rr_delta) * RAD_PER_COUNT * inv_dt_s;
+  }
+
+  prev_tick_ms = now_tick_ms;
 }
 
 /**
@@ -189,6 +219,18 @@ float encoder_get_distance(EncoderId id)
     case ENCODER_FR: return fr_dist_m;
     case ENCODER_RL: return rl_dist_m;
     case ENCODER_RR: return rr_dist_m;
+    default: return 0.0f;
+  }
+}
+
+float encoder_get_omega_rad_s(EncoderId id)
+{
+  switch (id)
+  {
+    case ENCODER_FL: return fl_omega_rad_s;
+    case ENCODER_FR: return fr_omega_rad_s;
+    case ENCODER_RL: return rl_omega_rad_s;
+    case ENCODER_RR: return rr_omega_rad_s;
     default: return 0.0f;
   }
 }
