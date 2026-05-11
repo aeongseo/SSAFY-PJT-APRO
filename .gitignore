@@ -52,6 +52,7 @@ install/
 log/
 *.bag
 *.db3
+robot/src/external/
 
 # ---- STM32 / NUCLEO (firmware) ----
 Debug/
