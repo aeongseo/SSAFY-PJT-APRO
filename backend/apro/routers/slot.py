@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 from models.parking_record import ParkingRecord
 from models.parking_slot import ParkingSlot
+from schemas.enums import SlotStatus
 from schemas.slot import (
     SlotDetailResponse,
     SlotItem,
@@ -21,26 +22,30 @@ ACTIVE_PARKING_STATUSES = ("assigned", "parked", "retrieve_requested")
 
 @router.get("", response_model=SlotListResponse)
 def list_slots(
-    status: Optional[str] = Query(
-        None, description="available | occupied | reserved"
+    status: Optional[SlotStatus] = Query(
+        None, description="슬롯 상태 필터 (available | occupied | reserved)"
     ),
     db: Session = Depends(get_db),
 ):
-    """전체 슬롯 목록 및 상태"""
+    """전체 슬롯 목록 및 상태
+
+    total_slots / total_available은 필터와 무관한 전체 통계.
+    items는 status 필터가 적용된 결과.
+    """
     base_query = db.query(ParkingSlot)
     if status:
         base_query = base_query.filter(ParkingSlot.status == status)
 
     slots = base_query.order_by(ParkingSlot.id.asc()).all()
 
-    total = db.query(ParkingSlot).count()
-    available = (
+    total_slots = db.query(ParkingSlot).count()
+    total_available = (
         db.query(ParkingSlot).filter(ParkingSlot.status == "available").count()
     )
 
     return SlotListResponse(
-        total=total,
-        available=available,
+        total_slots=total_slots,
+        total_available=total_available,
         items=[
             SlotItem(
                 slot_id=s.id,
