@@ -21,6 +21,8 @@ import logging
 import time
 from datetime import datetime, timezone
 
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+
 from database import SessionLocal
 from graph.pathfinder import find_path_without_conflict
 from models.robot import Robot
@@ -169,8 +171,9 @@ def _insert_location_log(
 
     - 좌표 중 하나라도 누락이면 건너뛴다 (NOT NULL 컬럼).
     - 미등록 robot_code 이면 FK 위반 회피를 위해 건너뛴다.
-    - (time, robot_id) PK 중복 시(동일 msg 재수신 등) IntegrityError가 날 수 있으므로
-      호출부의 try/except로 rollback 처리되도록 그대로 전파한다.
+    - QoS 1 재전송으로 동일 (time, robot_id) 메시지가 중복 수신될 수 있으므로
+      ON CONFLICT DO NOTHING 으로 무시한다. IntegrityError로 인한 트랜잭션
+      롤백을 방지해 같은 트랜잭션의 로봇 상태 갱신·태스크 전이가 보호된다.
     """
     if pos_x is None or pos_y is None or heading is None:
         return
@@ -180,15 +183,14 @@ def _insert_location_log(
         # 미등록 로봇의 위치는 저장하지 않는다 (이미 _update_robot_status에서 경고 출력됨).
         return
 
-    db.add(
-        RobotLocationLog(
-            time=msg_time,
-            robot_id=robot.id,
-            pos_x=pos_x,
-            pos_y=pos_y,
-            heading=heading,
-        )
-    )
+    stmt = pg_insert(RobotLocationLog).values(
+        time=msg_time,
+        robot_id=robot.id,
+        pos_x=pos_x,
+        pos_y=pos_y,
+        heading=heading,
+    ).on_conflict_do_nothing(index_elements=["time", "robot_id"])
+    db.execute(stmt)
 
 
 def _update_robot_status(db, robot_code: str, robot_status: str | None) -> None:
