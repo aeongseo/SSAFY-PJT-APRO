@@ -9,13 +9,11 @@ import { useRecords } from '@/api/record';
 import { useRobots } from '@/api/robot';
 import { useSlots } from '@/api/slot';
 
+import { FALLBACK_ROBOTS } from '@/constants/robots';
+
 import RecentEvents from './components/RecentEvents';
 import RobotStatusCardLive from './components/RobotStatusCardLive';
 import StatCard from './components/StatCard';
-
-const FALLBACK_ROBOTS = [
-  { robot_id: 1, robot_code: 'robot1', status: 'idle' as const },
-];
 
 /** 오늘 0시 (KST) 의 ISO 8601 문자열. */
 function todayStartIso(): string {
