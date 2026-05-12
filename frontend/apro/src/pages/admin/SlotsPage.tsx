@@ -29,17 +29,35 @@ export default function SlotsPage() {
   // 추적할 로봇 목록 — BE 가 응답하면 그 결과, 아니면 폴백.
   const robots = robotsQuery.data?.items ?? FALLBACK_ROBOTS;
 
-  // pair_id 기준으로 그룹핑. 같은 pair_id 의 로봇들이 한 PairLayer 로 묶인다.
-  // pair_id 가 누락된 경우(이론상 없지만 안전장치)에도 단독 페어로 처리.
+  // 페어 그룹핑.
+  // robot.pair_robot_id 는 자기참조 FK 로 partner robot 의 id 를 가리킨다 (UNIQUE).
+  // 즉 A.pair_robot_id = B.id 이면 두 로봇이 한 쌍.
+  // 한쪽만 채워져 있어도 양쪽 모두 매칭되도록 byId 맵으로 파트너를 조회한다.
   const pairs = useMemo(() => {
-    const map = new Map<number | string, RobotListItem[]>();
+    const byId = new Map<number, RobotListItem>();
+    for (const r of robots) byId.set(r.robot_id, r);
+
+    const result: { key: string; group: RobotListItem[] }[] = [];
+    const seen = new Set<number>();
+
     for (const r of robots) {
-      const key = r.pair_id ?? `solo-${r.robot_id}`;
-      const arr = map.get(key) ?? [];
-      arr.push(r);
-      map.set(key, arr);
+      if (seen.has(r.robot_id)) continue;
+      seen.add(r.robot_id);
+
+      const partner =
+        r.pair_robot_id != null ? byId.get(r.pair_robot_id) : undefined;
+      if (partner && !seen.has(partner.robot_id)) {
+        seen.add(partner.robot_id);
+        const sorted = [r, partner].sort((a, b) => a.robot_id - b.robot_id);
+        result.push({
+          key: `pair-${sorted[0].robot_id}-${sorted[1].robot_id}`,
+          group: sorted,
+        });
+      } else {
+        result.push({ key: `solo-${r.robot_id}`, group: [r] });
+      }
     }
-    return Array.from(map.entries());
+    return result;
   }, [robots]);
 
   const isLoading = apriltagsQuery.isLoading || slotsQuery.isLoading;
@@ -92,8 +110,8 @@ export default function SlotsPage() {
                   })}
 
                   {/* 페어별 오버레이(경로 + 마커 + 차량 박스) */}
-                  {pairs.map(([key, pairRobots]) => (
-                    <PairLayer key={key} robots={pairRobots} />
+                  {pairs.map((p) => (
+                    <PairLayer key={p.key} robots={p.group} />
                   ))}
                 </>
               )}
