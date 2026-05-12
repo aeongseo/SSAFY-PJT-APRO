@@ -11,7 +11,7 @@ import ParkingMap from '@/components/map/ParkingMap';
 import { FALLBACK_ROBOTS } from '@/constants/robots';
 import type { SlotStatus } from '@/types/api';
 
-import RobotMarkerLive from './components/RobotMarkerLive';
+import RobotLayer from './components/RobotLayer';
 
 const STATUS_LABEL: Record<SlotStatus, { label: string; color: string }> = {
   available: { label: '사용 가능', color: 'text-emerald-400' },
@@ -78,13 +78,9 @@ export default function SlotsPage() {
                     );
                   })}
 
-                  {/* 실시간 로봇 마커 */}
+                  {/* 로봇별 오버레이(경로 + 마커) — 로봇당 WS 구독 1회로 통합 */}
                   {robots.map((r) => (
-                    <RobotMarkerLive
-                      key={r.robot_id}
-                      robotId={r.robot_id}
-                      robotCode={r.robot_code}
-                    />
+                    <RobotLayer key={r.robot_id} robot={r} />
                   ))}
                 </>
               )}
