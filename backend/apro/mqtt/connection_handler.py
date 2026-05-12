@@ -17,10 +17,12 @@ boolean 필드 connected: true|false 도 함께 사용한다. 두 표기를 모�
 
 import json
 import logging
+from datetime import datetime, timezone
 
 from database import SessionLocal
 from models.robot import Robot
 from services.events import emit_robot_status_changed_threadsafe
+from services.status_log import insert_status_log
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +70,17 @@ def handle_connection_message(app, robot_code: str, raw_payload: bytes) -> None:
     status_change: tuple[int, str] | None = None
     try:
         status_change = _apply_connection_status(db, robot_code, connected)
+        # 상태가 실제로 변경됐다면 시계열 로그에 적재.
+        # connection 페이로드엔 task_id 정보가 없어 None 으로 기록.
+        if status_change is not None:
+            sc_robot_id, sc_status = status_change
+            insert_status_log(
+                db,
+                robot_id=sc_robot_id,
+                status=sc_status,
+                task_id=None,
+                at=datetime.now(timezone.utc),
+            )
         db.commit()
     except Exception:
         db.rollback()

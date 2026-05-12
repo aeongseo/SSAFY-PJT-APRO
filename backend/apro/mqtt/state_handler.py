@@ -34,6 +34,7 @@ from services.events import (
     emit_location_update_threadsafe,
     emit_robot_status_changed_threadsafe,
 )
+from services.status_log import insert_status_log
 from services.path_service import STANDBY_NODE
 from services.reservation import release_path, reserve_path
 from vda5050.order_builder import new_order_id, next_header_id
@@ -135,6 +136,17 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
     location_inserted: tuple[int, float, float, float] | None = None
     try:
         status_change = _update_robot_status(db, robot_code, robot_status)
+
+        # 상태가 실제로 변경됐다면 시계열 로그에도 한 행 적재 (배치 insert 누적).
+        if status_change is not None:
+            sc_robot_id, sc_status = status_change
+            insert_status_log(
+                db,
+                robot_id=sc_robot_id,
+                status=sc_status,
+                task_id=current_task_id,
+                at=msg_timestamp,
+            )
 
         # 위치 시계열 로그 적재.
         # robot 등록 여부와 좌표 유효성을 모두 만족할 때만 INSERT 한다.

@@ -16,6 +16,7 @@ from models.robot_location_log import RobotLocationLog
 from models.robot_task import RobotTask
 from mqtt.publisher import publish_instant_action
 from schemas.enums import RobotStatus
+from models.robot_status_log import RobotStatusLog
 from schemas.robot import (
     CurrentTask,
     EstopRequest,
@@ -295,6 +296,15 @@ async def resume_robot(
     # 명세 3-4 응답은 항상 "idle". 로봇은 곧이어 state 토픽으로 실제 상태를 다시 보고하므로,
     # 그 시점에 state_handler 가 정확한 값으로 덮어쓴다.
     robot.status = "idle"
+
+    # 상태 변경을 시계열 로그에도 적재.
+    insert_status_log(
+        db,
+        robot_id=robot.id,
+        status="idle",
+        task_id=None,
+        at=datetime.now(timezone.utc),
+    )
 
     # ── 5) 미해결 manual_stop emergency_log 닫기 ─────────────────────────────
     # state_handler 의 자동 해소 로직은 manual_stop 을 일부러 제외한다 (커밋 2bfa42c).
