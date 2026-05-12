@@ -64,6 +64,8 @@ def list_robots(
                 robot_id=r.id,
                 robot_code=r.robot_code,
                 status=r.status,
+                # pair_id 만 노출. robot_code 는 추가 조회가 필요해 목록에서는 생략.
+                pair_robot_id=r.pair_id,
             )
             for r in robots
         ]
@@ -125,12 +127,21 @@ def get_robot(robot_id: int, db: Session = Depends(get_db)):
         else None
     )
 
+    # 4) 페어 로봇 정보.
+    # ORM relationship (robot.pair) 을 그대로 사용하면 lazy-load 가 1회 발생한다.
+    # 페어 미설정(pair_id NULL) 인 경우 두 필드 모두 None 으로 응답.
+    pair = robot.pair
+    pair_robot_id = pair.id if pair else None
+    pair_robot_code = pair.robot_code if pair else None
+
     return RobotDetailResponse(
         robot_id=robot.id,
         robot_code=robot.robot_code,
         status=robot.status,
         current_task=current_task,
         last_location=last_location,
+        pair_robot_id=pair_robot_id,
+        pair_robot_code=pair_robot_code,
     )
 
 

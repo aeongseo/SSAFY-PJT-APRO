@@ -23,6 +23,9 @@ class RobotItem(BaseModel):
     robot_id: int       # Robot.id
     robot_code: str     # Robot.robot_code (예: "ROBOT-01")
     status: RobotStatus  # Robot.status (Literal 검증)
+    # 페어 로봇 id (자기참조 FK). 페어 미설정 시 null.
+    # 목록에서는 식별자만 노출하고, 상세에서는 robot_code 까지 함께 노출한다.
+    pair_robot_id: Optional[int] = None
 
 
 class RobotListResponse(BaseModel):
@@ -68,6 +71,10 @@ class RobotDetailResponse(BaseModel):
     status: RobotStatus
     current_task: Union[CurrentTask, Dict[str, Any]]
     last_location: Optional[LastLocation]
+    # 페어 로봇 정보. 페어 미설정 시 둘 다 null.
+    # 관리자 UI 에서 "이 로봇의 짝: ROBOT-02" 처럼 표시할 수 있도록 코드까지 함께 노출한다.
+    pair_robot_id: Optional[int] = None
+    pair_robot_code: Optional[str] = None
 
 
 # ── E-stop / Resume ───────────────────────────────────────
