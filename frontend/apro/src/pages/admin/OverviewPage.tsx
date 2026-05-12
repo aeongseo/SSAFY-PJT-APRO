@@ -1,9 +1,98 @@
-// Phase 2-B (티켓 258) 에서 본격 구현 예정.
+// 어드민 개요 — 관제실 대기화면 성격.
+//
+// 데이터 카드 4개 + 최근 이벤트 리스트.
+// 예영 BE 미구현 항목(로봇, 긴급 로그)은 Contract-first 로 시도하고 실패 시 placeholder.
+import { useMemo } from 'react';
+
+import { useEmergencyLogs } from '@/api/emergency';
+import { useRecords } from '@/api/record';
+import { useRobots } from '@/api/robot';
+import { useSlots } from '@/api/slot';
+
+import RecentEvents from './components/RecentEvents';
+import StatCard from './components/StatCard';
+
+/** 오늘 0시 (KST) 의 ISO 8601 문자열. */
+function todayStartIso(): string {
+  const now = new Date();
+  now.setHours(0, 0, 0, 0);
+  return now.toISOString();
+}
+
 export default function OverviewPage() {
+  const slotsQuery = useSlots();
+  const todayIso = useMemo(todayStartIso, []);
+  const todayEntriesQuery = useRecords({ date_from: todayIso, size: 1 });
+  const robotsQuery = useRobots();
+  const emergencyQuery = useEmergencyLogs({ resolved: false });
+
+  // 슬롯 사용 통계
+  const slotUsed = slotsQuery.data
+    ? slotsQuery.data.total_slots - slotsQuery.data.total_available
+    : 0;
+  const slotTotal = slotsQuery.data?.total_slots ?? 0;
+  const slotProgress = slotTotal > 0 ? slotUsed / slotTotal : 0;
+
+  // 활성 로봇 (status !== 'idle' && status !== 'estop')
+  const activeRobots = robotsQuery.data?.items.filter(
+    (r) => r.status !== 'idle' && r.status !== 'estop',
+  ).length;
+  const totalRobots = robotsQuery.data?.items.length;
+
   return (
-    <div className="text-zinc-400">
-      <h2 className="text-2xl font-bold text-white mb-4">개요</h2>
-      <p>대시보드 카드 + 최근 이벤트 — 티켓 258 에서 구현 예정</p>
+    <div className="space-y-6">
+      <header className="flex items-baseline justify-between">
+        <h2 className="text-2xl font-bold text-white">개요</h2>
+        <span className="text-xs text-zinc-500">데이터는 자동 새로고침 됩니다</span>
+      </header>
+
+      {/* 데이터 카드 4개 */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <StatCard
+          label="슬롯 사용"
+          value={slotUsed}
+          suffix={`/ ${slotTotal}`}
+          progress={slotProgress}
+          state={
+            slotsQuery.isLoading ? 'loading' : slotsQuery.error ? 'error' : 'normal'
+          }
+        />
+        <StatCard
+          label="활성 로봇"
+          value={activeRobots ?? 0}
+          suffix={totalRobots != null ? `/ ${totalRobots}` : undefined}
+          state={
+            robotsQuery.isLoading ? 'loading' : robotsQuery.error ? 'error' : 'normal'
+          }
+        />
+        <StatCard
+          label="오늘 입차"
+          value={todayEntriesQuery.data?.total ?? 0}
+          suffix="건"
+          state={
+            todayEntriesQuery.isLoading
+              ? 'loading'
+              : todayEntriesQuery.error
+                ? 'error'
+                : 'normal'
+          }
+        />
+        <StatCard
+          label="미해결 긴급"
+          value={emergencyQuery.data?.items.length ?? 0}
+          suffix="건"
+          state={
+            emergencyQuery.isLoading
+              ? 'loading'
+              : emergencyQuery.error
+                ? 'error'
+                : 'normal'
+          }
+        />
+      </div>
+
+      {/* 최근 이벤트 */}
+      <RecentEvents />
     </div>
   );
 }

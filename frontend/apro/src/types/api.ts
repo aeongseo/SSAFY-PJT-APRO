@@ -143,6 +143,54 @@ export interface LocationHistoryResponse {
   items: LocationHistoryItem[];
 }
 
+// ── 로봇 (예영 BE 명세 기반) ──────────────────────────────────────────────────
+
+export interface RobotListItem {
+  robot_id: number;
+  robot_code: string;
+  status: RobotStatus;
+}
+
+export interface RobotListResponse {
+  items: RobotListItem[];
+}
+
+export interface RobotDetailResponse {
+  robot_id: number;
+  robot_code: string;
+  status: RobotStatus;
+  current_task: Record<string, unknown> | null;
+  last_location: {
+    pos_x: number;
+    pos_y: number;
+    heading: number;
+    time: string;
+  } | null;
+}
+
+// ── 긴급 로그 (예영 BE 명세 기반) ─────────────────────────────────────────────
+
+export type EmergencyReason =
+  | 'sensor_error'
+  | 'pair_disconnected'
+  | 'alignment_failed'
+  | 'apriltag_timeout'
+  | 'path_deviation'
+  | 'manual_stop';
+
+export interface EmergencyLogItem {
+  id: number;
+  robot_id: number;
+  reason: EmergencyReason;
+  task_id: number | null;
+  occurred_at: string;
+  resolved_at: string | null;
+}
+
+export interface EmergencyLogListResponse {
+  items: EmergencyLogItem[];
+}
+
 // ── 태스크 (예영 BE 명세 기반, 본인 구현 영역 X) ─────────────────────────────
 
 export interface TaskPathPoint {
