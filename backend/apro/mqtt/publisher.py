@@ -73,7 +73,7 @@ async def publish_instant_action(
     instantAction은 로봇이 현재 실행 중인 order와 무관하게 즉시 처리하는 명령이다.
     E-stop(startPause)과 Resume(stopPause)이 이 채널을 통해 전송된다.
 
-    QoS=1을 사용해 명령이 최소 1회 전달됨을 보장한다.
+    QoS=2를 사용해 명령이 정확히 1회 전달됨을 보장한다 (VDA5050 권고).
     브로커 연결이 끊겨 있거나 발행에 실패하면 aiomqtt.MqttError가 발생하며,
     호출자가 예외를 처리해 에러 응답을 반환하거나 재시도를 결정한다.
 
@@ -88,8 +88,8 @@ async def publish_instant_action(
     topic = INSTANT_ACTION_TOPIC.format(robot_code=robot_code)
 
     try:
-        # QoS=1: E-stop/Resume은 유실되면 안 되므로 at-least-once 전달을 보장한다.
-        await client.publish(topic, payload=payload.encode("utf-8"), qos=1)
+        # QoS=2: E-stop/Resume은 중복 실행도 위험하므로 exactly-once 전달을 보장한다 (VDA5050 권고).
+        await client.publish(topic, payload=payload.encode("utf-8"), qos=2)
         logger.info("[MQTT] instantAction publish 성공 | topic=%s", topic)
     except aiomqtt.MqttError as e:
         logger.error("[MQTT] instantAction publish 실패 | topic=%s | error=%s", topic, e)

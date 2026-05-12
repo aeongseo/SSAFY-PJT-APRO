@@ -1,8 +1,15 @@
-"""로봇 조회 API 응답 스키마 (API 명세 3-1, 3-2)."""
-from datetime import datetime
-from typing import Any, Dict, List, Optional, Union
+"""로봇 조회/제어 API 요청·응답 스키마.
 
-from pydantic import BaseModel
+포함 API:
+  - 3-1 GET  /api/v1/robots                 (RobotListResponse)
+  - 3-2 GET  /api/v1/robots/{robot_id}      (RobotDetailResponse)
+  - 3-3 POST /api/v1/robots/{robot_id}/estop  (EstopRequest / EstopResponse)
+  - 3-4 POST /api/v1/robots/{robot_id}/resume (ResumeRequest / ResumeResponse)
+"""
+from datetime import datetime
+from typing import Any, Dict, List, Literal, Optional, Union
+
+from pydantic import BaseModel, Field
 
 from schemas.enums import RobotStatus, TaskStatus, TaskType
 
@@ -61,3 +68,45 @@ class RobotDetailResponse(BaseModel):
     status: RobotStatus
     current_task: Union[CurrentTask, Dict[str, Any]]
     last_location: Optional[LastLocation]
+
+
+# ── E-stop / Resume ───────────────────────────────────────
+
+# emergency_log.reason ENUM 중 사용자가 수동으로 트리거할 수 있는 값.
+# 명세 3-3 상 reason 은 ENUM("manual_stop") 한 가지만 허용한다.
+EstopReason = Literal["manual_stop"]
+
+
+class EstopRequest(BaseModel):
+    """긴급 정지 요청 바디
+
+    reason 은 선택값이며, 누락 시 "manual_stop" 으로 처리한다.
+    프론트엔드가 빈 객체 {} 를 보내도 동작하도록 Optional 로 둔다.
+    """
+
+    reason: Optional[EstopReason] = Field(
+        default="manual_stop",
+        description="정지 사유 (manual_stop). 생략 시 manual_stop 으로 기록한다.",
+    )
+
+
+class EstopResponse(BaseModel):
+    """긴급 정지 응답 바디
+
+    형태: {"robot_id": 1, "status": "estop"}
+    status 를 Literal 로 고정해 라우터가 다른 값으로 응답하는 실수를 차단한다.
+    """
+
+    robot_id: int
+    status: Literal["estop"]
+
+
+class ResumeResponse(BaseModel):
+    """긴급 정지 해제 응답 바디
+
+    형태: {"robot_id": 1, "status": "idle"}
+    resume 직후엔 다음 태스크 받기 전 상태이므로 "idle" 로 고정 응답한다.
+    """
+
+    robot_id: int
+    status: Literal["idle"]
