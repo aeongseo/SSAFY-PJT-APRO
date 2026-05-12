@@ -49,6 +49,18 @@ export default function EmergencyPage() {
         header: '사유',
         cell: (info) => REASON_LABEL[info.getValue()] ?? info.getValue(),
       }),
+      columnHelper.accessor('description', {
+        header: '설명',
+        cell: (info) => {
+          const v = info.getValue();
+          if (!v) return <span className="text-zinc-600">—</span>;
+          return (
+            <span className="text-zinc-300 text-xs" title={v}>
+              {v.length > 40 ? `${v.slice(0, 40)}…` : v}
+            </span>
+          );
+        },
+      }),
       columnHelper.accessor('task_id', {
         header: '태스크',
         cell: (info) => {

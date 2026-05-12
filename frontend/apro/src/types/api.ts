@@ -150,8 +150,8 @@ export interface RobotListItem {
   robot_id: number;
   robot_code: string;
   status: RobotStatus;
-  /** 페어 식별자. 같은 pair_id 끼리 항상 한 쌍으로 운영된다 (FK to robot_pair). */
-  pair_id: number;
+  /** 페어 파트너 로봇의 id (자기참조 FK, UNIQUE). 페어 미설정 시 null. */
+  pair_robot_id: number | null;
 }
 
 export interface RobotListResponse {
@@ -162,7 +162,6 @@ export interface RobotDetailResponse {
   robot_id: number;
   robot_code: string;
   status: RobotStatus;
-  pair_id: number;
   current_task: Record<string, unknown> | null;
   last_location: {
     pos_x: number;
@@ -170,6 +169,10 @@ export interface RobotDetailResponse {
     heading: number;
     time: string;
   } | null;
+  /** 페어 파트너 로봇의 id. 페어 미설정 시 null. */
+  pair_robot_id: number | null;
+  /** 페어 파트너 로봇의 robot_code. 페어 미설정 시 null. */
+  pair_robot_code: string | null;
 }
 
 // ── 로봇 상태 이력 (예영 BE 165 명세 기반 — Contract-first 가정) ──────────────
@@ -202,6 +205,8 @@ export interface EmergencyLogItem {
   robot_id: number;
   reason: EmergencyReason;
   task_id: number | null;
+  /** VDA5050 errorDescription. BE 가 비워두는 경우 null. */
+  description: string | null;
   occurred_at: string;
   resolved_at: string | null;
 }
