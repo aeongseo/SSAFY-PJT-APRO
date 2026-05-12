@@ -79,7 +79,7 @@ def get_robot(robot_id: int, db: Session = Depends(get_db)):
     # 1) 로봇 존재 여부 확인. 없으면 404.
     robot = db.query(Robot).filter(Robot.id == robot_id).first()
     if not robot:
-        raise HTTPException(status_code=404, detail="robot not found")
+        raise HTTPException(status_code=404, detail="해당 ID의 로봇을 찾을 수 없습니다.")
 
     # 2) 진행 중인 태스크 조회.
     # 디스패처 정책상 동시에 in_progress 가 2건 이상이 되는 일은 없지만,
