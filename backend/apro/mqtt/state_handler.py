@@ -149,6 +149,12 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
             elif ack_type == "done":
                 standby_info = _mark_task_done(db, app, robot_code, ack_task_id)
 
+        # errors 배열을 emergency_log 테이블에 반영한다.
+        # - FATAL 항목이 있으면 INSERT
+        # - errors 가 빈 배열이면 미해결 로그를 자동 해결 (manual_stop 제외)
+        # 같은 트랜잭션에 묶여 있어 위 작업이 롤백되면 함께 롤백된다.
+        _handle_errors(db, robot_code, errors, msg_timestamp)
+
         db.commit()
     except Exception:
         db.rollback()
