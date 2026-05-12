@@ -25,6 +25,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from database import SessionLocal
 from graph.pathfinder import find_path_without_conflict
+from models.emergency_log import EmergencyLog
 from models.robot import Robot
 from models.robot_location_log import RobotLocationLog
 from models.robot_task import RobotTask
@@ -48,6 +49,26 @@ _VALID_ROBOT_STATUSES = {
     "lifting", "lifting_done",
     "lowering", "lowering_done",
     "estop",
+}
+
+# emergency_log.reason Enum 에 허용되는 값 집합 (DB Enum 과 동기화).
+# state 토픽 명세상 errorType 은 이 값들과 1:1 로 일치하도록 약속한다 (snake_case).
+# 이 집합에 없는 errorType 은 DB Enum 위반이 되므로 INSERT 하지 않고 경고만 남긴다.
+_VALID_EMERGENCY_REASONS = {
+    "sensor_error",
+    "pair_disconnected",
+    "alignment_failed",
+    "apriltag_timeout",
+    "path_deviation",
+    "manual_stop",
+}
+
+# errors 배열이 비어 있을 때 자동 해결(resolved_at 갱신) 대상에서 제외할 reason 집합.
+# manual_stop 은 운영자가 명시적으로 서버에서 estop 해제 신호를 보내야 풀리는 장애이므로,
+# 로봇이 errors 를 빈 배열로 보낸다고 해서 자동 마감하면 안 된다.
+# (해제는 별도 API/MQTT 발행 로직에서 resolved_at 을 갱신한다.)
+_MANUAL_RESOLVE_REASONS = {
+    "manual_stop",
 }
 
 
@@ -127,6 +148,12 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
                 _mark_task_in_progress(db, ack_task_id)
             elif ack_type == "done":
                 standby_info = _mark_task_done(db, app, robot_code, ack_task_id)
+
+        # errors 배열을 emergency_log 테이블에 반영한다.
+        # - FATAL 항목이 있으면 INSERT
+        # - errors 가 빈 배열이면 미해결 로그를 자동 해결 (manual_stop 제외)
+        # 같은 트랜잭션에 묶여 있어 위 작업이 롤백되면 함께 롤백된다.
+        _handle_errors(db, robot_code, errors, msg_timestamp)
 
         db.commit()
     except Exception:
@@ -246,6 +273,148 @@ def _update_robot_status(db, robot_code: str, robot_status: str | None) -> tuple
     robot.status = robot_status
     logger.info("[state] robot.status 업데이트 | robot=%s %s→%s", robot_code, old_status, robot_status)
     return (robot.id, robot_status)
+
+
+def _extract_task_id_from_references(error_references: list[dict] | None) -> int | None:
+    """
+    VDA5050 errors[].errorReferences 배열에서 taskId 값을 추출한다.
+
+    VDA5050 표준 구조:
+      errorReferences = [
+        { "referenceKey": "taskId", "referenceValue": "3" },
+        { "referenceKey": "nodeId", "referenceValue": "7" },
+        ...
+      ]
+    referenceValue 는 표준상 String 이므로 int 로 변환한다. 변환 실패 시 None.
+    """
+    if not error_references:
+        return None
+    for ref in error_references:
+        if ref.get("referenceKey") == "taskId":
+            raw = ref.get("referenceValue")
+            if raw is None:
+                return None
+            try:
+                return int(raw)
+            except (TypeError, ValueError):
+                logger.warning(
+                    "[state] errorReferences.taskId 정수 변환 실패 | value=%s", raw
+                )
+                return None
+    return None
+
+
+def _handle_errors(
+    db,
+    robot_code: str,
+    errors: list[dict],
+    msg_time: datetime,
+) -> None:
+    """
+    state 페이로드의 errors 배열을 emergency_log 테이블에 반영한다.
+
+    VDA5050 표준 errors[] 구조:
+      errorType        (String, required)   — DB emergency_reason Enum 값과 동일 (snake_case)
+      errorLevel       (String, required)   — WARNING | FATAL
+      errorDescription (String, optional)   — 사람이 읽을 수 있는 상세 설명
+      errorReferences  (Array,  optional)   — [{referenceKey, referenceValue}] 컨텍스트 참조
+                                              taskId 는 여기서 추출한다.
+
+    동작 규칙:
+      1) errors 가 비어 있으면 → 해당 로봇의 미해결(resolved_at IS NULL) 로그들의
+         resolved_at 을 메시지 timestamp 로 자동 갱신한다. (장애 자동 해소)
+      2) errorLevel 이 "FATAL" 인 항목만 emergency_log 에 INSERT 한다.
+         WARNING 등 다른 레벨은 로그에만 남기고 DB에는 기록하지 않는다.
+      3) errorType 이 DB Enum(_VALID_EMERGENCY_REASONS) 에 없으면 INSERT 하지 않는다.
+      4) 동일 robot/reason 의 미해결(resolved_at IS NULL) 로그가 이미 존재하면
+         중복 INSERT 하지 않는다. (state 토픽이 1초에 여러 번 들어와도 단일 인시던트로 유지)
+    """
+    robot = db.query(Robot).filter(Robot.robot_code == robot_code).first()
+    if robot is None:
+        # 미등록 로봇의 에러는 FK 위반 회피를 위해 건너뛴다.
+        return
+
+    # ── (1) errors 비어있음 → 미해결 로그 자동 해결 ────────────────────────────
+    # 로봇이 더 이상 에러를 보고하지 않는다 = 장애가 해소됐다고 간주한다.
+    # 다만 manual_stop 처럼 서버 명시 해제가 필요한 reason 은 자동 마감 대상에서 제외한다.
+    if not errors:
+        base_filter = (
+            db.query(EmergencyLog)
+            .filter(
+                EmergencyLog.robot_id == robot.id,
+                EmergencyLog.resolved_at.is_(None),
+                EmergencyLog.reason.notin_(_MANUAL_RESOLVE_REASONS),
+            )
+        )
+        # 로그용으로 해결 대상 id·reason 만 조회 후 bulk UPDATE.
+        # 건당 UPDATE 대신 단일 쿼리로 처리해 state 메시지 빈도에 독립적이다.
+        resolved_rows = base_filter.with_entities(
+            EmergencyLog.id, EmergencyLog.reason
+        ).all()
+        if resolved_rows:
+            base_filter.update(
+                {"resolved_at": msg_time},
+                synchronize_session=False,
+            )
+            for log_id, reason in resolved_rows:
+                logger.info(
+                    "[state] emergency_log 자동 해결 | id=%d robot=%s reason=%s",
+                    log_id, robot_code, reason,
+                )
+        return
+
+    for err in errors:
+        error_level       = err.get("errorLevel")
+        error_type        = err.get("errorType")
+        error_description = err.get("errorDescription")
+        # VDA5050 표준에 따라 taskId 는 errorReferences 배열에서 추출한다.
+        err_task_id       = _extract_task_id_from_references(err.get("errorReferences"))
+
+        if error_level != "FATAL":
+            # WARNING 등은 알림만 남기고 DB에는 기록하지 않는다.
+            logger.info(
+                "[state] 비FATAL 에러 무시 | robot=%s level=%s type=%s desc=%s",
+                robot_code, error_level, error_type, error_description,
+            )
+            continue
+
+        # errorType 이 DB Enum 값과 일치하지 않으면 INSERT 하지 않는다.
+        if error_type not in _VALID_EMERGENCY_REASONS:
+            logger.warning(
+                "[state] 알 수 없는 errorType (DB Enum 불일치) | robot=%s type=%s desc=%s",
+                robot_code, error_type, error_description,
+            )
+            continue
+
+        # 동일 robot/reason 의 미해결 로그가 있으면 중복 INSERT 방지
+        existing = (
+            db.query(EmergencyLog)
+            .filter(
+                EmergencyLog.robot_id == robot.id,
+                EmergencyLog.reason == error_type,
+                EmergencyLog.resolved_at.is_(None),
+            )
+            .first()
+        )
+        if existing is not None:
+            logger.debug(
+                "[state] emergency_log 중복 무시 | robot=%s reason=%s id=%d",
+                robot_code, error_type, existing.id,
+            )
+            continue
+
+        log = EmergencyLog(
+            robot_id=robot.id,
+            task_id=err_task_id,           # errorReferences 에서 추출한 taskId (없으면 NULL)
+            reason=error_type,             # errorType 을 그대로 Enum 값으로 사용
+            description=error_description, # 사람이 읽을 수 있는 설명 (없으면 NULL)
+            occurred_at=msg_time,
+        )
+        db.add(log)
+        logger.warning(
+            "[state] emergency_log INSERT | robot=%s reason=%s task_id=%s desc=%s",
+            robot_code, error_type, err_task_id, error_description,
+        )
 
 
 def _mark_task_in_progress(db, task_id: int) -> None:

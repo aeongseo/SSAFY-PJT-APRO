@@ -1,6 +1,14 @@
 import asyncio
 import os
+import sys
 from contextlib import asynccontextmanager
+
+# Windows 로컬 개발 환경 호환:
+# 기본 ProactorEventLoop 는 add_reader/add_writer 를 구현하지 않아 aiomqtt 같은
+# 소켓 기반 비동기 라이브러리가 동작하지 않는다. Selector 정책으로 교체한다.
+# 운영 환경(Linux 컨테이너)에는 영향 없음.
+if sys.platform == "win32":
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 import aiomqtt
 import redis
@@ -9,6 +17,7 @@ from dotenv import load_dotenv
 
 from database import SessionLocal, init_db
 from graph.builder import build_graph
+from mqtt.connection_handler import handle_connection_message
 from mqtt.state_handler import handle_state_message
 from routers.apriltag import router as apriltag_router
 from routers.location import router as location_router
@@ -24,6 +33,11 @@ from services.task_queue import RobotQueueManager
 # 형식: uagv/v2/apro/{robot_code}/state
 # '+' 는 단일 레벨 와일드카드로 모든 robot_code를 한 번에 구독한다.
 _STATE_TOPIC = "uagv/v2/apro/+/state"
+
+# VDA5050 connection 토픽 구독 패턴.
+# 형식: uagv/v2/apro/{robot_code}/connection
+# 로봇이 브로커에 연결/끊길 때 발행되는 LWT(Last Will and Testament) 메시지를 수신한다.
+_CONNECTION_TOPIC = "uagv/v2/apro/+/connection"
 
 # 재연결 대기 시간(초). 연결이 끊길 때마다 이 간격으로 재시도한다.
 _RECONNECT_INTERVAL = 5
@@ -125,7 +139,7 @@ async def _mqtt_loop(app: FastAPI) -> None:
 
     연결이 끊기면 app.state.mqtt 를 None 으로 초기화한 뒤
     _RECONNECT_INTERVAL 초 후 재연결을 시도한다.
-    재연결 시 구독과 state 리스너도 함께 재시작한다.
+    재연결 시 구독과 메시지 리스너도 함께 재시작한다.
     앱 종료(CancelledError) 시에는 루프를 빠져나온다.
     """
     broker_host = os.getenv("MQTT_BROKER_HOST", "mosquitto")
@@ -137,12 +151,18 @@ async def _mqtt_loop(app: FastAPI) -> None:
                 app.state.mqtt = mqtt_client
                 print(f"✅ MQTT broker connected ({broker_host}:{broker_port})")
 
+                # state / connection 토픽 구독 등록
+                # QoS=1: 메시지가 최소 1회 전달 보장 (로봇 상태·연결 상태 유실 방지)
                 await mqtt_client.subscribe(_STATE_TOPIC, qos=1)
                 print(f"✅ Subscribed to {_STATE_TOPIC}")
 
-                # 연결이 살아 있는 동안 state 메시지를 처리한다.
+                # connection 토픽: 로봇 온/오프라인 판정용 LWT 메시지 수신
+                await mqtt_client.subscribe(_CONNECTION_TOPIC, qos=1)
+                print(f"✅ Subscribed to {_CONNECTION_TOPIC}")
+
+                # 연결이 살아 있는 동안 구독된 모든 토픽 메시지를 처리한다.
                 # 브로커 연결이 끊기면 MqttError 가 발생해 except 블록으로 이동한다.
-                await _state_listener(app, mqtt_client)
+                await _mqtt_listener(app, mqtt_client)
 
         except aiomqtt.MqttError as e:
             app.state.mqtt = None
@@ -154,14 +174,15 @@ async def _mqtt_loop(app: FastAPI) -> None:
             raise
 
 
-# ── MQTT state 리스너 ──────────────────────────────────────────────────────────
+# ── MQTT 메시지 리스너 ────────────────────────────────────────────────────────
 
-async def _state_listener(app: FastAPI, mqtt_client: aiomqtt.Client) -> None:
+async def _mqtt_listener(app: FastAPI, mqtt_client: aiomqtt.Client) -> None:
     """
-    uagv/v2/+/state 토픽 메시지를 수신하는 백그라운드 루프.
+    구독된 모든 토픽(state, connection)의 메시지를 수신하는 백그라운드 루프.
 
     aiomqtt v2.x 에서 client.messages 는 구독된 모든 토픽의 메시지를
     순서대로 yield 하는 AsyncIterator 이다.
+    토픽의 마지막 세그먼트(parts[4])로 핸들러를 분기한다.
     앱 종료 시 CancelledError 가 발생해 루프가 자동으로 멈춘다.
     """
     loop = asyncio.get_event_loop()
@@ -171,21 +192,36 @@ async def _state_listener(app: FastAPI, mqtt_client: aiomqtt.Client) -> None:
             topic = str(message.topic)
             parts = topic.split("/")
 
-            # uagv/v2/apro/{robot_code}/state 형식인지 검증한다.
-            # parts = ["uagv", "v2", "apro", "{robot_code}", "state"]
-            if len(parts) != 5 or parts[4] != "state":
+            # 공통 형식 검증: uagv/v2/apro/{robot_code}/{topic_type}
+            # parts = ["uagv", "v2", "apro", "{robot_code}", "{topic_type}"]
+            if len(parts) != 5:
                 continue
 
             robot_code = parts[3]
+            topic_type = parts[4]   # "state" 또는 "connection"
 
-            # handle_state_message 는 동기 SQLAlchemy 세션을 사용하므로
-            # run_in_executor 로 스레드 풀에서 실행해 이벤트 루프 블로킹을 방지한다.
-            await loop.run_in_executor(
-                None,
-                handle_state_message,
-                app,
-                robot_code,
-                bytes(message.payload),
-            )
+            if topic_type == "state":
+                # handle_state_message 는 동기 SQLAlchemy 세션을 사용하므로
+                # run_in_executor 로 스레드 풀에서 실행해 이벤트 루프 블로킹을 방지한다.
+                await loop.run_in_executor(
+                    None,
+                    handle_state_message,
+                    app,
+                    robot_code,
+                    bytes(message.payload),
+                )
+            elif topic_type == "connection":
+                # connection 페이로드(connected=true|false / connectionState)를 파싱해
+                # robot.status 를 갱신하고 WebSocket 으로 브로드캐스트한다.
+                # 동기 SQLAlchemy 세션을 사용하므로 state 핸들러와 동일하게
+                # run_in_executor 로 스레드 풀에서 실행해 이벤트 루프 블로킹을 방지한다.
+                await loop.run_in_executor(
+                    None,
+                    handle_connection_message,
+                    app,
+                    robot_code,
+                    bytes(message.payload),
+                )
+
     except asyncio.CancelledError:
         raise
