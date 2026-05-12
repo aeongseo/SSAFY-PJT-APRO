@@ -5,25 +5,14 @@
 import { Link, useParams } from 'react-router-dom';
 
 import { useRobot } from '@/api/robot';
+import { ROBOT_STATUS_META } from '@/constants/robotStatus';
 import { useRobotLocation } from '@/hooks/useRobotLocation';
 import { useRobotStatus } from '@/hooks/useRobotStatus';
 import { usePairCarrying } from '@/hooks/usePairCarrying';
-import type { RobotStatus } from '@/types/api';
 
 import RobotControls from './components/RobotControls';
+import RobotEmergencyLogs from './components/RobotEmergencyLogs';
 import RobotStatusTimeline from './components/RobotStatusTimeline';
-
-const STATUS_LABEL: Record<RobotStatus, { label: string; color: string }> = {
-  idle: { label: '대기', color: 'text-zinc-300' },
-  moving: { label: '이동중', color: 'text-sky-400' },
-  moving_done: { label: '이동완료', color: 'text-sky-300' },
-  lifting: { label: '리프트중', color: 'text-amber-400' },
-  lifting_done: { label: '리프트완료', color: 'text-amber-300' },
-  lowering: { label: '하강중', color: 'text-amber-400' },
-  lowering_done: { label: '하강완료', color: 'text-amber-300' },
-  estop: { label: '비상정지', color: 'text-rose-400' },
-  offline: { label: '오프라인', color: 'text-zinc-500' },
-};
 
 export default function RobotDetailPage() {
   const { robotId: robotIdParam } = useParams();
@@ -40,7 +29,7 @@ export default function RobotDetailPage() {
   const robot = robotQuery.data;
   // 실시간 상태 우선, 없으면 fetch 결과로 fallback.
   const currentStatus = liveStatus?.status ?? robot?.status;
-  const statusInfo = currentStatus ? STATUS_LABEL[currentStatus] : null;
+  const statusInfo = currentStatus ? ROBOT_STATUS_META[currentStatus] : null;
   const carrying = usePairCarrying(currentStatus);
 
   return (
@@ -74,7 +63,7 @@ export default function RobotDetailPage() {
               <div className="flex items-baseline gap-3">
                 <span className="text-xs text-zinc-500">상태</span>
                 {statusInfo ? (
-                  <span className={`text-base font-semibold ${statusInfo.color}`}>
+                  <span className={`text-base font-semibold ${statusInfo.text}`}>
                     {statusInfo.label}
                   </span>
                 ) : (
@@ -115,7 +104,7 @@ export default function RobotDetailPage() {
             </div>
           </div>
 
-          {/* 우측: 페어 파트너 + 현재 태스크 + 마지막 알려진 위치(서버) */}
+          {/* 우측: 페어 파트너 + 미해결 긴급 + 현재 태스크 + 마지막 알려진 위치(서버) */}
           <aside className="space-y-4">
             {robot.pair_robot_id != null && (
               <PartnerCard
@@ -123,6 +112,8 @@ export default function RobotDetailPage() {
                 pairRobotCode={robot.pair_robot_code}
               />
             )}
+
+            <RobotEmergencyLogs robotId={robotId} unresolvedOnly />
 
             {robot.current_task && Object.keys(robot.current_task).length > 0 && (
               <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5">
@@ -166,7 +157,7 @@ function PartnerCard({
 }) {
   const liveStatus = useRobotStatus(pairRobotId);
   const liveLocation = useRobotLocation(pairRobotId);
-  const statusInfo = liveStatus?.status ? STATUS_LABEL[liveStatus.status] : null;
+  const statusInfo = liveStatus?.status ? ROBOT_STATUS_META[liveStatus.status] : null;
 
   return (
     <Link
@@ -182,7 +173,7 @@ function PartnerCard({
         <div className="flex items-baseline gap-2">
           <span className="text-zinc-500 w-12 shrink-0">상태</span>
           {statusInfo ? (
-            <span className={`font-semibold ${statusInfo.color}`}>{statusInfo.label}</span>
+            <span className={`font-semibold ${statusInfo.text}`}>{statusInfo.label}</span>
           ) : (
             <span className="text-zinc-500">—</span>
           )}

@@ -12,9 +12,17 @@ interface Props<T> {
   isLoading?: boolean;
   emptyMessage?: ReactNode;
   className?: string;
+  /** 행 클릭 핸들러. 제공 시 cursor: pointer 적용. */
+  onRowClick?: (row: T) => void;
 }
 
-export default function Table<T>({ table, isLoading, emptyMessage, className }: Props<T>) {
+export default function Table<T>({
+  table,
+  isLoading,
+  emptyMessage,
+  className,
+  onRowClick,
+}: Props<T>) {
   const rows = table.getRowModel().rows;
 
   return (
@@ -62,7 +70,14 @@ export default function Table<T>({ table, isLoading, emptyMessage, className }: 
             </tr>
           ) : (
             rows.map((row) => (
-              <tr key={row.id} className="border-t border-zinc-800 hover:bg-zinc-800/40">
+              <tr
+                key={row.id}
+                onClick={onRowClick ? () => onRowClick(row.original) : undefined}
+                className={cn(
+                  'border-t border-zinc-800 hover:bg-zinc-800/40',
+                  onRowClick && 'cursor-pointer',
+                )}
+              >
                 {row.getVisibleCells().map((cell) => (
                   <td key={cell.id} className="px-4 py-3 text-zinc-200">
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
