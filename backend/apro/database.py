@@ -111,6 +111,26 @@ def init_db():
             logger.exception("[init_db] add_retention_policy(robot_status_log) 실패")
             raise
 
+        # 부트스트랩 INSERT — 시계열 테이블이 처음 만들어졌거나 기존 환경에 동기화가 끊겼을 때
+        # 현재 robot.status 를 한 행씩 적재해 /history 응답이 최소 1건은 보장되도록 한다.
+        # ON CONFLICT DO NOTHING 으로 이미 같은 시각의 행이 있으면 silent 통과.
+        # (현재 시각으로 들어가므로 일반 운영 중 INSERT 와 시간 충돌은 거의 없음.)
+        try:
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO robot_status_log (time, robot_id, status, task_id)
+                    SELECT now(), id, status::text, NULL
+                    FROM robot
+                    ON CONFLICT (time, robot_id) DO NOTHING
+                    """
+                )
+            )
+        except Exception:
+            logger.exception("[init_db] robot_status_log 부트스트랩 INSERT 실패")
+            # 실패해도 앱은 기동돼야 한다 (history 가 비어있는 것 정도는 허용).
+            # raise 하지 않고 경고만 남김.
+
 def get_db():
     db = SessionLocal()
     try:
