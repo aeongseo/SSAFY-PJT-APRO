@@ -1,13 +1,13 @@
 """APRO MQTT bridge — ROS2 ↔ VDA5050 MQTT broker (S14P31A109-118).
 
-PoC scope (1차 commit):
+Scope (2차 commit):
   - MQTT connect + LWT 등록 + connection topic (8-4) publish (ONLINE/OFFLINE/LWT)
-  - state topic (8-1) 1Hz 더미 publish (실 데이터 통합은 다음 commit)
-  - order, instantAction 구독 (받기만, 실제 변환은 다음 commit)
+  - state topic (8-1) 1Hz 더미 publish (다음 commit에서 ROS topic 통합)
+  - order topic (8-2) 수신 → order_translator → /follower/path or /lift_cmd 분기
+  - instantAction topic (8-3) 구독 (수신 로그만 — 다음 commit에서 estop handler)
 
 다음 commit 예정:
   - state_aggregator: /odom, /follower/status, /robot_status, /wheel_omega 통합
-  - order_translator: nodes/edges → apro_interfaces/WaypointPath 변환
   - instantAction handler: estop → /estop_cmd
   - error_collector: 6종 에러 수집
 """
@@ -17,13 +17,22 @@ from typing import Optional
 import paho.mqtt.client as mqtt
 import rclpy
 from rclpy.node import Node
+from std_msgs.msg import Bool
 
+from apro_interfaces.msg import WaypointPath
+
+from apro_mqtt_bridge.order_translator import translate_order_to_waypoint_path
 from apro_mqtt_bridge.vda5050_schemas import (
+    AckType,
     AgvPosition,
     ConnectionState,
+    LastAck,
+    Order,
     RobotStatus,
+    TaskType,
     build_connection_payload,
     build_state_payload,
+    utc_iso_now,
 )
 
 
@@ -70,12 +79,17 @@ class MqttClientNode(Node):
         self._hid_state = 0
         self._hid_conn = 0
 
-        # ── State cache (다음 commit에서 aggregator로 분리) ──
+        # ── State cache (다음 commit에서 state_aggregator로 분리) ──
         self._agv_position = AgvPosition(mapId=self.default_map_id)
         self._driving = False
         self._paused = False
         self._robot_status = RobotStatus.IDLE
         self._current_task_id: Optional[int] = None
+        self._last_ack: Optional[LastAck] = None
+
+        # ── ROS publishers (order → follower/lift) ──
+        self.pub_path = self.create_publisher(WaypointPath, '/follower/path', 10)
+        self.pub_lift = self.create_publisher(Bool, '/lift_cmd', 10)
 
         # ── MQTT client ──
         self.client = mqtt.Client(client_id=f"apro-{self.robot_code}",
@@ -94,7 +108,6 @@ class MqttClientNode(Node):
             payload=lwt_payload, qos=1, retain=True,
         )
 
-        # 비동기 연결 (background loop)
         self.get_logger().info(
             f'MQTT connecting: {self.broker_host}:{self.broker_port} '
             f'(clientId=apro-{self.robot_code}, keepalive={self.keepalive}s)'
@@ -155,20 +168,53 @@ class MqttClientNode(Node):
             return
 
         if msg.topic == topic_order(self.robot_code):
-            # TODO (next commit): order_translator로 위임
-            self.get_logger().info(
-                f'RX order (TODO translate): orderId={data.get("orderId")}, '
-                f'taskType={data.get("taskType")}, '
-                f'nodes={len(data.get("nodes", []))}'
-            )
+            self._handle_order(data)
         elif msg.topic == topic_instant_action(self.robot_code):
-            # TODO (next commit): instantAction handler로 위임
+            # TODO (next commit): estop / pause handler
             actions = data.get('instantActions', [])
             self.get_logger().warning(
                 f'RX instantAction (TODO handle): {len(actions)} actions'
             )
 
-    # ─────────────── State publish (1Hz 더미) ───────────────
+    # ─────────────── Order handler (8-2) ───────────────
+
+    def _handle_order(self, data: dict):
+        try:
+            order = Order.from_json(data)
+        except (KeyError, ValueError, TypeError) as e:
+            self.get_logger().error(
+                f'Order parse failed: {type(e).__name__}: {e}'
+            )
+            return
+
+        # Order 수신 즉시 lastAck=received 기록 (다음 state publish 시 반영)
+        self._current_task_id = order.taskId
+        self._last_ack = LastAck(
+            taskId=order.taskId,
+            ackType=AckType.RECEIVED,
+            timestamp=utc_iso_now(),
+        )
+
+        # 좌표 변환 + 분기 (move vs lift/lower)
+        path, is_move = translate_order_to_waypoint_path(order)
+        path.header.stamp = self.get_clock().now().to_msg()
+        path.header.frame_id = 'map'
+
+        if is_move:
+            self.pub_path.publish(path)
+            self.get_logger().info(
+                f'Order → /follower/path: orderId={order.orderId}, '
+                f'{len(path.waypoints)} waypoints, reverse={path.reverse}'
+            )
+        else:
+            lift_msg = Bool()
+            lift_msg.data = (order.taskType == TaskType.LIFT)
+            self.pub_lift.publish(lift_msg)
+            self.get_logger().info(
+                f'Order {order.taskType.value} → /lift_cmd={lift_msg.data}'
+            )
+
+    # ─────────────── State publish (1Hz, aggregator는 다음 commit) ───────────────
 
     def _publish_state(self):
         self._hid_state += 1
@@ -180,7 +226,7 @@ class MqttClientNode(Node):
             paused=self._paused,
             robot_status=self._robot_status,
             current_task_id=self._current_task_id,
-            last_ack=None,
+            last_ack=self._last_ack,
             errors=[],
             node_states=[],
             edge_states=[],
