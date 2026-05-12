@@ -4,7 +4,7 @@
 
 TX (50Hz timer):
   /cmd_vel  (geometry_msgs/Twist)   -> 0x100 CMD_VELOCITY
-  /lift_cmd (std_msgs/Bool)         -> 0x110 CMD_LIFT (이벤트)
+  /lift_cmd (std_msgs/Bool)         -> 0x110 CMD_LIFT 2B (양 서보 동시, ADR-0021 §4)
   /estop_cmd (std_msgs/Bool)        -> 0x120 CMD_EMERGENCY (이벤트)
 
 RX (polling, 매 timer 내):
@@ -104,14 +104,16 @@ class CanBridgeNode(Node):
         self.last_cmd_time = time.monotonic()
 
     def _on_lift_cmd(self, msg: Bool):
-        payload = bytes([1 if msg.data else 0])
-
+        # ADR-0021 §4: payload=[servo1_target, servo2_target]
+        # 옵션 (i) 단순 동시 — 전/후륜 서보에 같은 값 송신
+        val = 1 if msg.data else 0
+        payload = bytes([val, val])
         try:
             self.bus.send(can.Message(
                 arbitration_id=CAN_ID_CMD_LIFT,
                 data=payload, is_extended_id=False,
             ))
-            self.get_logger().info(f'TX 0x110 lift={int(msg.data)}')
+            self.get_logger().info(f'TX 0x110 lift=[{val},{val}] (전/후륜 동시)')
         except can.CanError as e:
             self.get_logger().error(f'TX 0x110 failed: {e}')
 
