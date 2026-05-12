@@ -15,5 +15,7 @@
 
 void servo_set_us(uint8_t servo_id, uint16_t pulse_us);
 void servo_set_angle(uint8_t servo_id, uint8_t angle);
+void servo_set_lift_target(uint8_t servo_id, uint8_t lift_high);
+void servo_process(void);
 
 #endif /* __SERVO_H */

@@ -47,7 +47,7 @@ hcan1.Init.SyncJumpWidth = CAN_SJW_1TQ;
 | 방향 | ID | Name | DLC | 주기 / 트리거 |
 |---|---|---|---|---|
 | RPi → STM | `0x100` | CMD_VELOCITY | 8 | **50 Hz 주기** (timeout 시 zero 송신) |
-| RPi → STM | `0x110` | CMD_LIFT | 1 | 이벤트 |
+| RPi → STM | `0x110` | CMD_LIFT | 2 | 이벤트 |
 | RPi → STM | `0x120` | CMD_EMERGENCY | 1 | 이벤트 |
 | STM → RPi | `0x200` | FB_WHEEL_OMEGA | 8 | **50 Hz 주기** |
 | STM → RPi | `0x210` | FB_STATUS | 8 | **1 Hz 주기** |
@@ -66,11 +66,14 @@ offset  type    field        scale / 단위
 [7]     uint8   counter      0~255 wrap (디버그/drop 감지용, STM32는 무시)
 ```
 
-#### `0x110` CMD_LIFT (1B)
+#### `0x110` CMD_LIFT (2B)
 ```
-[0]  uint8: 0 = lower (서보 0°), nonzero = lift (서보 90°)
+[0]  uint8: servo 1, 0 = lower, nonzero = lift
+[1]  uint8: servo 2, 0 = lower, nonzero = lift
 ```
-현재 펌웨어는 서보 1번에 임시 매핑.
+DLC=1 remains valid for compatibility and controls only servo 1.
+STM32 applies the lift ramp internally: 1000us to 1950us in 10us steps,
+called from the 5ms main loop, so one command produces a smooth move.
 
 #### `0x120` CMD_EMERGENCY (1B)
 ```

@@ -4,6 +4,18 @@
 #define SERVO_MIN_PULSE_US   1000
 #define SERVO_MAX_PULSE_US   1950
 #define SERVO_MAX_ANGLE_DEG  90
+#define SERVO_LIFT_RAMP_STEP_US 10
+#define SERVO_COUNT 2
+
+static uint16_t lift_current_us[SERVO_COUNT] = {
+  SERVO_MIN_PULSE_US,
+  SERVO_MIN_PULSE_US,
+};
+
+static uint16_t lift_target_us[SERVO_COUNT] = {
+  SERVO_MIN_PULSE_US,
+  SERVO_MIN_PULSE_US,
+};
 
 /* htim12는 main.c에서 CubeMX가 만든 서보 PWM용 타이머 핸들입니다. */
 extern TIM_HandleTypeDef htim12;
@@ -60,4 +72,36 @@ void servo_set_angle(uint8_t servo_id, uint8_t angle)
 
   /* 계산된 펄스 폭을 실제 PWM 출력 함수로 보냅니다. */
   servo_set_us(servo_id, pulse_us);
+}
+
+void servo_set_lift_target(uint8_t servo_id, uint8_t lift_high)
+{
+  if (servo_id < 1U || servo_id > SERVO_COUNT)
+  {
+    return;
+  }
+
+  lift_target_us[servo_id - 1U] =
+      lift_high ? SERVO_MAX_PULSE_US : SERVO_MIN_PULSE_US;
+}
+
+void servo_process(void)
+{
+  for (uint8_t i = 0U; i < SERVO_COUNT; i++)
+  {
+    if (lift_current_us[i] < lift_target_us[i])
+    {
+      uint16_t next_us = lift_current_us[i] + SERVO_LIFT_RAMP_STEP_US;
+      lift_current_us[i] = (next_us > lift_target_us[i]) ?
+          lift_target_us[i] : next_us;
+    }
+    else if (lift_current_us[i] > lift_target_us[i])
+    {
+      uint16_t next_us = lift_current_us[i] - SERVO_LIFT_RAMP_STEP_US;
+      lift_current_us[i] = (next_us < lift_target_us[i]) ?
+          lift_target_us[i] : next_us;
+    }
+
+    servo_set_us((uint8_t)(i + 1U), lift_current_us[i]);
+  }
 }
