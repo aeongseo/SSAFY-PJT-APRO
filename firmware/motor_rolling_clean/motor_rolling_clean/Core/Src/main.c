@@ -57,6 +57,20 @@ TIM_HandleTypeDef htim8;
 TIM_HandleTypeDef htim12;
 
 /* USER CODE BEGIN PV */
+CAN_TxHeaderTypeDef TxHeader;
+CAN_RxHeaderTypeDef RxHeader;
+
+uint8_t TxData[8] = {0x11, 0x22, 0x33, 0x44, 0, 0, 0, 0};
+uint8_t RxData[8];
+
+uint32_t TxMailbox;
+
+volatile uint8_t can_tx_ok = 0;
+volatile uint8_t can_rx_ok = 0;
+volatile uint8_t can_rx_data0 = 0;
+volatile uint32_t can_start_ret = 0;
+volatile uint32_t can_tx_ret = 0;
+volatile uint32_t can_error = 0;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -69,20 +83,37 @@ static void MX_TIM5_Init(void);
 static void MX_TIM1_Init(void);
 static void MX_TIM8_Init(void);
 static void MX_TIM12_Init(void);
-/* static void MX_CAN1_Init(void); */
+static void MX_CAN1_Init(void);
 /* USER CODE BEGIN PFP */
 
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-static void wheel_roll_all(int speed)
+void CAN_Filter_Init(void)
 {
-  motor_set(MOTOR_FL, speed);
-  motor_set(MOTOR_FR, speed);
-  motor_set(MOTOR_RL, speed);
-  motor_set(MOTOR_RR, speed);
+  CAN_FilterTypeDef filter;
+
+  filter.FilterBank = 0;
+  filter.FilterMode = CAN_FILTERMODE_IDMASK;
+  filter.FilterScale = CAN_FILTERSCALE_32BIT;
+  filter.FilterIdHigh = 0x0000;
+  filter.FilterIdLow = 0x0000;
+  filter.FilterMaskIdHigh = 0x0000;
+  filter.FilterMaskIdLow = 0x0000;
+  filter.FilterFIFOAssignment = CAN_RX_FIFO0;
+  filter.FilterActivation = ENABLE;
+  filter.SlaveStartFilterBank = 14;
+
+  HAL_CAN_ConfigFilter(&hcan1, &filter);
 }
+//static void wheel_roll_all(int speed)
+//{
+//  motor_set(MOTOR_FL, speed);
+//  motor_set(MOTOR_FR, speed);
+//  motor_set(MOTOR_RL, speed);
+//  motor_set(MOTOR_RR, speed);
+//}
 /* USER CODE END 0 */
 
 /**
@@ -121,15 +152,37 @@ int main(void)
   MX_TIM1_Init();
   MX_TIM8_Init();
   MX_TIM12_Init();
-  /* MX_CAN1_Init(); */
+
+  MX_CAN1_Init();
   /* USER CODE BEGIN 2 */
 
+  CAN_Filter_Init();
+
+  can_start_ret = HAL_CAN_Start(&hcan1);
+  can_error = HAL_CAN_GetError(&hcan1);
+
+  TxHeader.StdId = 0x123;
+  TxHeader.ExtId = 0;
+  TxHeader.IDE = CAN_ID_STD;
+  TxHeader.RTR = CAN_RTR_DATA;
+  TxHeader.DLC = 8;
+  TxHeader.TransmitGlobalTime = DISABLE;
+
+  HAL_TIM_Encoder_Start(&htim5, TIM_CHANNEL_ALL);  // FL Encoder
+  HAL_TIM_Encoder_Start(&htim3, TIM_CHANNEL_ALL);  // FR Encoder
+  HAL_TIM_Encoder_Start(&htim1, TIM_CHANNEL_ALL);  // RL
+  HAL_TIM_Encoder_Start(&htim8, TIM_CHANNEL_ALL);  // RR
+
+  __HAL_TIM_SET_COUNTER(&htim5, 0);
+  __HAL_TIM_SET_COUNTER(&htim3, 0);
+  __HAL_TIM_SET_COUNTER(&htim1, 0);
+  __HAL_TIM_SET_COUNTER(&htim8, 0);
 
   HAL_TIM_PWM_Start(&htim12, TIM_CHANNEL_1);  
   HAL_TIM_PWM_Start(&htim12, TIM_CHANNEL_2); 
-
-  HAL_TIM_PWM_Start(&htim12, TIM_CHANNEL_1);
-  HAL_TIM_PWM_Start(&htim12, TIM_CHANNEL_2);
+  servo_set_us(1, 1500);
+  servo_set_us(2, 1500);
+  HAL_Delay(1000);
 
   HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_1);   
   HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_3);   
@@ -159,19 +212,93 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-  for (uint8_t angle = 0; angle <= 90; angle++)
-  {
-    servo_set_angle(1, angle);
-    servo_set_angle(2, angle);
-    HAL_Delay(30);
-  }
+    can_tx_ret = HAL_CAN_AddTxMessage(&hcan1, &TxHeader, TxData, &TxMailbox);
 
-  for (int angle = 90; angle >= 0; angle--)
-  {
-    servo_set_angle(1, angle);
-    servo_set_angle(2, angle);
-    HAL_Delay(30);
-  }
+    if (can_tx_ret == HAL_OK) can_tx_ok++;
+    else can_error = HAL_CAN_GetError(&hcan1);
+
+    HAL_Delay(100);
+
+    if (HAL_CAN_GetRxFifoFillLevel(&hcan1, CAN_RX_FIFO0) > 0)
+    {
+      if (HAL_CAN_GetRxMessage(&hcan1, CAN_RX_FIFO0, &RxHeader, RxData) == HAL_OK)
+      {
+        can_rx_ok++;
+        can_rx_data0 = RxData[0];
+      }
+    }
+
+    HAL_Delay(500);
+//    if (HAL_CAN_AddTxMessage(&hcan1, &TxHeader, TxData, &TxMailbox) == HAL_OK)
+//    {
+//      can_tx_ok++;
+//    }
+//
+//    HAL_Delay(100);
+//
+//    if (HAL_CAN_GetRxFifoFillLevel(&hcan1, CAN_RX_FIFO0) > 0)
+//    {
+//      if (HAL_CAN_GetRxMessage(&hcan1, CAN_RX_FIFO0, &RxHeader, RxData) == HAL_OK)
+//      {
+//        can_rx_ok++;
+//        can_rx_data0 = RxData[0];
+//      }
+//    }
+//
+//    HAL_Delay(500);
+//    // Servo1: 1500 → 1700 천천히
+//    for (uint16_t pulse = 1500; pulse <= 1700; pulse += 5)
+//    {
+//      servo_set_us(1, pulse);
+//      servo_set_us(2, pulse);
+//      HAL_Delay(20);
+//    }
+//
+//    HAL_Delay(500);
+//
+//    // Servo1: 1700 → 1300 천천히
+//    for (uint16_t pulse = 1700; pulse >= 1300; pulse -= 5)
+//    {
+//      servo_set_us(1, pulse);
+//      servo_set_us(2, pulse);
+//      HAL_Delay(20);
+//    }
+//
+//    HAL_Delay(500);
+//
+//    // Servo1: 1300 → 1500 복귀
+//    for (uint16_t pulse = 1300; pulse <= 1500; pulse += 5)
+//    {
+//      servo_set_us(1, pulse);
+//      servo_set_us(2, pulse);
+//      HAL_Delay(20);
+//    }
+//
+//    HAL_Delay(1000);
+//    motor_set(MOTOR_FL, 250);
+//    motor_set(MOTOR_FR, 250);
+//    motor_set(MOTOR_RL, 250);
+//    motor_set(MOTOR_RR, 250);
+//
+//    encoder_fl_count = __HAL_TIM_GET_COUNTER(&htim5);
+//    encoder_fr_count = __HAL_TIM_GET_COUNTER(&htim3);
+//    encoder_rl_count = __HAL_TIM_GET_COUNTER(&htim1);
+//    encoder_rr_count = __HAL_TIM_GET_COUNTER(&htim8);
+//
+//    HAL_Delay(10);
+//  for (uint8_t angle = 0; angle <= 90; angle++)
+//  {
+//    servo_set_angle(1, angle);
+//    servo_set_angle(2, angle);
+//    HAL_Delay(30);
+//  }
+//
+//  for (int angle = 90; angle >= 0; angle--)
+//  {
+//    servo_set_angle(1, angle);
+//    servo_set_angle(2, angle);
+//    HAL_Delay(30);
+//  }
 
 
 
@@ -248,7 +375,7 @@ void SystemClock_Config(void)
   * @param None
   * @retval None
   */
-#if 0
+
 static void MX_CAN1_Init(void)
 {
 
@@ -262,7 +389,7 @@ static void MX_CAN1_Init(void)
   hcan1.Instance = CAN1;
   /* APB1 42MHz / (7 * (1 + 8 + 3)) = 500kbps, sample point 75% */
   hcan1.Init.Prescaler = 7;
-  hcan1.Init.Mode = CAN_MODE_NORMAL;
+  hcan1.Init.Mode = CAN_MODE_LOOPBACK;
   hcan1.Init.SyncJumpWidth = CAN_SJW_1TQ;
   hcan1.Init.TimeSeg1 = CAN_BS1_8TQ;
   hcan1.Init.TimeSeg2 = CAN_BS2_3TQ;
@@ -281,7 +408,7 @@ static void MX_CAN1_Init(void)
   /* USER CODE END CAN1_Init 2 */
 
 }
-#endif
+
 
 /**
   * @brief TIM1 Initialization Function
