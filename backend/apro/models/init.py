@@ -6,6 +6,7 @@ from .robot import Robot
 from .robot_task import RobotTask
 from .emergency_log import EmergencyLog
 from .robot_location_log import RobotLocationLog
+from .robot_status_log import RobotStatusLog
 
 __all__ = [
     "Base",
@@ -16,4 +17,5 @@ __all__ = [
     "RobotTask",
     "EmergencyLog",
     "RobotLocationLog",
+    "RobotStatusLog",
 ]
