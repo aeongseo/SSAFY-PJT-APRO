@@ -112,8 +112,15 @@ export default function RobotDetailPage() {
             </div>
           </div>
 
-          {/* 우측: 현재 태스크 + 마지막 알려진 위치(서버) */}
+          {/* 우측: 페어 파트너 + 현재 태스크 + 마지막 알려진 위치(서버) */}
           <aside className="space-y-4">
+            {robot.pair_robot_id != null && (
+              <PartnerCard
+                pairRobotId={robot.pair_robot_id}
+                pairRobotCode={robot.pair_robot_code}
+              />
+            )}
+
             {robot.current_task && Object.keys(robot.current_task).length > 0 && (
               <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5">
                 <p className="text-xs text-zinc-500 mb-2">현재 태스크</p>
@@ -139,5 +146,57 @@ export default function RobotDetailPage() {
         </div>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * 페어 파트너 로봇 카드.
+ * 클릭 로봇과 같은 페어의 다른 로봇을 실시간 위치/상태와 함께 보여주고
+ * 클릭 시 그 로봇의 상세 페이지로 이동한다.
+ */
+function PartnerCard({
+  pairRobotId,
+  pairRobotCode,
+}: {
+  pairRobotId: number;
+  pairRobotCode: string | null;
+}) {
+  const liveStatus = useRobotStatus(pairRobotId);
+  const liveLocation = useRobotLocation(pairRobotId);
+  const statusInfo = liveStatus?.status ? STATUS_LABEL[liveStatus.status] : null;
+
+  return (
+    <Link
+      to={`/admin/robots/${pairRobotId}`}
+      className="block bg-zinc-900 border border-zinc-800 hover:border-sky-500/40 rounded-xl p-5 transition-colors"
+    >
+      <p className="text-xs text-zinc-500 mb-2">페어 파트너</p>
+      <p className="text-lg font-bold text-white mb-3">
+        {pairRobotCode ?? `로봇 #${pairRobotId}`}
+      </p>
+
+      <div className="space-y-1 text-xs">
+        <div className="flex items-baseline gap-2">
+          <span className="text-zinc-500 w-12 shrink-0">상태</span>
+          {statusInfo ? (
+            <span className={`font-semibold ${statusInfo.color}`}>{statusInfo.label}</span>
+          ) : (
+            <span className="text-zinc-500">—</span>
+          )}
+        </div>
+        <div className="flex items-baseline gap-2">
+          <span className="text-zinc-500 w-12 shrink-0">위치</span>
+          {liveLocation ? (
+            <span className="text-zinc-300 tabular-nums">
+              ({liveLocation.pos_x.toFixed(2)}, {liveLocation.pos_y.toFixed(2)})
+            </span>
+          ) : (
+            <span className="text-zinc-500">데이터 대기 중…</span>
+          )}
+        </div>
+      </div>
+
+      <p className="text-xs text-sky-400 mt-3">→ 상세 보기</p>
+    </Link>
   );
 }

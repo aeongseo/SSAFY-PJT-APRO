@@ -8,6 +8,7 @@
 // "leader" 는 페어 중 robot_id 가 작은 쪽으로 정한다 (임의 규칙 — BE 가 명시적
 // leader 컬럼을 노출하면 그 값으로 변경 가능).
 import { useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 
 import { useTaskDetail } from '@/api/task';
 import RobotMarker from '@/components/map/RobotMarker';
@@ -24,6 +25,8 @@ interface Props {
 }
 
 export default function PairLayer({ robots }: Props) {
+  const navigate = useNavigate();
+
   // leader = robot_id 작은 쪽. robots 배열 ref 가 바뀌지 않으면 캐시.
   const sorted = useMemo(
     () => [...robots].sort((a, b) => a.robot_id - b.robot_id),
@@ -58,7 +61,7 @@ export default function PairLayer({ robots }: Props) {
         />
       )}
 
-      {/* 로봇 마커 — 위치 미수신이면 표시 안 함 */}
+      {/* 로봇 마커 — 위치 미수신이면 표시 안 함. 클릭 시 상세 페이지로 이동. */}
       {leader && leaderLocation && (
         <RobotMarker
           pos_x={leaderLocation.pos_x}
@@ -66,6 +69,7 @@ export default function PairLayer({ robots }: Props) {
           heading={leaderLocation.heading}
           robotCode={leader.robot_code}
           status={leaderStatus?.status ?? leader.status}
+          onClick={() => navigate(`/admin/robots/${leader.robot_id}`)}
         />
       )}
       {follower && followerLocation && (
@@ -75,6 +79,7 @@ export default function PairLayer({ robots }: Props) {
           heading={followerLocation.heading}
           robotCode={follower.robot_code}
           status={followerStatus?.status ?? follower.status}
+          onClick={() => navigate(`/admin/robots/${follower.robot_id}`)}
         />
       )}
     </>
