@@ -25,6 +25,7 @@ from apro_mqtt_bridge.state_aggregator import StateAggregator
 from apro_mqtt_bridge.vda5050_schemas import (
     AckType,
     ConnectionState,
+    InstantAction,
     LastAck,
     Order,
     TaskType,
@@ -167,10 +168,7 @@ class MqttClientNode(Node):
         if msg.topic == topic_order(self.robot_code):
             self._handle_order(data)
         elif msg.topic == topic_instant_action(self.robot_code):
-            actions = data.get('instantActions', [])
-            self.get_logger().warning(
-                f'RX instantAction (TODO handle): {len(actions)} actions'
-            )
+            self._handle_instant_action(data)
 
     # ─────────────── Order handler (8-2) ───────────────
 
@@ -212,6 +210,30 @@ class MqttClientNode(Node):
             self.pub_lift.publish(lift_msg)
             self.get_logger().info(
                 f'Order {order.taskType.value} → /lift_cmd={lift_msg.data}'
+            )
+
+    # ─────────────── InstantAction handler (8-3) ───────────────
+
+    def _handle_instant_action(self, data: dict):
+        """instantAction 수신 처리.
+
+        Q6 결정사항: estop / resume / startPause / stopPause 등 실제 처리는
+        추후 구현 예정. 본 commit은 parsing + 로그만 (framework 골격).
+        """
+        actions = data.get('instantActions', [])
+        for action_data in actions:
+            try:
+                action = InstantAction.from_json(action_data)
+            except (KeyError, ValueError) as e:
+                self.get_logger().error(
+                    f'InstantAction parse failed: {type(e).__name__}: {e}'
+                )
+                continue
+
+            self.get_logger().warning(
+                f'instantAction {action.actionType.value} '
+                f'(blocking={action.blockingType}, id={action.actionId[:8]}...) '
+                '— TODO 추후 구현 (Q6)'
             )
 
     # ─────────────── State publish (1Hz, aggregator 기반) ───────────────
