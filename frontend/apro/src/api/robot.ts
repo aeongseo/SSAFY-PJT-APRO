@@ -1,9 +1,13 @@
-// 로봇 API. 예영 BE (GET /robots, GET /robots/{id}, GET /robots/{id}/history) 명세 기반.
-// 미구현 시 404. 호출자에서 폴백 처리.
-import { useQuery } from '@tanstack/react-query';
+// 로봇 API. BE (GET /robots, GET /robots/{id}, GET /robots/{id}/history,
+// POST /robots/{id}/estop, POST /robots/{id}/resume) 명세 기반.
+// 미구현 엔드포인트는 호출자에서 폴백/에러 처리.
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api } from '@/lib/api';
 import type {
+  EstopRequest,
+  EstopResponse,
+  ResumeResponse,
   RobotDetailResponse,
   RobotHistoryResponse,
   RobotListResponse,
@@ -56,5 +60,46 @@ export function useRobotHistory(
     queryFn: () => getRobotHistory(robotId as number, params),
     enabled: robotId != null,
     retry: 1,
+  });
+}
+
+// ── E-stop / Resume ───────────────────────────────────────────────────────────
+
+export async function postRobotEstop(
+  robotId: number,
+  body?: EstopRequest,
+): Promise<EstopResponse> {
+  const { data } = await api.post<EstopResponse>(
+    `/robots/${robotId}/estop`,
+    body ?? {},
+  );
+  return data;
+}
+
+export function useRobotEstop(robotId: number | null | undefined) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body?: EstopRequest) => postRobotEstop(robotId as number, body),
+    onSuccess: () => {
+      // 응답 후에도 WS 가 곧 status 변경을 전달하지만, 즉각 UI 반영을 위해 캐시 무효화.
+      queryClient.invalidateQueries({ queryKey: ['robot', robotId] });
+      queryClient.invalidateQueries({ queryKey: ['robots'] });
+    },
+  });
+}
+
+export async function postRobotResume(robotId: number): Promise<ResumeResponse> {
+  const { data } = await api.post<ResumeResponse>(`/robots/${robotId}/resume`);
+  return data;
+}
+
+export function useRobotResume(robotId: number | null | undefined) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => postRobotResume(robotId as number),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['robot', robotId] });
+      queryClient.invalidateQueries({ queryKey: ['robots'] });
+    },
   });
 }
