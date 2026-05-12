@@ -5,6 +5,7 @@ import { useParkingStatusStream } from '@/hooks/useParkingStatusStream';
 import EmergencyPage from './EmergencyPage';
 import OverviewPage from './OverviewPage';
 import RecordsPage from './RecordsPage';
+import RobotDetailPage from './RobotDetailPage';
 import RobotsPage from './RobotsPage';
 import SlotsPage from './SlotsPage';
 import Header from './components/Header';
@@ -27,6 +28,7 @@ export default function AdminLayout() {
             <Route path="slots" element={<SlotsPage />} />
             <Route path="records" element={<RecordsPage />} />
             <Route path="robots" element={<RobotsPage />} />
+            <Route path="robots/:robotId" element={<RobotDetailPage />} />
             <Route path="emergency" element={<EmergencyPage />} />
           </Routes>
         </main>
