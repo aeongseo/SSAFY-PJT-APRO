@@ -63,6 +63,14 @@ _VALID_EMERGENCY_REASONS = {
     "manual_stop",
 }
 
+# errors 배열이 비어 있을 때 자동 해결(resolved_at 갱신) 대상에서 제외할 reason 집합.
+# manual_stop 은 운영자가 명시적으로 서버에서 estop 해제 신호를 보내야 풀리는 장애이므로,
+# 로봇이 errors 를 빈 배열로 보낸다고 해서 자동 마감하면 안 된다.
+# (해제는 별도 API/MQTT 발행 로직에서 resolved_at 을 갱신한다.)
+_MANUAL_RESOLVE_REASONS = {
+    "manual_stop",
+}
+
 
 def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
     """
@@ -306,11 +314,13 @@ def _handle_errors(
       errorReferences  (Array,  optional)   — [{referenceKey, referenceValue}] 컨텍스트 참조
                                               taskId 는 여기서 추출한다.
 
-    동작 규칙(Step 2 - FATAL 처리):
-      1) errorLevel 이 "FATAL" 인 항목만 emergency_log 에 INSERT 한다.
+    동작 규칙:
+      1) errors 가 비어 있으면 → 해당 로봇의 미해결(resolved_at IS NULL) 로그들의
+         resolved_at 을 메시지 timestamp 로 자동 갱신한다. (장애 자동 해소)
+      2) errorLevel 이 "FATAL" 인 항목만 emergency_log 에 INSERT 한다.
          WARNING 등 다른 레벨은 로그에만 남기고 DB에는 기록하지 않는다.
-      2) errorType 이 DB Enum(_VALID_EMERGENCY_REASONS) 에 없으면 INSERT 하지 않는다.
-      3) 동일 robot/reason 의 미해결(resolved_at IS NULL) 로그가 이미 존재하면
+      3) errorType 이 DB Enum(_VALID_EMERGENCY_REASONS) 에 없으면 INSERT 하지 않는다.
+      4) 동일 robot/reason 의 미해결(resolved_at IS NULL) 로그가 이미 존재하면
          중복 INSERT 하지 않는다. (state 토픽이 1초에 여러 번 들어와도 단일 인시던트로 유지)
     """
     robot = db.query(Robot).filter(Robot.robot_code == robot_code).first()
@@ -318,8 +328,25 @@ def _handle_errors(
         # 미등록 로봇의 에러는 FK 위반 회피를 위해 건너뛴다.
         return
 
+    # ── (1) errors 비어있음 → 미해결 로그 자동 해결 ────────────────────────────
+    # 로봇이 더 이상 에러를 보고하지 않는다 = 장애가 해소됐다고 간주한다.
+    # 다만 manual_stop 처럼 서버 명시 해제가 필요한 reason 은 자동 마감 대상에서 제외한다.
     if not errors:
-        # 빈 배열 처리(자동 해결)는 Step 3 에서 추가한다.
+        unresolved = (
+            db.query(EmergencyLog)
+            .filter(
+                EmergencyLog.robot_id == robot.id,
+                EmergencyLog.resolved_at.is_(None),
+                EmergencyLog.reason.notin_(_MANUAL_RESOLVE_REASONS),
+            )
+            .all()
+        )
+        for log in unresolved:
+            log.resolved_at = msg_time
+            logger.info(
+                "[state] emergency_log 자동 해결 | id=%d robot=%s reason=%s",
+                log.id, robot_code, log.reason,
+            )
         return
 
     for err in errors:
