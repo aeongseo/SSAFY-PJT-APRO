@@ -28,6 +28,7 @@ from routers.slot import router as slot_router
 from routers.ws import router as ws_router
 from services.broadcast import ConnectionManager
 from services.dispatcher import dispatch_loop
+from services.robot_service import log_pair_integrity_on_startup
 from services.task_queue import RobotQueueManager
 
 # VDA5050 state 토픽 구독 패턴.
@@ -55,11 +56,16 @@ async def lifespan(app: FastAPI):
     # 메인 이벤트 루프를 저장한다.
     app.state.loop = asyncio.get_event_loop()
 
-    # 2. 그래프 빌드
+    # 2. 그래프 빌드 + 페어 무결성 점검
     db = SessionLocal()
     try:
         app.state.graph = build_graph(db)
         print("✅ Graph built successfully")
+
+        # 페어 무결성 점검: A.pair_id=B 인데 B.pair_id != A 인 깨진 페어가 있으면 WARNING 로그.
+        # DB UNIQUE 제약은 "한 짝 이상" 만 막을 뿐 "상호 참조 여부" 까지는 강제하지 못하므로
+        # 부팅 시점에 한 번 검증해 운영자가 즉시 인지할 수 있게 한다. 깨져도 부팅은 차단하지 않는다.
+        log_pair_integrity_on_startup(db)
     finally:
         db.close()
 
