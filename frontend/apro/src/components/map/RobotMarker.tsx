@@ -21,6 +21,7 @@ const STATUS_COLOR: Record<RobotStatus, string> = {
   lowering: 'fill-amber-400',
   lowering_done: 'fill-amber-300',
   estop: 'fill-rose-500',
+  offline: 'fill-zinc-600',
 };
 
 export default function RobotMarker({ pos_x, pos_y, heading, robotCode, status }: Props) {

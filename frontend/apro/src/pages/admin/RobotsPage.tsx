@@ -4,6 +4,8 @@
 import { useNavigate } from 'react-router-dom';
 
 import { useRobots } from '@/api/robot';
+import { useRobotStatus } from '@/hooks/useRobotStatus';
+import { usePairCarrying } from '@/hooks/usePairCarrying';
 import type { RobotListItem, RobotStatus } from '@/types/api';
 
 const STATUS_LABEL: Record<RobotStatus, { label: string; color: string }> = {
@@ -15,6 +17,7 @@ const STATUS_LABEL: Record<RobotStatus, { label: string; color: string }> = {
   lowering: { label: '하강중', color: 'text-amber-400' },
   lowering_done: { label: '하강완료', color: 'text-amber-300' },
   estop: { label: '비상정지', color: 'text-rose-400' },
+  offline: { label: '오프라인', color: 'text-zinc-500' },
 };
 
 export default function RobotsPage() {
@@ -57,7 +60,11 @@ export default function RobotsPage() {
 }
 
 function RobotCard({ robot, onClick }: { robot: RobotListItem; onClick: () => void }) {
-  const status = STATUS_LABEL[robot.status];
+  const liveStatus = useRobotStatus(robot.robot_id);
+  const currentStatus = liveStatus?.status ?? robot.status;
+  const status = STATUS_LABEL[currentStatus];
+  const carrying = usePairCarrying(currentStatus);
+
   return (
     <button
       onClick={onClick}
@@ -67,7 +74,14 @@ function RobotCard({ robot, onClick }: { robot: RobotListItem; onClick: () => vo
         <span className="text-lg font-bold text-white">{robot.robot_code}</span>
         <span className="text-xs text-zinc-500 tabular-nums">#{robot.robot_id}</span>
       </div>
-      <span className={`text-sm font-semibold ${status.color}`}>{status.label}</span>
+      <div className="flex items-center justify-between">
+        <span className={`text-sm font-semibold ${status.color}`}>{status.label}</span>
+        {carrying && (
+          <span className="text-xs text-amber-300 bg-amber-400/10 px-2 py-0.5 rounded-full">
+            🚗 운반중
+          </span>
+        )}
+      </div>
     </button>
   );
 }

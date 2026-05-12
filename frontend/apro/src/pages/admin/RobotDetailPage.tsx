@@ -7,6 +7,7 @@ import { Link, useParams } from 'react-router-dom';
 import { useRobot } from '@/api/robot';
 import { useRobotLocation } from '@/hooks/useRobotLocation';
 import { useRobotStatus } from '@/hooks/useRobotStatus';
+import { usePairCarrying } from '@/hooks/usePairCarrying';
 import type { RobotStatus } from '@/types/api';
 
 import RobotStatusTimeline from './components/RobotStatusTimeline';
@@ -20,6 +21,7 @@ const STATUS_LABEL: Record<RobotStatus, { label: string; color: string }> = {
   lowering: { label: '하강중', color: 'text-amber-400' },
   lowering_done: { label: '하강완료', color: 'text-amber-300' },
   estop: { label: '비상정지', color: 'text-rose-400' },
+  offline: { label: '오프라인', color: 'text-zinc-500' },
 };
 
 export default function RobotDetailPage() {
@@ -38,6 +40,7 @@ export default function RobotDetailPage() {
   // 실시간 상태 우선, 없으면 fetch 결과로 fallback.
   const currentStatus = liveStatus?.status ?? robot?.status;
   const statusInfo = currentStatus ? STATUS_LABEL[currentStatus] : null;
+  const carrying = usePairCarrying(currentStatus);
 
   return (
     <div className="space-y-6">
@@ -79,6 +82,11 @@ export default function RobotDetailPage() {
                 {liveStatus?.task_id != null && (
                   <span className="text-xs text-zinc-500 tabular-nums">
                     task #{liveStatus.task_id}
+                  </span>
+                )}
+                {carrying && (
+                  <span className="ml-auto text-xs text-amber-300 bg-amber-400/10 px-2 py-0.5 rounded-full">
+                    🚗 차량 운반중
                   </span>
                 )}
               </div>

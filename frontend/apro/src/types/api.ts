@@ -29,7 +29,8 @@ export type RobotStatus =
   | 'lifting_done'
   | 'lowering'
   | 'lowering_done'
-  | 'estop';
+  | 'estop'
+  | 'offline';
 
 // ── 입출차 ────────────────────────────────────────────────────────────────────
 
@@ -149,6 +150,8 @@ export interface RobotListItem {
   robot_id: number;
   robot_code: string;
   status: RobotStatus;
+  /** 페어 식별자. 같은 pair_id 끼리 항상 한 쌍으로 운영된다 (FK to robot_pair). */
+  pair_id: number;
 }
 
 export interface RobotListResponse {
@@ -159,6 +162,7 @@ export interface RobotDetailResponse {
   robot_id: number;
   robot_code: string;
   status: RobotStatus;
+  pair_id: number;
   current_task: Record<string, unknown> | null;
   last_location: {
     pos_x: number;
