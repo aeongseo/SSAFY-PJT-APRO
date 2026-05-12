@@ -1,0 +1,78 @@
+// TanStack Table v8 기반 공유 테이블 UI.
+//
+// 데이터·컬럼은 호출자가 useReactTable 로 만들어서 prop 으로 전달한다.
+// 디자인은 다크 톤 Tailwind. 정렬 표시, 빈 상태, 로딩 상태 처리.
+import { flexRender, type Table as TanstackTable } from '@tanstack/react-table';
+import type { ReactNode } from 'react';
+
+import { cn } from '@/lib/utils';
+
+interface Props<T> {
+  table: TanstackTable<T>;
+  isLoading?: boolean;
+  emptyMessage?: ReactNode;
+  className?: string;
+}
+
+export default function Table<T>({ table, isLoading, emptyMessage, className }: Props<T>) {
+  const rows = table.getRowModel().rows;
+
+  return (
+    <div className={cn('bg-zinc-900 border border-zinc-800 rounded-xl overflow-hidden', className)}>
+      <table className="w-full text-sm">
+        <thead className="bg-zinc-800/50">
+          {table.getHeaderGroups().map((hg) => (
+            <tr key={hg.id}>
+              {hg.headers.map((header) => {
+                const canSort = header.column.getCanSort();
+                const sortDir = header.column.getIsSorted();
+                return (
+                  <th
+                    key={header.id}
+                    className={cn(
+                      'text-left font-semibold text-zinc-300 px-4 py-3 select-none',
+                      canSort && 'cursor-pointer hover:text-white',
+                    )}
+                    onClick={canSort ? header.column.getToggleSortingHandler() : undefined}
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      {flexRender(header.column.columnDef.header, header.getContext())}
+                      {sortDir === 'asc' && '▲'}
+                      {sortDir === 'desc' && '▼'}
+                    </span>
+                  </th>
+                );
+              })}
+            </tr>
+          ))}
+        </thead>
+
+        <tbody>
+          {isLoading ? (
+            <tr>
+              <td colSpan={table.getAllColumns().length} className="text-center py-10 text-zinc-500">
+                불러오는 중…
+              </td>
+            </tr>
+          ) : rows.length === 0 ? (
+            <tr>
+              <td colSpan={table.getAllColumns().length} className="text-center py-10 text-zinc-500">
+                {emptyMessage ?? '데이터가 없습니다.'}
+              </td>
+            </tr>
+          ) : (
+            rows.map((row) => (
+              <tr key={row.id} className="border-t border-zinc-800 hover:bg-zinc-800/40">
+                {row.getVisibleCells().map((cell) => (
+                  <td key={cell.id} className="px-4 py-3 text-zinc-200">
+                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                  </td>
+                ))}
+              </tr>
+            ))
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
