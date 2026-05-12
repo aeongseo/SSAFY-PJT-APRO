@@ -11,7 +11,9 @@ from models.emergency_log import EmergencyLog
 from schemas.emergency import (
     EmergencyLogItem,
     EmergencyLogListResponse,
+    EmergencyResolveResponse,
 )
+from sqlalchemy.sql import func
 
 logger = logging.getLogger(__name__)
 
@@ -88,3 +90,54 @@ def list_emergency_logs(
             for log in logs
         ]
     )
+
+
+# ── 긴급 상황 복구 처리 ───────────────────────────────────────────────────────
+
+@router.patch("/{log_id}/resolved", response_model=EmergencyResolveResponse)
+def resolve_emergency_log(log_id: int, db: Session = Depends(get_db)):
+    """긴급 로그 복구 처리
+
+    발생한 긴급 정지 로그를 확인하고 복구 완료(Resolved) 상태로 업데이트한다.
+    resolved_at 컬럼에 현재 시각(DB now())을 기록한다.
+
+    상태 코드:
+      - 404 Not Found : 해당 ID의 로그가 존재하지 않을 때.
+      - 409 Conflict  : 이미 resolved_at 이 채워진 로그를 다시 해결 처리하려 할 때.
+    """
+    # 1) 로그 존재 여부 확인. 없으면 404.
+    log = db.query(EmergencyLog).filter(EmergencyLog.id == log_id).first()
+    if log is None:
+        raise HTTPException(
+            status_code=404,
+            detail="해당 ID의 긴급 로그를 찾을 수 없습니다.",
+        )
+
+    # 2) 이미 복구 처리된 로그인지 검사. 중복 처리는 409 로 거절한다.
+    # resolved_at 이 채워져 있으면 이미 완료된 상태이므로 멱등성 보장을 위해 그대로 두고 거절.
+    if log.resolved_at is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="이미 복구 처리(Resolved)가 완료된 로그입니다.",
+        )
+
+    # 3) resolved_at 을 DB 의 현재 시각(now())으로 갱신.
+    # 클라이언트가 보낸 시각이 아니라 서버/DB 시각을 권위 있게 사용한다.
+    log.resolved_at = func.now()
+
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("[resolve] DB commit 실패 | log_id=%d", log_id)
+        raise HTTPException(
+            status_code=500,
+            detail="긴급 로그 복구 처리 중 오류가 발생했습니다.",
+        )
+
+    # commit 이후엔 SQLAlchemy 가 row 를 expire 시켜 resolved_at 이 실제 DB 값으로 재로딩된다.
+    db.refresh(log)
+
+    logger.info("[resolve] 성공 | log_id=%d resolved_at=%s", log.id, log.resolved_at)
+
+    return EmergencyResolveResponse(id=log.id, resolved_at=log.resolved_at)
