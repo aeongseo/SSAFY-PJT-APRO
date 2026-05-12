@@ -20,6 +20,7 @@ from std_msgs.msg import Bool
 
 from apro_interfaces.msg import WaypointPath
 
+from apro_mqtt_bridge.error_collector import ErrorCollector
 from apro_mqtt_bridge.order_translator import translate_order_to_waypoint_path
 from apro_mqtt_bridge.state_aggregator import StateAggregator
 from apro_mqtt_bridge.vda5050_schemas import (
@@ -86,6 +87,9 @@ class MqttClientNode(Node):
         self._aggregator = StateAggregator(
             self, default_map_id=self.default_map_id,
         )
+
+        # ── Error collector (6종 errorType 수집) ──
+        self._error_collector = ErrorCollector(self, self._aggregator)
 
         # ── ROS publishers (order → follower/lift) ──
         self.pub_path = self.create_publisher(WaypointPath, '/follower/path', 10)
@@ -188,6 +192,7 @@ class MqttClientNode(Node):
                 self._aggregator.set_map_id(map_id)
 
         self._current_task_id = order.taskId
+        self._error_collector.set_current_task_id(order.taskId)
         self._last_ack = LastAck(
             taskId=order.taskId,
             ackType=AckType.RECEIVED,
@@ -249,7 +254,7 @@ class MqttClientNode(Node):
             robot_status=self._aggregator.robot_status,
             current_task_id=self._current_task_id,
             last_ack=self._last_ack,
-            errors=[],
+            errors=self._error_collector.current_errors(),
             node_states=[],
             edge_states=[],
         ))
