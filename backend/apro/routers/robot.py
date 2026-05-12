@@ -21,12 +21,14 @@ from schemas.robot import (
     EstopRequest,
     EstopResponse,
     LastLocation,
+    ResumeResponse,
     RobotDetailResponse,
     RobotItem,
     RobotListResponse,
 )
 from services.events import emit_robot_status_changed_async
-from vda5050.instant_action import build_estop_payload
+from sqlalchemy.sql import func
+from vda5050.instant_action import build_estop_payload, build_resume_payload
 from vda5050.order_builder import next_header_id
 
 logger = logging.getLogger(__name__)
@@ -230,3 +232,79 @@ async def estop_robot(
     )
 
     return EstopResponse(robot_id=robot.id, status="estop")
+
+
+# ── 긴급 정지 해제 (Resume) ───────────────────────────────────────────────────
+
+@router.post("/{robot_id}/resume", response_model=ResumeResponse)
+async def resume_robot(
+    robot_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """로봇의 긴급 정지(E-stop) 상태를 해제하고 기존 상태로 복구시킨다.
+
+    처리 순서:
+      1) 로봇 존재 여부 확인 (없으면 404).
+      2) MQTT 연결 확인 (없으면 503).
+      3) VDA5050 instantAction(stopPause) 메시지를 MQTT 로 발행.
+      4) robot.status 를 "idle" 로 갱신.
+      5) 미해결 manual_stop emergency_log 의 resolved_at 을 채워 닫는다.
+         (state_handler 는 manual_stop 을 자동 해소하지 않으므로 resume 이 트리거)
+      6) WebSocket 으로 상태 변경 브로드캐스트.
+
+    명세 3-4 상 요청 바디는 빈 객체 {} 이므로 별도 Pydantic 모델을 받지 않는다.
+    """
+    # ── 1) 로봇 조회 ──────────────────────────────────────────────────────────
+    robot = db.query(Robot).filter(Robot.id == robot_id).first()
+    if not robot:
+        raise HTTPException(status_code=404, detail="해당 ID의 로봇을 찾을 수 없습니다.")
+
+    # ── 2) MQTT 연결 확인 ────────────────────────────────────────────────────
+    mqtt_client: Optional[aiomqtt.Client] = request.app.state.mqtt
+    if mqtt_client is None:
+        logger.error("[resume] MQTT 연결 없음 | robot_id=%d", robot_id)
+        raise HTTPException(status_code=503, detail="MQTT 브로커 연결이 끊겨 있습니다.")
+
+    # ── 3) VDA5050 instantAction(stopPause) 발행 ─────────────────────────────
+    # 발행을 먼저 시도하고 성공한 경우에만 DB 를 갱신해 split-brain 을 방지한다.
+    header_ids: dict = request.app.state.header_ids
+    new_hid = next_header_id(header_ids.get(robot.robot_code, -1))
+    header_ids[robot.robot_code] = new_hid
+
+    payload = build_resume_payload(serial_number=robot.robot_code, header_id=new_hid)
+
+    try:
+        await publish_instant_action(mqtt_client, robot.robot_code, payload)
+    except aiomqtt.MqttError as e:
+        logger.error("[resume] MQTT 발행 실패 | robot=%s error=%s", robot.robot_code, e)
+        raise HTTPException(status_code=503, detail="MQTT 발행에 실패했습니다.")
+
+    # ── 4) robot.status 를 idle 로 복구 ───────────────────────────────────────
+    # 명세 3-4 응답은 항상 "idle". 로봇은 곧이어 state 토픽으로 실제 상태를 다시 보고하므로,
+    # 그 시점에 state_handler 가 정확한 값으로 덮어쓴다.
+    robot.status = "idle"
+
+    # ── 5) 미해결 manual_stop emergency_log 닫기 ─────────────────────────────
+    # state_handler 의 자동 해소 로직은 manual_stop 을 일부러 제외한다 (커밋 2bfa42c).
+    # resume API 가 해제 트리거이므로 여기서 resolved_at 을 채운다.
+    # 동일 로봇에 동시 manual_stop 이 여럿 쌓일 수 있어 bulk UPDATE 로 일괄 처리한다.
+    db.query(EmergencyLog).filter(
+        EmergencyLog.robot_id == robot.id,
+        EmergencyLog.reason == "manual_stop",
+        EmergencyLog.resolved_at.is_(None),
+    ).update({EmergencyLog.resolved_at: func.now()}, synchronize_session=False)
+
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("[resume] DB commit 실패 | robot_id=%d", robot_id)
+        raise HTTPException(status_code=500, detail="긴급 정지 해제 처리 중 오류가 발생했습니다.")
+
+    logger.info("[resume] 성공 | robot=%s hid=%d", robot.robot_code, new_hid)
+
+    # ── 6) WebSocket 브로드캐스트 ────────────────────────────────────────────
+    await emit_robot_status_changed_async(request.app, robot.id, "idle", None)
+
+    return ResumeResponse(robot_id=robot.id, status="idle")
