@@ -2,7 +2,7 @@ mqtt_client_node:
   ros__parameters:
     # MQTT broker (S14P31A109-118 결정사항)
     # PoC: anonymous, QoS per topic. broker host는 BE 팀 확정 후 launch arg로 override.
-    broker_host: "j14a604.p.ssafy.io"   # 잠정 — BE 팀 확정 후 수정
+    broker_host: "k14a109.p.ssafy.io"   # 잠정 — BE 팀 확정 후 수정
     broker_port: 1883
     keepalive_sec: 30                    # broker는 1.5 × keepalive 후 LWT 발행
 

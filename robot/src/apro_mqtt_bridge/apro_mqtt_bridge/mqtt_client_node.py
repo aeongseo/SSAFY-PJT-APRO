@@ -52,7 +52,7 @@ class MqttClientNode(Node):
     def __init__(self):
         super().__init__('mqtt_client_node')
 
-        self.declare_parameter('broker_host', 'j14a604.p.ssafy.io')
+        self.declare_parameter('broker_host', 'k14a109.p.ssafy.io')
         self.declare_parameter('broker_port', 1883)
         self.declare_parameter('keepalive_sec', 30)
         self.declare_parameter('robot_code', 'robot1')

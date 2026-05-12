@@ -12,11 +12,11 @@ def generate_launch_description():
     pkg_share = get_package_share_directory('apro_mqtt_bridge')
     params_file = os.path.join(pkg_share, 'config', 'mqtt_params.yaml')
 
-    broker_host = LaunchConfiguration('broker_host', default='j14a604.p.ssafy.io')
+    broker_host = LaunchConfiguration('broker_host', default='k14a109.p.ssafy.io')
     robot_code = LaunchConfiguration('robot_code', default='robot1')
 
     return LaunchDescription([
-        DeclareLaunchArgument('broker_host', default_value='j14a604.p.ssafy.io',
+        DeclareLaunchArgument('broker_host', default_value='k14a109.p.ssafy.io',
                               description='MQTT broker host'),
         DeclareLaunchArgument('robot_code', default_value='robot1',
                               description='Robot serial number (robot1 / robot2)'),
