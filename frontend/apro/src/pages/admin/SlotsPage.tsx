@@ -8,12 +8,10 @@ import { useApriltags } from '@/api/apriltag';
 import { useRobots } from '@/api/robot';
 import { useSlotDetail, useSlots } from '@/api/slot';
 import ParkingMap from '@/components/map/ParkingMap';
+import { FALLBACK_ROBOTS } from '@/constants/robots';
 import type { SlotStatus } from '@/types/api';
 
 import RobotMarkerLive from './components/RobotMarkerLive';
-
-/** 예영 BE 미구현 시 폴백 로봇 목록 (시드 기준). BE 머지 후 자동 무시됨. */
-const FALLBACK_ROBOTS = [{ robot_id: 1, robot_code: 'robot1' }];
 
 const STATUS_LABEL: Record<SlotStatus, { label: string; color: string }> = {
   available: { label: '사용 가능', color: 'text-emerald-400' },
