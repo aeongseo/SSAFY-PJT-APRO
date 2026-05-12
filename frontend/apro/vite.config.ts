@@ -7,19 +7,13 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      // 개발 환경에서 CORS 회피용 프록시.
-      // FE는 /api/* 로 호출하면 Vite가 /api 를 제거하고 백엔드로 포워딩한다.
-      // (백엔드 라우터는 /api 프리픽스 없이 /parking, /slots 등으로 정의돼 있음)
+      // 모든 백엔드 호출(REST + WebSocket)이 /api/v1 프리픽스 하에 통일돼 있다 (BE-262).
+      // Vite 는 /api 로 시작하는 요청을 그대로(rewrite 없이) 백엔드로 포워딩한다.
+      // ws: true 옵션으로 WebSocket 업그레이드 핸드셰이크도 같은 프록시로 처리한다.
       '/api': {
         target: 'http://localhost:8000',
         changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/api/, ''),
-      },
-      // WebSocket 프록시. 동일한 origin으로 처리해 CORS 없이 동작.
-      '/ws': {
-        target: 'ws://localhost:8000',
         ws: true,
-        changeOrigin: true,
       },
     },
   },

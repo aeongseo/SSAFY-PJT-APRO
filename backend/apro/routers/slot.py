@@ -15,7 +15,7 @@ from schemas.slot import (
     SlotRecordInfo,
 )
 
-router = APIRouter(prefix="/slots", tags=["slots"])
+router = APIRouter(prefix="/api/v1/slots", tags=["slots"])
 
 ACTIVE_PARKING_STATUSES = ("assigned", "parked", "retrieve_requested")
 

@@ -8,7 +8,7 @@ from models.apriltag import Apriltag
 from schemas.apriltag import AprilTagItem, AprilTagListResponse
 from schemas.enums import AprilTagZone
 
-router = APIRouter(prefix="/apriltags", tags=["apriltags"])
+router = APIRouter(prefix="/api/v1/apriltags", tags=["apriltags"])
 
 
 @router.get("", response_model=AprilTagListResponse)
