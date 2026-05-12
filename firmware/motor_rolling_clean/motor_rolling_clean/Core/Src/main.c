@@ -21,11 +21,11 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include "can.h"
+/* #include "can.h" */
 #include "dc_motor.h"
 #include "encoder.h"
 #include "mecanum.h"
-
+#include "servo.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -35,6 +35,9 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+#define WHEEL_ROLL_TEST_KICK_SPEED 500
+#define WHEEL_ROLL_TEST_SPEED 300
+#define WHEEL_ROLL_TEST 1
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -66,13 +69,20 @@ static void MX_TIM5_Init(void);
 static void MX_TIM1_Init(void);
 static void MX_TIM8_Init(void);
 static void MX_TIM12_Init(void);
-static void MX_CAN1_Init(void);
+/* static void MX_CAN1_Init(void); */
 /* USER CODE BEGIN PFP */
 
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+static void wheel_roll_all(int speed)
+{
+  motor_set(MOTOR_FL, speed);
+  motor_set(MOTOR_FR, speed);
+  motor_set(MOTOR_RL, speed);
+  motor_set(MOTOR_RR, speed);
+}
 /* USER CODE END 0 */
 
 /**
@@ -111,27 +121,37 @@ int main(void)
   MX_TIM1_Init();
   MX_TIM8_Init();
   MX_TIM12_Init();
-  MX_CAN1_Init();
+  /* MX_CAN1_Init(); */
   /* USER CODE BEGIN 2 */
 
-  /* TIM12 CH1/CH2???쒕낫紐⑦꽣 2媛쒖뿉 50Hz PWM ?좏샇瑜??대낫?대뒗 梨꾨꼸?낅땲?? */
-  HAL_TIM_PWM_Start(&htim12, TIM_CHANNEL_1);  // 1踰??쒕낫 PWM 異쒕젰 ?쒖옉.
-  HAL_TIM_PWM_Start(&htim12, TIM_CHANNEL_2);  // 2踰??쒕낫 PWM 異쒕젰 ?쒖옉.
 
-  /* TIM2/TIM4??硫붿뭅?섑쑀 4媛쒖뿉 ?щ┛ TT紐⑦꽣 ?띾룄 PWM???대낫?대뒗 梨꾨꼸?낅땲?? */
-  HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_1);   // ?욎쇊履?諛뷀?PWM 異쒕젰 ?쒖옉.
-  HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_3);   // ?욎삤瑜몄そ 諛뷀?PWM 異쒕젰 ?쒖옉.
-  HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_1);   // ?ㅼ쇊履?諛뷀?PWM 異쒕젰 ?쒖옉.
-  HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_2);   // ?ㅼ삤瑜몄そ 諛뷀?PWM 異쒕젰 ?쒖옉.
+  HAL_TIM_PWM_Start(&htim12, TIM_CHANNEL_1);  
+  HAL_TIM_PWM_Start(&htim12, TIM_CHANNEL_2); 
 
-  /* CAN 명령을 받기 전에는 모든 바퀴를 정지 상태로 둡니다. */
-  motors_stop_all();
+  HAL_TIM_PWM_Start(&htim12, TIM_CHANNEL_1);
+  HAL_TIM_PWM_Start(&htim12, TIM_CHANNEL_2);
 
-  /* ?붿퐫????대㉧瑜??쒖옉?섍퀬 ?꾩쟻 嫄곕━ 媛믪쓣 0?쇰줈 珥덇린?뷀빀?덈떎. */
-  encoder_init();
+  HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_1);   
+  HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_3);   
+  HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_1);   
+  HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_2);   
 
-  /* CAN ?꾪꽣/?쒖옉/RX ?명꽣?쏀듃瑜?耳?땲?? ???댄썑遺??RPi 紐낅졊??諛쏆쓣 ???덉뒿?덈떎. */
-  can_init();
+//   /* CAN 명령을 받기 전에는 모든 바퀴를 정지 상태로 둡니다. */
+// #if WHEEL_ROLL_TEST
+//   motors_stop_all();
+//   wheel_roll_all(WHEEL_ROLL_TEST_KICK_SPEED);
+//   HAL_Delay(400);
+
+//   wheel_roll_all(WHEEL_ROLL_TEST_SPEED);
+// #else
+//   motors_stop_all();
+
+
+//   encoder_init();
+
+ 
+//   can_init();
+// #endif
 
   /* USER CODE END 2 */
 
@@ -139,14 +159,35 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-    /* CAN timeout 寃?ъ? 0x200/0x210 二쇨린 ?≪떊???ш린??泥섎━?⑸땲?? */
-    can_process();
+  for (uint8_t angle = 0; angle <= 90; angle++)
+  {
+    servo_set_angle(1, angle);
+    servo_set_angle(2, angle);
+    HAL_Delay(30);
+  }
 
-    /* 엔코더 값을 갱신하고 각 바퀴 omega(rad/s)를 계산합니다. */
-    encoder_poll();
+  for (int angle = 90; angle >= 0; angle--)
+  {
+    servo_set_angle(1, angle);
+    servo_set_angle(2, angle);
+    HAL_Delay(30);
+  }
 
-    /* 50Hz CAN 피드백(20ms)을 놓치지 않도록 loop delay를 짧게 유지합니다. */
-    HAL_Delay(5);
+
+
+// #if WHEEL_ROLL_TEST
+//     wheel_roll_all(WHEEL_ROLL_TEST_SPEED);
+//     HAL_Delay(20);
+// #else
+//     can_process();
+
+//     /* 엔코더 값을 갱신하고 각 바퀴 omega(rad/s)를 계산합니다. */
+//     encoder_poll();
+
+//     /* 50Hz CAN 피드백(20ms)을 놓치지 않도록 loop delay를 짧게 유지합니다. */
+//     HAL_Delay(5);
+
+// #endif
 
     /* USER CODE END WHILE */
 
@@ -207,6 +248,7 @@ void SystemClock_Config(void)
   * @param None
   * @retval None
   */
+#if 0
 static void MX_CAN1_Init(void)
 {
 
@@ -239,6 +281,7 @@ static void MX_CAN1_Init(void)
   /* USER CODE END CAN1_Init 2 */
 
 }
+#endif
 
 /**
   * @brief TIM1 Initialization Function
