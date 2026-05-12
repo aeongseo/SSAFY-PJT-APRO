@@ -34,6 +34,8 @@ export default function RobotMarker({ pos_x, pos_y, heading, robotCode, status }
         transformBox: 'fill-box',
         transformOrigin: 'center',
         transition: 'transform 300ms linear',
+        // 로봇 마커 위에서 발생하는 클릭이 아래 슬롯 클릭 영역으로 전달되도록 한다.
+        pointerEvents: 'none',
       }}
     >
       {/* 본체 */}

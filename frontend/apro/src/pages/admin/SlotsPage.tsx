@@ -8,7 +8,6 @@ import { useApriltags } from '@/api/apriltag';
 import { useRobots } from '@/api/robot';
 import { useSlotDetail, useSlots } from '@/api/slot';
 import ParkingMap from '@/components/map/ParkingMap';
-import { useParkingStatusStream } from '@/hooks/useParkingStatusStream';
 import type { SlotStatus } from '@/types/api';
 
 import RobotMarkerLive from './components/RobotMarkerLive';
@@ -28,9 +27,6 @@ export default function SlotsPage() {
   const robotsQuery = useRobots();
   const [selectedSlotId, setSelectedSlotId] = useState<number | null>(null);
   const slotDetailQuery = useSlotDetail(selectedSlotId);
-
-  // 슬롯 상태 변경 이벤트를 받아 react-query 캐시를 자동 무효화한다.
-  useParkingStatusStream();
 
   // 추적할 로봇 목록 — 예영 BE 가 응답하면 그 결과, 아니면 폴백.
   const robots = robotsQuery.data?.items ?? FALLBACK_ROBOTS;
