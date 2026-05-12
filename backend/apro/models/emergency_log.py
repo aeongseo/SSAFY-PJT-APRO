@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Enum, DateTime, ForeignKey
+from sqlalchemy import Column, Integer, String, Enum, DateTime, ForeignKey, Text
 from sqlalchemy.sql import func
 from models.base import Base
 
@@ -17,5 +17,8 @@ class EmergencyLog(Base):
         ),
         nullable=False
     )
+    # VDA5050 errors[].errorDescription 원문을 그대로 보관.
+    # 같은 reason 이어도 발생 맥락이 다를 수 있어 사람이 읽을 수 있는 설명을 함께 저장한다.
+    description = Column(Text, nullable=True)
     occurred_at = Column(DateTime(timezone=True), server_default=func.now())
     resolved_at = Column(DateTime(timezone=True), nullable=True)
