@@ -211,10 +211,10 @@ async def _mqtt_listener(app: FastAPI, mqtt_client: aiomqtt.Client) -> None:
                     bytes(message.payload),
                 )
             elif topic_type == "connection":
-                # connection 페이로드(connected=true|false / connectionState)를 파싱한다.
-                # 향후 투두에서 DB(robot.status) 업데이트가 추가되면 동기 SQLAlchemy
-                # 세션을 사용하게 되므로, state 핸들러와 동일하게 run_in_executor
-                # 스레드 풀에서 실행하여 이벤트 루프 블로킹을 미리 방지한다.
+                # connection 페이로드(connected=true|false / connectionState)를 파싱해
+                # robot.status 를 갱신하고 WebSocket 으로 브로드캐스트한다.
+                # 동기 SQLAlchemy 세션을 사용하므로 state 핸들러와 동일하게
+                # run_in_executor 로 스레드 풀에서 실행해 이벤트 루프 블로킹을 방지한다.
                 await loop.run_in_executor(
                     None,
                     handle_connection_message,

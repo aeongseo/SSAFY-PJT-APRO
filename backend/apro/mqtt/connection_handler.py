@@ -13,13 +13,6 @@ connection 페이로드 주요 필드 (VDA5050 spec):
 
 VDA5050 표준은 connectionState 문자열을 사용하지만 본 프로젝트의 시뮬레이터/실로봇은
 boolean 필드 connected: true|false 도 함께 사용한다. 두 표기를 모두 허용해 파싱한다.
-
-투두 단계:
-  1. (완료) connection 토픽 구독 등록 (main.py)
-  2. (현재) payload 파싱 → connected: bool 추출
-  3. connected=false → robot.status = offline
-  4. connected=true  → robot.status = idle 복구
-  5. DB 반영 후 WebSocket 브로드캐스트
 """
 
 import json
@@ -47,8 +40,10 @@ def handle_connection_message(app, robot_code: str, raw_payload: bytes) -> None:
     """
     connection 토픽으로 수신된 메시지를 파싱한다.
 
-    현재 단계(투두 2)에서는 페이로드를 파싱해 로그만 남긴다.
-    DB 반영(투두 3·4)과 WebSocket 브로드캐스트(투두 5)는 다음 투두에서 연결한다.
+    connection 페이로드를 파싱해 robot.status 를 갱신하고 WebSocket 으로 브로드캐스트한다.
+      - connected=false (LWT 포함) → robot.status = "offline"
+      - connected=true             → robot.status = "idle" (offline 상태였던 경우만)
+    DB commit 성공 후 robot:{id}:status 채널로 상태 변경을 push 한다.
 
     Args:
         app        : FastAPI 앱 인스턴스 (DB 세션·broadcast 매니저 접근용)
