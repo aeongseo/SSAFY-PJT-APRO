@@ -13,6 +13,8 @@ import { useEmergencyLogs } from '@/api/emergency';
 import Table from '@/components/ui/Table';
 import type { EmergencyLogItem, EmergencyReason } from '@/types/api';
 
+import EmergencyLogModal from './components/EmergencyLogModal';
+
 const REASON_LABEL: Record<EmergencyReason, string> = {
   sensor_error: '센서 오류',
   pair_disconnected: '페어 연결 끊김',
@@ -26,6 +28,7 @@ const columnHelper = createColumnHelper<EmergencyLogItem>();
 
 export default function EmergencyPage() {
   const [filterResolved, setFilterResolved] = useState<'all' | 'open' | 'resolved'>('all');
+  const [selectedLog, setSelectedLog] = useState<EmergencyLogItem | null>(null);
 
   const params = useMemo(() => {
     if (filterResolved === 'open') return { resolved: false };
@@ -135,8 +138,17 @@ export default function EmergencyPage() {
             ))}
           </div>
 
-          <Table table={table} isLoading={isLoading} emptyMessage="긴급 로그가 없습니다." />
+          <Table
+            table={table}
+            isLoading={isLoading}
+            emptyMessage="긴급 로그가 없습니다."
+            onRowClick={(log) => setSelectedLog(log)}
+          />
         </>
+      )}
+
+      {selectedLog && (
+        <EmergencyLogModal log={selectedLog} onClose={() => setSelectedLog(null)} />
       )}
     </div>
   );
