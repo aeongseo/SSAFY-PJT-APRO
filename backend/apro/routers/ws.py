@@ -30,7 +30,7 @@ from services.events import (
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/ws", tags=["websocket"])
+router = APIRouter(prefix="/api/v1/ws", tags=["websocket"])
 
 
 # ── 헬퍼 ─────────────────────────────────────────────────────────────────────

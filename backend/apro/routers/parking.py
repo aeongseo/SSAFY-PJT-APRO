@@ -17,7 +17,7 @@ from services.events import emit_slot_status_changed_async
 from services.path_service import ENTRY_NODE, EXIT_NODE, select_best_robot
 from services.slot_assignment import assign_best_slot
 
-router = APIRouter(prefix="/parking", tags=["parking"])
+router = APIRouter(prefix="/api/v1/parking", tags=["parking"])
 
 
 @router.post("/entry", response_model=ParkingResponse)

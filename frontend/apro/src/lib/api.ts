@@ -1,11 +1,12 @@
 // 백엔드 REST API axios 클라이언트.
 //
-// dev: Vite proxy 가 /api → http://localhost:8000 로 포워딩 (rewrite 로 /api 제거)
+// 모든 백엔드 라우터는 /api/v1 프리픽스 하에 통일돼 있다 (BE-262).
+// dev: Vite proxy 가 /api/* 를 http://localhost:8000 으로 그대로 포워딩
 // prod: nginx 가 /api/* 를 백엔드로 라우팅하거나 VITE_API_BASE_URL 환경변수 사용
 import axios, { AxiosError } from 'axios';
 
 export const api = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || '/api',
+  baseURL: import.meta.env.VITE_API_BASE_URL || '/api/v1',
   timeout: 10_000,
   headers: {
     'Content-Type': 'application/json',
