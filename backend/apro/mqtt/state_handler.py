@@ -338,21 +338,29 @@ def _handle_errors(
     # 로봇이 더 이상 에러를 보고하지 않는다 = 장애가 해소됐다고 간주한다.
     # 다만 manual_stop 처럼 서버 명시 해제가 필요한 reason 은 자동 마감 대상에서 제외한다.
     if not errors:
-        unresolved = (
+        base_filter = (
             db.query(EmergencyLog)
             .filter(
                 EmergencyLog.robot_id == robot.id,
                 EmergencyLog.resolved_at.is_(None),
                 EmergencyLog.reason.notin_(_MANUAL_RESOLVE_REASONS),
             )
-            .all()
         )
-        for log in unresolved:
-            log.resolved_at = msg_time
-            logger.info(
-                "[state] emergency_log 자동 해결 | id=%d robot=%s reason=%s",
-                log.id, robot_code, log.reason,
+        # 로그용으로 해결 대상 id·reason 만 조회 후 bulk UPDATE.
+        # 건당 UPDATE 대신 단일 쿼리로 처리해 state 메시지 빈도에 독립적이다.
+        resolved_rows = base_filter.with_entities(
+            EmergencyLog.id, EmergencyLog.reason
+        ).all()
+        if resolved_rows:
+            base_filter.update(
+                {"resolved_at": msg_time},
+                synchronize_session=False,
             )
+            for log_id, reason in resolved_rows:
+                logger.info(
+                    "[state] emergency_log 자동 해결 | id=%d robot=%s reason=%s",
+                    log_id, robot_code, reason,
+                )
         return
 
     for err in errors:
