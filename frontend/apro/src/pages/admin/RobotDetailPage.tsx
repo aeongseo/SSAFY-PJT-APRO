@@ -10,6 +10,7 @@ import { useRobotStatus } from '@/hooks/useRobotStatus';
 import { usePairCarrying } from '@/hooks/usePairCarrying';
 import type { RobotStatus } from '@/types/api';
 
+import RobotControls from './components/RobotControls';
 import RobotStatusTimeline from './components/RobotStatusTimeline';
 
 const STATUS_LABEL: Record<RobotStatus, { label: string; color: string }> = {
@@ -105,6 +106,8 @@ export default function RobotDetailPage() {
                 )}
               </div>
             </div>
+
+            <RobotControls robotId={robotId} currentStatus={currentStatus} />
 
             <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5">
               <h3 className="text-base font-semibold text-white mb-4">상태 이력</h3>

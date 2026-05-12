@@ -175,6 +175,23 @@ export interface RobotDetailResponse {
   pair_robot_code: string | null;
 }
 
+// ── E-stop / Resume (BE 250 머지본 기반) ─────────────────────────────────────
+
+export interface EstopRequest {
+  /** 정지 사유. 명세상 "manual_stop" 만 허용. 생략 시 BE 가 manual_stop 으로 처리. */
+  reason?: 'manual_stop';
+}
+
+export interface EstopResponse {
+  robot_id: number;
+  status: 'estop';
+}
+
+export interface ResumeResponse {
+  robot_id: number;
+  status: 'idle';
+}
+
 // ── 로봇 상태 이력 (예영 BE 165 명세 기반 — Contract-first 가정) ──────────────
 // GET /robots/{robot_id}/history?from&to&limit 응답 형태로 가정한다.
 // 실제 명세가 다르면 머지 후 보정.
