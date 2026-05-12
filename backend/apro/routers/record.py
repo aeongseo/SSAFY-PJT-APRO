@@ -16,7 +16,7 @@ from schemas.record import (
     RecordTaskItem,
 )
 
-router = APIRouter(prefix="/parking/records", tags=["parking-records"])
+router = APIRouter(prefix="/api/v1/parking/records", tags=["parking-records"])
 
 
 @router.get("", response_model=RecordListResponse)

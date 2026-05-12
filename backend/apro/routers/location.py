@@ -13,7 +13,7 @@ from schemas.location import (
     LocationLatestResponse,
 )
 
-router = APIRouter(prefix="/robots", tags=["robot-location"])
+router = APIRouter(prefix="/api/v1/robots", tags=["robot-location"])
 
 
 @router.get("/{robot_id}/location/latest", response_model=LocationLatestResponse)
