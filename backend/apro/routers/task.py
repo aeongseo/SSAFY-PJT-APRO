@@ -4,13 +4,15 @@
 import logging
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from database import get_db
 from models.robot_task import RobotTask
 from schemas.enums import TaskStatus
 from schemas.task import (
+    PathPoint,
+    TaskDetailResponse,
     TaskItem,
     TaskListResponse,
 )
@@ -67,4 +69,40 @@ def list_tasks(
             )
             for t in tasks
         ]
+    )
+
+
+@router.get("/{task_id}", response_model=TaskDetailResponse)
+def get_task(task_id: int, db: Session = Depends(get_db)):
+    """태스크 상세 조회
+
+    특정 태스크의 진행 상태, 이동 경로(path), 시작/완료 시각을 반환한다.
+    path 컬럼은 JSON 으로 직렬화된 dict 리스트({apriltag_id, pos_x, pos_y, ...})로
+    저장돼 있으므로, 명세 4-2 의 path[] 포맷({pos_x, pos_y})에 맞춰 좌표만 추출한다.
+    """
+    # 1) 태스크 조회. 없으면 404.
+    task = db.query(RobotTask).filter(RobotTask.id == task_id).first()
+    if not task:
+        raise HTTPException(status_code=404, detail="해당 ID의 태스크를 찾을 수 없습니다.")
+
+    # 2) path 변환.
+    # robot_task.path 는 nullable + JSON 컬럼이다.
+    # - lift / lower 태스크는 path 가 NULL → 응답에서도 None 으로 노출.
+    # - move 태스크는 [{apriltag_id, pos_x, pos_y, ...}, ...] 형태. 필요한 좌표만 뽑는다.
+    path_points: list[PathPoint] | None = None
+    if task.path:
+        path_points = [
+            PathPoint(pos_x=p["pos_x"], pos_y=p["pos_y"])
+            for p in task.path
+        ]
+
+    return TaskDetailResponse(
+        task_id=task.id,
+        robot_id=task.robot_id,
+        task_type=task.task_type,
+        status=task.status,
+        destination=task.destination,
+        path=path_points,
+        started_at=task.started_at,
+        completed_at=task.completed_at,
     )
