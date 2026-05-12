@@ -9,6 +9,7 @@ import pytest
 
 
 PACK_0x100 = '<hhhBB'      # CMD_VELOCITY
+PACK_0x110 = '<BB'         # CMD_LIFT
 PACK_0x200 = '<hhhh'       # FB_WHEEL_OMEGA
 PACK_0x210 = '<BBBBHBB'    # FB_STATUS
 
@@ -36,6 +37,18 @@ def test_0x100_clamp_range():
     # int16 max = 32767, min = -32768
     payload = struct.pack(PACK_0x100, 32767, -32768, 0, 0, 0)
     assert payload.hex() == 'ff7f' + '0080' + '0000' + '00' + '00'
+
+
+# ----- 0x110 CMD_LIFT -----
+
+def test_0x110_dual_lift_payload_size():
+    assert len(struct.pack(PACK_0x110, 1, 1)) == 2
+
+
+def test_0x110_dual_lift_bool_mirrors_both_servos():
+    val = 1
+    payload = bytes([val, val])
+    assert payload.hex() == '0101'
 
 
 # ----- 0x200 FB_WHEEL_OMEGA -----

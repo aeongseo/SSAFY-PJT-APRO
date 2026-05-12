@@ -25,6 +25,7 @@
 #include "dc_motor.h"
 #include "encoder.h"
 #include "mecanum.h"
+#include "servo.h"
 
 /* USER CODE END Includes */
 
@@ -114,23 +115,21 @@ int main(void)
   MX_CAN1_Init();
   /* USER CODE BEGIN 2 */
 
-  /* TIM12 CH1/CH2???쒕낫紐⑦꽣 2媛쒖뿉 50Hz PWM ?좏샇瑜??대낫?대뒗 梨꾨꼸?낅땲?? */
-  HAL_TIM_PWM_Start(&htim12, TIM_CHANNEL_1);  // 1踰??쒕낫 PWM 異쒕젰 ?쒖옉.
-  HAL_TIM_PWM_Start(&htim12, TIM_CHANNEL_2);  // 2踰??쒕낫 PWM 異쒕젰 ?쒖옉.
 
-  /* TIM2/TIM4??硫붿뭅?섑쑀 4媛쒖뿉 ?щ┛ TT紐⑦꽣 ?띾룄 PWM???대낫?대뒗 梨꾨꼸?낅땲?? */
-  HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_1);   // ?욎쇊履?諛뷀?PWM 異쒕젰 ?쒖옉.
-  HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_3);   // ?욎삤瑜몄そ 諛뷀?PWM 異쒕젰 ?쒖옉.
-  HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_1);   // ?ㅼ쇊履?諛뷀?PWM 異쒕젰 ?쒖옉.
-  HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_2);   // ?ㅼ삤瑜몄そ 諛뷀?PWM 異쒕젰 ?쒖옉.
+  HAL_TIM_PWM_Start(&htim12, TIM_CHANNEL_1);
+  HAL_TIM_PWM_Start(&htim12, TIM_CHANNEL_2);
+
+
+  HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_1);
+  HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_3);
+  HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_1);
+  HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_2);
 
   /* CAN 명령을 받기 전에는 모든 바퀴를 정지 상태로 둡니다. */
   motors_stop_all();
 
-  /* ?붿퐫????대㉧瑜??쒖옉?섍퀬 ?꾩쟻 嫄곕━ 媛믪쓣 0?쇰줈 珥덇린?뷀빀?덈떎. */
-  encoder_init();
 
-  /* CAN ?꾪꽣/?쒖옉/RX ?명꽣?쏀듃瑜?耳?땲?? ???댄썑遺??RPi 紐낅졊??諛쏆쓣 ???덉뒿?덈떎. */
+  encoder_init();
   can_init();
 
   /* USER CODE END 2 */
@@ -139,8 +138,9 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-    /* CAN timeout 寃?ъ? 0x200/0x210 二쇨린 ?≪떊???ш린??泥섎━?⑸땲?? */
+
     can_process();
+    servo_process();
 
     /* 엔코더 값을 갱신하고 각 바퀴 omega(rad/s)를 계산합니다. */
     encoder_poll();

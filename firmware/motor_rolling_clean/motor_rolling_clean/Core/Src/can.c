@@ -218,8 +218,12 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
     case CAN_ID_CMD_LIFT:
       if (rx_header.DLC >= 1U)
       {
-        /* 0x110: Phase 2 리프트 명령입니다. 현재는 서보 1번 0도/90도에 매핑했습니다. */
-        servo_set_angle(1U, data[0] ? 90U : 0U);
+        /* 0x110: servo targets are ramped in servo_process(). */
+        servo_set_lift_target(1U, data[0]);
+      }
+      if (rx_header.DLC >= 2U)
+      {
+        servo_set_lift_target(2U, data[1]);
       }
       break;
 
