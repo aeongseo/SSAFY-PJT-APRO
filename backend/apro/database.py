@@ -28,6 +28,10 @@ SessionLocal = sessionmaker(bind=engine)
 # 운영/스테이징/로컬에서 다른 값을 쓰려면 env로 덮어쓴다.
 LOCATION_LOG_RETENTION_DAYS = int(os.getenv("LOCATION_LOG_RETENTION_DAYS", "30"))
 
+# robot_status_log retention 기간 (일). 기본 90일.
+# 위치 로그보다 행 증가 속도가 훨씬 느려 더 길게 보관한다.
+STATUS_LOG_RETENTION_DAYS = int(os.getenv("STATUS_LOG_RETENTION_DAYS", "90"))
+
 def init_db():
     """테이블 생성 (초기화 시 사용).
 
@@ -78,6 +82,33 @@ def init_db():
             )
         except Exception:
             logger.exception("[init_db] add_retention_policy 실패")
+            raise
+
+        # robot_status_log 도 동일 패턴으로 hypertable + retention.
+        try:
+            conn.execute(
+                text(
+                    "SELECT create_hypertable("
+                    "'robot_status_log', 'time', "
+                    "if_not_exists => TRUE)"
+                )
+            )
+        except Exception:
+            logger.exception("[init_db] create_hypertable(robot_status_log) 실패")
+            raise
+
+        try:
+            conn.execute(
+                text(
+                    "SELECT add_retention_policy("
+                    "'robot_status_log', "
+                    "make_interval(days => :days), "
+                    "if_not_exists => TRUE)"
+                ),
+                {"days": STATUS_LOG_RETENTION_DAYS},
+            )
+        except Exception:
+            logger.exception("[init_db] add_retention_policy(robot_status_log) 실패")
             raise
 
 def get_db():
