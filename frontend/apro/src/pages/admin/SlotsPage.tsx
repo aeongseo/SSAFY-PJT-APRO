@@ -5,9 +5,16 @@
 import { useState } from 'react';
 
 import { useApriltags } from '@/api/apriltag';
+import { useRobots } from '@/api/robot';
 import { useSlotDetail, useSlots } from '@/api/slot';
 import ParkingMap from '@/components/map/ParkingMap';
+import { useParkingStatusStream } from '@/hooks/useParkingStatusStream';
 import type { SlotStatus } from '@/types/api';
+
+import RobotMarkerLive from './components/RobotMarkerLive';
+
+/** 예영 BE 미구현 시 폴백 로봇 목록 (시드 기준). BE 머지 후 자동 무시됨. */
+const FALLBACK_ROBOTS = [{ robot_id: 1, robot_code: 'robot1' }];
 
 const STATUS_LABEL: Record<SlotStatus, { label: string; color: string }> = {
   available: { label: '사용 가능', color: 'text-emerald-400' },
@@ -18,8 +25,15 @@ const STATUS_LABEL: Record<SlotStatus, { label: string; color: string }> = {
 export default function SlotsPage() {
   const apriltagsQuery = useApriltags();
   const slotsQuery = useSlots();
+  const robotsQuery = useRobots();
   const [selectedSlotId, setSelectedSlotId] = useState<number | null>(null);
   const slotDetailQuery = useSlotDetail(selectedSlotId);
+
+  // 슬롯 상태 변경 이벤트를 받아 react-query 캐시를 자동 무효화한다.
+  useParkingStatusStream();
+
+  // 추적할 로봇 목록 — 예영 BE 가 응답하면 그 결과, 아니면 폴백.
+  const robots = robotsQuery.data?.items ?? FALLBACK_ROBOTS;
 
   const isLoading = apriltagsQuery.isLoading || slotsQuery.isLoading;
 
@@ -69,6 +83,15 @@ export default function SlotsPage() {
                       />
                     );
                   })}
+
+                  {/* 실시간 로봇 마커 */}
+                  {robots.map((r) => (
+                    <RobotMarkerLive
+                      key={r.robot_id}
+                      robotId={r.robot_id}
+                      robotCode={r.robot_code}
+                    />
+                  ))}
                 </>
               )}
             </ParkingMap>
