@@ -5,6 +5,7 @@
 //
 // onClick prop 이 주어지면 마커가 클릭 가능 (커서 변경 + 이벤트 전달).
 // 미지정 시 pointer-events: none 으로 슬롯 클릭에 영향을 주지 않는다.
+import { ROBOT_STATUS_META } from '@/constants/robotStatus';
 import type { RobotStatus } from '@/types/api';
 
 interface Props {
@@ -16,18 +17,6 @@ interface Props {
   onClick?: () => void;
 }
 
-const STATUS_COLOR: Record<RobotStatus, string> = {
-  idle: 'fill-zinc-400',
-  moving: 'fill-sky-400',
-  moving_done: 'fill-sky-300',
-  lifting: 'fill-amber-400',
-  lifting_done: 'fill-amber-300',
-  lowering: 'fill-amber-400',
-  lowering_done: 'fill-amber-300',
-  estop: 'fill-rose-500',
-  offline: 'fill-zinc-600',
-};
-
 export default function RobotMarker({
   pos_x,
   pos_y,
@@ -37,7 +26,7 @@ export default function RobotMarker({
   onClick,
 }: Props) {
   const deg = (heading * 180) / Math.PI;
-  const colorClass = status ? STATUS_COLOR[status] : 'fill-zinc-400';
+  const colorClass = status ? ROBOT_STATUS_META[status].fill : 'fill-zinc-400';
   const clickable = onClick != null;
 
   return (

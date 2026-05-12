@@ -3,19 +3,7 @@
 // 예영 BE (GET /robots/{id}/history — 티켓 165) 미구현 시 placeholder.
 // 구현 후 시간 역순으로 상태 변화를 표시한다.
 import { useRobotHistory } from '@/api/robot';
-import type { RobotStatus } from '@/types/api';
-
-const STATUS_LABEL: Record<RobotStatus, { label: string; dot: string }> = {
-  idle: { label: '대기', dot: 'bg-zinc-400' },
-  moving: { label: '이동중', dot: 'bg-sky-400' },
-  moving_done: { label: '이동완료', dot: 'bg-sky-300' },
-  lifting: { label: '리프트중', dot: 'bg-amber-400' },
-  lifting_done: { label: '리프트완료', dot: 'bg-amber-300' },
-  lowering: { label: '하강중', dot: 'bg-amber-400' },
-  lowering_done: { label: '하강완료', dot: 'bg-amber-300' },
-  estop: { label: '비상정지', dot: 'bg-rose-500' },
-  offline: { label: '오프라인', dot: 'bg-zinc-600' },
-};
+import { ROBOT_STATUS_META } from '@/constants/robotStatus';
 
 interface Props {
   robotId: number;
@@ -52,7 +40,7 @@ export default function RobotStatusTimeline({ robotId, limit = 50 }: Props) {
   return (
     <ol className="relative border-l border-zinc-800 ml-2">
       {items.map((it, idx) => {
-        const s = STATUS_LABEL[it.status];
+        const s = ROBOT_STATUS_META[it.status];
         return (
           <li key={`${it.time}-${idx}`} className="mb-4 ml-4">
             <span
