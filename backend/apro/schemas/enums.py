@@ -25,3 +25,18 @@ TaskStatus = Literal["pending", "in_progress", "done", "cancelled"]
 
 # apriltag.zone
 AprilTagZone = Literal["entry", "slot", "exit", "standby"]
+
+# robot.status
+# Robot 모델의 status 컬럼 enum과 1:1로 대응한다.
+# offline 은 connection LWT(브로커-로봇 연결 끊김) 트리거 시 진입하는 상태.
+RobotStatus = Literal[
+    "idle",
+    "moving",
+    "moving_done",
+    "lifting",
+    "lifting_done",
+    "lowering",
+    "lowering_done",
+    "estop",
+    "offline",
+]
