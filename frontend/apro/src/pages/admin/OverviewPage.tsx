@@ -9,7 +9,10 @@ import { useRecords } from '@/api/record';
 import { useRobots } from '@/api/robot';
 import { useSlots } from '@/api/slot';
 
+import { FALLBACK_ROBOTS } from '@/constants/robots';
+
 import RecentEvents from './components/RecentEvents';
+import RobotStatusCardLive from './components/RobotStatusCardLive';
 import StatCard from './components/StatCard';
 
 /** 오늘 0시 (KST) 의 ISO 8601 문자열. */
@@ -90,6 +93,16 @@ export default function OverviewPage() {
           }
         />
       </div>
+
+      {/* 로봇 상태 카드 */}
+      <section>
+        <h3 className="text-base font-semibold text-white mb-3">로봇 현황</h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {(robotsQuery.data?.items ?? FALLBACK_ROBOTS).map((r) => (
+            <RobotStatusCardLive key={r.robot_id} robot={r} />
+          ))}
+        </div>
+      </section>
 
       {/* 최근 이벤트 */}
       <RecentEvents />

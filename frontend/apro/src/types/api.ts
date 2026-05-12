@@ -168,6 +168,21 @@ export interface RobotDetailResponse {
   } | null;
 }
 
+// ── 로봇 상태 이력 (예영 BE 165 명세 기반 — Contract-first 가정) ──────────────
+// GET /robots/{robot_id}/history?from&to&limit 응답 형태로 가정한다.
+// 실제 명세가 다르면 머지 후 보정.
+
+export interface RobotHistoryItem {
+  time: string;
+  status: RobotStatus;
+  task_id: number | null;
+}
+
+export interface RobotHistoryResponse {
+  robot_id: number;
+  items: RobotHistoryItem[];
+}
+
 // ── 긴급 로그 (예영 BE 명세 기반) ─────────────────────────────────────────────
 
 export type EmergencyReason =
