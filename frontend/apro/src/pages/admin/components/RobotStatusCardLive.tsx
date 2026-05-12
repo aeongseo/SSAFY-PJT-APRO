@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { useRobotLocation } from '@/hooks/useRobotLocation';
 import { useRobotStatus } from '@/hooks/useRobotStatus';
+import { usePairCarrying } from '@/hooks/usePairCarrying';
 import type { RobotListItem, RobotStatus } from '@/types/api';
 
 const STATUS_LABEL: Record<RobotStatus, { label: string; color: string; dot: string }> = {
@@ -17,6 +18,7 @@ const STATUS_LABEL: Record<RobotStatus, { label: string; color: string; dot: str
   lowering: { label: '하강중', color: 'text-amber-400', dot: 'bg-amber-400' },
   lowering_done: { label: '하강완료', color: 'text-amber-300', dot: 'bg-amber-300' },
   estop: { label: '비상정지', color: 'text-rose-400', dot: 'bg-rose-500' },
+  offline: { label: '오프라인', color: 'text-zinc-500', dot: 'bg-zinc-600' },
 };
 
 interface Props {
@@ -31,6 +33,7 @@ export default function RobotStatusCardLive({ robot }: Props) {
   // 실시간 우선, 폴백은 목록 조회 결과의 status.
   const currentStatus = liveStatus?.status ?? robot.status;
   const s = STATUS_LABEL[currentStatus];
+  const carrying = usePairCarrying(currentStatus);
 
   return (
     <button
@@ -45,13 +48,20 @@ export default function RobotStatusCardLive({ robot }: Props) {
         </span>
       </div>
 
-      <div className="text-xs text-zinc-500">
-        {liveLocation ? (
-          <span className="tabular-nums">
-            ({liveLocation.pos_x.toFixed(1)}, {liveLocation.pos_y.toFixed(1)})
+      <div className="flex items-center justify-between text-xs">
+        <span className="text-zinc-500">
+          {liveLocation ? (
+            <span className="tabular-nums">
+              ({liveLocation.pos_x.toFixed(1)}, {liveLocation.pos_y.toFixed(1)})
+            </span>
+          ) : (
+            <span>위치 대기 중…</span>
+          )}
+        </span>
+        {carrying && (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-400/10 text-amber-300 font-medium">
+            🚗 차량 운반중
           </span>
-        ) : (
-          <span>위치 대기 중…</span>
         )}
       </div>
     </button>

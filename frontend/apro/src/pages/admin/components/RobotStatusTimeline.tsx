@@ -14,6 +14,7 @@ const STATUS_LABEL: Record<RobotStatus, { label: string; dot: string }> = {
   lowering: { label: '하강중', dot: 'bg-amber-400' },
   lowering_done: { label: '하강완료', dot: 'bg-amber-300' },
   estop: { label: '비상정지', dot: 'bg-rose-500' },
+  offline: { label: '오프라인', dot: 'bg-zinc-600' },
 };
 
 interface Props {

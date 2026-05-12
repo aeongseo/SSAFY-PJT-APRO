@@ -2,16 +2,16 @@
 //
 // ParkingMap (257 에서 만든 공유 컴포넌트) 위에 슬롯을 클릭 가능하게 오버레이.
 // 슬롯 클릭 시 우측 사이드 패널에 상세 정보 (GET /slots/{id}) 표시.
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import { useApriltags } from '@/api/apriltag';
 import { useRobots } from '@/api/robot';
 import { useSlotDetail, useSlots } from '@/api/slot';
 import ParkingMap from '@/components/map/ParkingMap';
 import { FALLBACK_ROBOTS } from '@/constants/robots';
-import type { SlotStatus } from '@/types/api';
+import type { RobotListItem, SlotStatus } from '@/types/api';
 
-import RobotLayer from './components/RobotLayer';
+import PairLayer from './components/PairLayer';
 
 const STATUS_LABEL: Record<SlotStatus, { label: string; color: string }> = {
   available: { label: '사용 가능', color: 'text-emerald-400' },
@@ -26,8 +26,21 @@ export default function SlotsPage() {
   const [selectedSlotId, setSelectedSlotId] = useState<number | null>(null);
   const slotDetailQuery = useSlotDetail(selectedSlotId);
 
-  // 추적할 로봇 목록 — 예영 BE 가 응답하면 그 결과, 아니면 폴백.
+  // 추적할 로봇 목록 — BE 가 응답하면 그 결과, 아니면 폴백.
   const robots = robotsQuery.data?.items ?? FALLBACK_ROBOTS;
+
+  // pair_id 기준으로 그룹핑. 같은 pair_id 의 로봇들이 한 PairLayer 로 묶인다.
+  // pair_id 가 누락된 경우(이론상 없지만 안전장치)에도 단독 페어로 처리.
+  const pairs = useMemo(() => {
+    const map = new Map<number | string, RobotListItem[]>();
+    for (const r of robots) {
+      const key = r.pair_id ?? `solo-${r.robot_id}`;
+      const arr = map.get(key) ?? [];
+      arr.push(r);
+      map.set(key, arr);
+    }
+    return Array.from(map.entries());
+  }, [robots]);
 
   const isLoading = apriltagsQuery.isLoading || slotsQuery.isLoading;
 
@@ -78,9 +91,9 @@ export default function SlotsPage() {
                     );
                   })}
 
-                  {/* 로봇별 오버레이(경로 + 마커) — 로봇당 WS 구독 1회로 통합 */}
-                  {robots.map((r) => (
-                    <RobotLayer key={r.robot_id} robot={r} />
+                  {/* 페어별 오버레이(경로 + 마커 + 차량 박스) */}
+                  {pairs.map(([key, pairRobots]) => (
+                    <PairLayer key={key} robots={pairRobots} />
                   ))}
                 </>
               )}
