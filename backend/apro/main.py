@@ -23,6 +23,7 @@ from routers.apriltag import router as apriltag_router
 from routers.location import router as location_router
 from routers.parking import router as parking_router
 from routers.record import router as record_router
+from routers.robot import router as robot_router
 from routers.slot import router as slot_router
 from routers.ws import router as ws_router
 from services.broadcast import ConnectionManager
@@ -112,6 +113,7 @@ app = FastAPI(
 app.include_router(parking_router)
 app.include_router(record_router)
 app.include_router(slot_router)
+app.include_router(robot_router)
 app.include_router(location_router)
 app.include_router(apriltag_router)
 app.include_router(ws_router)

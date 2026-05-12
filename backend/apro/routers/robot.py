@@ -26,10 +26,9 @@ def list_robots(
     ),
     db: Session = Depends(get_db),
 ):
-    """전체 로봇 상태 목록 (명세 3-1).
+    """전체 로봇 상태 목록
 
-    status 쿼리가 주어지면 해당 상태의 로봇만 반환한다.
-    응답 순서는 id 오름차순으로 안정화한다.
+    현재 등록된 로봇들의 목록과 각각의 상태 정보를 조회
     """
     query = db.query(Robot)
     if status:
