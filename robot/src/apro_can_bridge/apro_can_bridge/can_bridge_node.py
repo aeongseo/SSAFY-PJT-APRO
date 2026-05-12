@@ -104,8 +104,8 @@ class CanBridgeNode(Node):
         self.last_cmd_time = time.monotonic()
 
     def _on_lift_cmd(self, msg: Bool):
-        val = 1 if msg.data else 0
-        payload = bytes([val, val])
+        payload = bytes([1 if msg.data else 0])
+
         try:
             self.bus.send(can.Message(
                 arbitration_id=CAN_ID_CMD_LIFT,
