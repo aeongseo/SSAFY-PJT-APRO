@@ -212,40 +212,40 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-//    can_tx_ret = HAL_CAN_AddTxMessage(&hcan1, &TxHeader, TxData, &TxMailbox);
-//
-//    if (can_tx_ret == HAL_OK) can_tx_ok++;
-//    else can_error = HAL_CAN_GetError(&hcan1);
-//
-//    HAL_Delay(100);
-//
-//    if (HAL_CAN_GetRxFifoFillLevel(&hcan1, CAN_RX_FIFO0) > 0)
-//    {
-//      if (HAL_CAN_GetRxMessage(&hcan1, CAN_RX_FIFO0, &RxHeader, RxData) == HAL_OK)
-//      {
-//        can_rx_ok++;
-//        can_rx_data0 = RxData[0];
-//      }
-//    }
-//
-//    HAL_Delay(500);
-//    if (HAL_CAN_AddTxMessage(&hcan1, &TxHeader, TxData, &TxMailbox) == HAL_OK)
-//    {
-//      can_tx_ok++;
-//    }
-//
-//    HAL_Delay(100);
-//
-//    if (HAL_CAN_GetRxFifoFillLevel(&hcan1, CAN_RX_FIFO0) > 0)
-//    {
-//      if (HAL_CAN_GetRxMessage(&hcan1, CAN_RX_FIFO0, &RxHeader, RxData) == HAL_OK)
-//      {
-//        can_rx_ok++;
-//        can_rx_data0 = RxData[0];
-//      }
-//    }
-//
-//    HAL_Delay(500);
+    can_tx_ret = HAL_CAN_AddTxMessage(&hcan1, &TxHeader, TxData, &TxMailbox);
+
+    if (can_tx_ret == HAL_OK) can_tx_ok++;
+    else can_error = HAL_CAN_GetError(&hcan1);
+
+    HAL_Delay(100);
+
+    if (HAL_CAN_GetRxFifoFillLevel(&hcan1, CAN_RX_FIFO0) > 0)
+    {
+      if (HAL_CAN_GetRxMessage(&hcan1, CAN_RX_FIFO0, &RxHeader, RxData) == HAL_OK)
+      {
+        can_rx_ok++;
+        can_rx_data0 = RxData[0];
+      }
+    }
+
+    HAL_Delay(500);
+    if (HAL_CAN_AddTxMessage(&hcan1, &TxHeader, TxData, &TxMailbox) == HAL_OK)
+    {
+      can_tx_ok++;
+    }
+
+    HAL_Delay(100);
+
+    if (HAL_CAN_GetRxFifoFillLevel(&hcan1, CAN_RX_FIFO0) > 0)
+    {
+      if (HAL_CAN_GetRxMessage(&hcan1, CAN_RX_FIFO0, &RxHeader, RxData) == HAL_OK)
+      {
+        can_rx_ok++;
+        can_rx_data0 = RxData[0];
+      }
+    }
+
+    HAL_Delay(500);
 //    // Servo1: 1500 → 1700 천천히
 //    for (uint16_t pulse = 1500; pulse <= 1700; pulse += 5)
 //    {
@@ -275,17 +275,16 @@ int main(void)
 //    }
 //
 //    HAL_Delay(1000);
-    motor_set(MOTOR_FL, 250);
-    motor_set(MOTOR_FR, 250);
+//    motor_set(MOTOR_FL, 250);
+//    motor_set(MOTOR_FR, 250);
 //    motor_set(MOTOR_RL, 250);
 //    motor_set(MOTOR_RR, 250);
-//
-    encoder_fl_count = __HAL_TIM_GET_COUNTER(&htim5);
-    encoder_fr_count = __HAL_TIM_GET_COUNTER(&htim3);
+////
+//    encoder_fl_count = __HAL_TIM_GET_COUNTER(&htim5);
+//    encoder_fr_count = __HAL_TIM_GET_COUNTER(&htim3);
 //    encoder_rl_count = __HAL_TIM_GET_COUNTER(&htim1);
 //    encoder_rr_count = __HAL_TIM_GET_COUNTER(&htim8);
-//
-//    HAL_Delay(10);
+
 //  for (uint8_t angle = 0; angle <= 90; angle++)
 //  {
 //    servo_set_angle(1, angle);
