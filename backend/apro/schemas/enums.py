@@ -27,8 +27,7 @@ TaskStatus = Literal["pending", "in_progress", "done", "cancelled"]
 AprilTagZone = Literal["entry", "slot", "exit", "standby"]
 
 # robot.status
-# Robot 모델의 status 컬럼 enum과 1:1로 대응한다.
-# offline 은 connection LWT(브로커-로봇 연결 끊김) 트리거 시 진입하는 상태.
+# offline 은 connection LWT(브로커-로봇 연결 끊김) 트리거 시 진입하는 상태
 RobotStatus = Literal[
     "idle",
     "moving",
@@ -39,4 +38,15 @@ RobotStatus = Literal[
     "lowering_done",
     "estop",
     "offline",
+]
+
+# emergency_log.reason
+# manual_stop 은 사용자 수동 E-stop, 나머지는 로봇/시스템이 자동으로 기록
+EmergencyReason = Literal[
+    "sensor_error",
+    "pair_disconnected",
+    "alignment_failed",
+    "apriltag_timeout",
+    "path_deviation",
+    "manual_stop",
 ]
