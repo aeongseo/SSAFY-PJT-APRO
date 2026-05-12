@@ -1,4 +1,5 @@
 from sqlalchemy import Column, Integer, String, Enum, ForeignKey
+from sqlalchemy.orm import relationship
 from models.base import Base
 
 
@@ -26,3 +27,21 @@ class Robot(Base):
     # move 태스크(destination != standby) 완료 시 해당 경로의 마지막 apriltag_id 로 갱신된다.
     # 다음 job 배정 시 경로 계산의 출발 노드로 사용한다.
     current_node_id = Column(Integer, ForeignKey("apriltag.id"), nullable=True)
+
+    # 페어 로봇 id (자기참조 FK).
+    # 로봇은 항상 2대가 고정 페어로 동작하므로, 짝이 되는 robot.id 를 가리킨다.
+    # unique=True 로 "한 로봇은 최대 한 짝만" 보장하며, 양쪽 모두 서로를 가리키도록
+    # 시드/마이그레이션 단계에서 채워야 한다. (A.pair_id=B, B.pair_id=A)
+    pair_id = Column(Integer, ForeignKey("robot.id"), unique=True, nullable=True)
+
+    # 페어 로봇 ORM relationship.
+    # robot.pair 로 짝 로봇 객체를 바로 조회할 수 있게 한다.
+    # 자기참조이므로 remote_side 로 "이 관계의 반대편 쪽 컬럼"을 명시해야 한다.
+    # uselist=False: 1:1 관계임을 SQLAlchemy 에 알린다.
+    pair = relationship(
+        "Robot",
+        remote_side=[id],
+        uselist=False,
+        foreign_keys=[pair_id],
+        post_update=True,  # A↔B 상호 참조 시 INSERT/UPDATE 순환 문제 방지
+    )
