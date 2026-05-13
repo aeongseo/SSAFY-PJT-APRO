@@ -134,6 +134,9 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
     standby_info = None
     status_change: tuple[int, str] | None = None
     location_inserted: tuple[int, float, float, float] | None = None
+    # 이번 메시지에서 새로 발생/해제된 emergency 정보.
+    # 트랜잭션 중에는 정보만 수집하고, commit 성공 후 후속 처리(태스크 중단/재할당/복귀)를 실행한다.
+    emergency_result: dict = {"new_emergencies": [], "resolved_emergencies": []}
     try:
         status_change = _update_robot_status(db, robot_code, robot_status)
 
@@ -165,7 +168,7 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
         # - FATAL 항목이 있으면 INSERT
         # - errors 가 빈 배열이면 미해결 로그를 자동 해결 (manual_stop 제외)
         # 같은 트랜잭션에 묶여 있어 위 작업이 롤백되면 함께 롤백된다.
-        _handle_errors(db, robot_code, errors, msg_timestamp)
+        emergency_result = _handle_errors(db, robot_code, errors, msg_timestamp)
 
         db.commit()
     except Exception:
@@ -184,6 +187,20 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
     if status_change is not None:
         rid, new_status = status_change
         emit_robot_status_changed_threadsafe(app, rid, new_status, current_task_id)
+
+    # ── emergency 발생/해제 감지 로그 ───────────────────────────────────
+    # 실제 후속 처리(태스크 중단·경로 재할당·정상 복귀)는 다음 스텝에서 이 hook 자리에 연결한다.
+    # 지금 단계에서는 트랜잭션이 정상 commit 된 뒤에 "감지됨" 사실만 가시화한다.
+    for ev in emergency_result["new_emergencies"]:
+        logger.warning(
+            "[state→emergency] 신규 발생 감지 | robot=%s reason=%s task_id=%s",
+            robot_code, ev["reason"], ev["task_id"],
+        )
+    for ev in emergency_result["resolved_emergencies"]:
+        logger.info(
+            "[state→emergency] 해제 감지 | robot=%s reason=%s log_id=%s",
+            robot_code, ev["reason"], ev["emergency_log_id"],
+        )
 
     # Todo 4: DB 커밋 후 standby 태스크를 비동기로 발행한다.
     # run_in_executor 스레드에서 async publish를 호출하기 위해 run_coroutine_threadsafe를 사용한다.
@@ -321,7 +338,7 @@ def _handle_errors(
     robot_code: str,
     errors: list[dict],
     msg_time: datetime,
-) -> None:
+) -> dict:
     """
     state 페이로드의 errors 배열을 emergency_log 테이블에 반영한다.
 
@@ -340,11 +357,24 @@ def _handle_errors(
       3) errorType 이 DB Enum(_VALID_EMERGENCY_REASONS) 에 없으면 INSERT 하지 않는다.
       4) 동일 robot/reason 의 미해결(resolved_at IS NULL) 로그가 이미 존재하면
          중복 INSERT 하지 않는다. (state 토픽이 1초에 여러 번 들어와도 단일 인시던트로 유지)
+
+    Returns:
+        {
+          "new_emergencies":      [{"reason", "task_id", "description"}, ...],
+          "resolved_emergencies": [{"reason", "emergency_log_id"}, ...],
+        }
+        이번 메시지에서 새로 발생/해제된 emergency 만 담는다.
+        후속 단계(태스크 중단/재할당/정상 복귀)의 트리거로 사용한다.
+        DB 커밋 성공 후에만 실제 후속 처리를 수행해야 한다.
     """
+    # 이번 메시지로 인해 새로 추가/해제된 emergency 를 caller 에게 알리기 위한 결과 컨테이너.
+    # 트랜잭션 중에는 정보만 모으고, commit 성공 후 외부 부수효과(재할당)에 활용한다.
+    result: dict = {"new_emergencies": [], "resolved_emergencies": []}
+
     robot = db.query(Robot).filter(Robot.robot_code == robot_code).first()
     if robot is None:
         # 미등록 로봇의 에러는 FK 위반 회피를 위해 건너뛴다.
-        return
+        return result
 
     # ── (1) errors 비어있음 → 미해결 로그 자동 해결 ────────────────────────────
     # 로봇이 더 이상 에러를 보고하지 않는다 = 장애가 해소됐다고 간주한다.
@@ -373,7 +403,12 @@ def _handle_errors(
                     "[state] emergency_log 자동 해결 | id=%d robot=%s reason=%s",
                     log_id, robot_code, reason,
                 )
-        return
+                # emergency 해제를 caller 에게 통지 (정상 흐름 복귀 트리거).
+                result["resolved_emergencies"].append({
+                    "reason": reason,
+                    "emergency_log_id": log_id,
+                })
+        return result
 
     for err in errors:
         error_level       = err.get("errorLevel")
@@ -427,6 +462,16 @@ def _handle_errors(
             "[state] emergency_log INSERT | robot=%s reason=%s task_id=%s desc=%s",
             robot_code, error_type, err_task_id, error_description,
         )
+        # 신규 FATAL emergency 발생을 caller 에게 통지.
+        # 같은 reason 의 미해결 로그가 이미 있던 경우는 continue 로 건너뛰어
+        # 이 지점에 도달하지 않으므로, 여기 담기는 항목은 "이번 메시지로 새로 발생한" 인시던트만 포함된다.
+        result["new_emergencies"].append({
+            "reason":      error_type,
+            "task_id":     err_task_id,
+            "description": error_description,
+        })
+
+    return result
 
 
 def _mark_task_in_progress(db, task_id: int) -> None:
