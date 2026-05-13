@@ -13,6 +13,10 @@
 #include "stm32f4xx_hal.h"
 #include <stdint.h>
 
+#define SERVO1_REVERSED  0U
+#define SERVO2_REVERSED  1U
+#define SERVO_MAX_DEG    90U
+
 void servo_set_us(uint8_t servo_id, uint16_t pulse_us);
 void servo_set_angle(uint8_t servo_id, uint8_t angle);
 
