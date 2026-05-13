@@ -80,6 +80,30 @@ class TaskQueue:
                 record_id=record_id,
             ))
 
+    # ── emergency 재할당용 큐 앞단 삽입 ─────────────────────────────
+    # 큐 자료구조는 그대로 list 이지만 aging-min-priority 정책상
+    # enqueued_at 을 매우 작은 값(0.0)으로 넣으면 effective_priority 가 크게
+    # 음수가 되어 다음 dequeue 에서 가장 먼저 선택된다. → "큐 앞단" 의미가 자연 표현됨.
+    async def enqueue_front_entry(self, record_id: int) -> None:
+        """emergency 영향 로봇의 입차 태스크를 즉시 재배정 대상으로 큐 앞단에 넣는다."""
+        async with self._lock:
+            self._items.append(QueuedTask(
+                base_priority=BASE_PRIORITY_ENTRY,
+                enqueued_at=0.0,
+                task_type="entry",
+                record_id=record_id,
+            ))
+
+    async def enqueue_front_exit(self, record_id: int) -> None:
+        """emergency 영향 로봇의 출차 태스크를 즉시 재배정 대상으로 큐 앞단에 넣는다."""
+        async with self._lock:
+            self._items.append(QueuedTask(
+                base_priority=BASE_PRIORITY_EXIT,
+                enqueued_at=0.0,
+                task_type="exit",
+                record_id=record_id,
+            ))
+
     # ── 추출 ──────────────────────────────────────────────────────────────────
 
     async def dequeue_by_aging(self) -> QueuedTask | None:
@@ -127,6 +151,15 @@ class RobotQueueManager:
     async def enqueue_exit(self, robot_code: str, record_id: int) -> None:
         """특정 로봇의 큐에 출차 태스크를 등록한다. 입차보다 높은 우선순위로 처리된다."""
         await self._get_or_create(robot_code).enqueue_exit(record_id)
+
+    # emergency 재할당 — 큐 앞단 삽입 진입점
+    async def enqueue_front_entry(self, robot_code: str, record_id: int) -> None:
+        """입차 태스크를 영향 로봇 큐 앞단에 등록한다 (재할당용)."""
+        await self._get_or_create(robot_code).enqueue_front_entry(record_id)
+
+    async def enqueue_front_exit(self, robot_code: str, record_id: int) -> None:
+        """출차 태스크를 영향 로봇 큐 앞단에 등록한다 (재할당용)."""
+        await self._get_or_create(robot_code).enqueue_front_exit(record_id)
 
     def get_queue(self, robot_code: str) -> TaskQueue | None:
         """로봇의 큐를 반환한다. 큐가 없으면 None을 반환한다."""
