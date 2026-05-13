@@ -1,0 +1,71 @@
+{
+  "headerId": 1,
+  "timestamp": "2026-05-13T12:00:00.000Z",
+  "version": "2.0.0",
+  "manufacturer": "apro",
+  "serialNumber": "robot1",
+
+  "orderId": "550e8400-e29b-41d4-a716-446655440000",
+  "orderUpdateId": 0,
+
+  "taskId": 3,
+  "taskType": "move",
+  "destination": "slot",
+  "seq": 1,
+
+  "nodes": [
+    {
+      "nodeId": "3",
+      "sequenceId": 1,
+      "released": true,
+      "nodePosition": {
+        "x": 1.2,
+        "y": 3.4,
+        "theta": null,
+        "mapId": "apro_map"
+      },
+      "actions": []
+    },
+    {
+      "nodeId": "7",
+      "sequenceId": 3,
+      "released": true,
+      "nodePosition": {
+        "x": 5.6,
+        "y": 7.8,
+        "theta": null,
+        "mapId": "apro_map"
+      },
+      "actions": []
+    }
+  ],
+  "edges": [
+    {
+      "edgeId": "3_7",
+      "sequenceId": 2,
+      "released": true,
+      "startNodeId": "3",
+      "endNodeId": "7",
+      "maxSpeed": null,
+      "actions": [
+        {
+          "actionId": "550e8400-e29b-41d4-a716-446655440001",
+          "actionType": "setMotionMode",
+          "blockingType": "HARD",
+          "actionParameters": [
+            { "key": "mode", "value": "reverse" }
+          ]
+        }
+      ]
+    },
+    {
+      "edgeId": "7_11",
+      "sequenceId": 4,
+      "released": true,
+      "startNodeId": "7",
+      "endNodeId": "11",
+      "maxSpeed": null,
+      "actions": []
+    }
+  ]
+}

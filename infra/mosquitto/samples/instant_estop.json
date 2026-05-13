@@ -1,0 +1,15 @@
+{
+  "headerId": 1,
+  "timestamp": "2026-05-13T12:00:00.000Z",
+  "version": "2.0.0",
+  "manufacturer": "apro",
+  "serialNumber": "robot1",
+  "instantActions": [
+    {
+      "actionId": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+      "actionType": "startPause",
+      "blockingType": "HARD",
+      "actionParameters": []
+    }
+  ]
+}
