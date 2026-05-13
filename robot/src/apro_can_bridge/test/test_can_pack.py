@@ -38,6 +38,7 @@ def test_0x100_clamp_range():
     assert payload.hex() == 'ff7f' + '0080' + '0000' + '00' + '00'
 
 
+
 # ----- 0x200 FB_WHEEL_OMEGA -----
 
 def test_0x200_unpack_basic():
