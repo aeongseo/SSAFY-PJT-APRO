@@ -49,6 +49,8 @@ def test_plan_entry_tasks_creates_four_tasks(mock_find):
 
     # _get_robot_current_node: 태스크 없음 → STANDBY_NODE
     db.query.return_value.filter.return_value.order_by.return_value.first.return_value = None
+    # _next_seq_start: 신규 record → max(seq)=NULL → 시작 1
+    db.query.return_value.filter.return_value.scalar.return_value = None
 
     entry_path = [{"apriltag_id": STANDBY_NODE}, {"apriltag_id": ENTRY_NODE}]
     slot_path  = [{"apriltag_id": ENTRY_NODE}, {"apriltag_id": 3}]
@@ -97,6 +99,8 @@ def test_plan_exit_tasks_creates_four_tasks(mock_find):
     db.query.return_value.filter.return_value.first.side_effect = [mock_record, mock_slot]
     # _get_robot_current_node (.filter().order_by().first())
     db.query.return_value.filter.return_value.order_by.return_value.first.return_value = None
+    # _next_seq_start: 신규 record → max(seq)=NULL → 시작 1
+    db.query.return_value.filter.return_value.scalar.return_value = None
 
     slot_path = [{"apriltag_id": 7}, {"apriltag_id": EXIT_NODE}]
     mock_find.return_value = (slot_path, 0.0)
