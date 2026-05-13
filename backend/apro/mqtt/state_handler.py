@@ -199,8 +199,6 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
         emit_robot_status_changed_threadsafe(app, rid, new_status, current_task_id)
 
     # ── emergency 발생/해제 감지 로그 ───────────────────────────────────
-    # 실제 후속 처리(태스크 중단·경로 재할당·정상 복귀)는 다음 스텝에서 이 hook 자리에 연결한다.
-    # 지금 단계에서는 트랜잭션이 정상 commit 된 뒤에 "감지됨" 사실만 가시화한다.
     for ev in emergency_result["new_emergencies"]:
         logger.warning(
             "[state→emergency] 신규 발생 감지 | robot=%s reason=%s task_id=%s cancelled=%d",
@@ -228,7 +226,30 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
                 robot_code, snap["task_id"], len(snap["path"]),
             )
 
-    # Todo 4: DB 커밋 후 standby 태스크를 비동기로 발행한다.
+        # ── 영향받는 다른 로봇 식별 ────────────────────────────────────
+        # 장애 로봇의 path 와 노드가 겹치는 활성 move 태스크 보유 로봇을 찾는다.
+        # 식별은 commit 후 SELECT 만 수행하므로 새 세션을 열어 lifecycle 을 분리한다.
+        # 실제 경로 재계산 / 큐 앞단 삽입은 다음 스텝(Step 5) 에서 이 결과를 사용한다.
+        ident_db = SessionLocal()
+        try:
+            affected_robots = _identify_affected_robots(
+                ident_db, robot_code, cancelled_task_snapshots,
+            )
+        finally:
+            ident_db.close()
+
+        if affected_robots:
+            logger.warning(
+                "[state→emergency] 영향 로봇 식별 | failed=%s affected=%s",
+                robot_code, affected_robots,
+            )
+        else:
+            logger.info(
+                "[state→emergency] 영향 로봇 없음 | failed=%s",
+                robot_code,
+            )
+
+    # DB 커밋 후 standby 태스크를 비동기로 발행한다.
     # run_in_executor 스레드에서 async publish를 호출하기 위해 run_coroutine_threadsafe를 사용한다.
     if standby_info is not None:
         loop = getattr(app.state, "loop", None)
@@ -498,6 +519,73 @@ def _handle_errors(
         })
 
     return result
+
+
+def _identify_affected_robots(
+    db,
+    failed_robot_code: str,
+    cancelled_snapshots: list[dict],
+) -> list[str]:
+    """
+    장애 로봇의 cancel 된 move 경로와 노드가 겹치는 다른 로봇을 식별한다.
+
+    "영향받음" 기준:
+      - 장애 로봇이 아닌 다른 로봇
+      - pending 또는 in_progress 상태의 move 태스크를 보유
+      - 그 태스크 path 의 apriltag_id 집합이 장애 로봇의 cancel 된 path 노드 집합과
+        하나라도 교집합을 가짐
+
+    Why path 교집합인가:
+      장애 로봇이 점유하려던 코리도를 함께 쓰던 로봇은 (a) 예약이 풀린 뒤 더 짧은
+      경로가 가능하거나, (b) 장애 로봇이 물리적으로 멈춰선 노드를 우회해야 한다.
+      어느 쪽이든 path 가 겹치는 로봇이 재계산 후보다.
+
+    Returns:
+        영향받는 다른 로봇의 robot_code 리스트 (중복 없음).
+        cancel 된 move 경로가 없거나 겹치는 로봇이 없으면 빈 리스트.
+    """
+    # 장애 로봇이 점유하려던 노드 집합. move 가 아닌 항목 / path 없는 항목은 제외.
+    failed_nodes: set[int] = set()
+    for snap in cancelled_snapshots:
+        if snap["task_type"] != "move" or not snap["path"]:
+            continue
+        for node in snap["path"]:
+            failed_nodes.add(node["apriltag_id"])
+
+    if not failed_nodes:
+        return []
+
+    # 다른 로봇의 활성 move 태스크 후보를 모두 가져온 뒤, Python 측에서 경로 교집합 판정.
+    # path 가 JSON 컬럼이라 DB 단에서 노드 검색이 까다로워 in-memory 필터링을 택한다.
+    # 활성 태스크 규모는 로봇 수 × 4 정도이므로 비용은 무시 가능.
+    failed_robot = (
+        db.query(Robot).filter(Robot.robot_code == failed_robot_code).first()
+    )
+    if failed_robot is None:
+        return []
+
+    candidate_tasks = (
+        db.query(RobotTask)
+        .filter(
+            RobotTask.robot_id != failed_robot.id,
+            RobotTask.task_type == "move",
+            RobotTask.status.in_(["pending", "in_progress"]),
+            RobotTask.path.isnot(None),
+        )
+        .all()
+    )
+
+    affected: dict[int, str] = {}
+    for task in candidate_tasks:
+        path_nodes = {n["apriltag_id"] for n in (task.path or [])}
+        if path_nodes & failed_nodes:
+            # robot_id 별로 한 번만 등록. robot_code 는 추가 조회 필요.
+            if task.robot_id not in affected:
+                robot = db.query(Robot).filter(Robot.id == task.robot_id).first()
+                if robot is not None:
+                    affected[task.robot_id] = robot.robot_code
+
+    return list(affected.values())
 
 
 def _cancel_active_tasks_on_emergency(
