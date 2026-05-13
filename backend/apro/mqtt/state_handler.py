@@ -26,6 +26,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from database import SessionLocal
 from graph.pathfinder import find_path_without_conflict
 from models.emergency_log import EmergencyLog
+from models.parking_record import ParkingRecord
 from models.robot import Robot
 from models.robot_location_log import RobotLocationLog
 from models.robot_task import RobotTask
@@ -229,7 +230,6 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
         # ── 영향받는 다른 로봇 식별 ────────────────────────────────────
         # 장애 로봇의 path 와 노드가 겹치는 활성 move 태스크 보유 로봇을 찾는다.
         # 식별은 commit 후 SELECT 만 수행하므로 새 세션을 열어 lifecycle 을 분리한다.
-        # 실제 경로 재계산 / 큐 앞단 삽입은 다음 스텝(Step 5) 에서 이 결과를 사용한다.
         ident_db = SessionLocal()
         try:
             affected_robots = _identify_affected_robots(
@@ -243,6 +243,27 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
                 "[state→emergency] 영향 로봇 식별 | failed=%s affected=%s",
                 robot_code, affected_robots,
             )
+            # ── 영향 로봇 재할당 (cancel + 예약 해제 + 큐 앞단 삽입) ──
+            # dispatcher 가 큐에서 다시 꺼낼 때 _assign_entry/_assign_exit 가
+            # find_path_without_conflict 로 최신 예약 상태 기반 경로를 재계산하므로
+            # 여기서 직접 경로를 계산할 필요는 없다 — 재진입만 시켜 두면 된다.
+            rqm = getattr(app.state, "robot_queue_manager", None)
+            loop = getattr(app.state, "loop", None)
+            for affected_code in affected_robots:
+                plan = _reassign_affected_robot(app, affected_code, msg_timestamp)
+                if not plan or rqm is None or loop is None or not loop.is_running():
+                    continue
+                for kind, rec_id in plan:
+                    coro = (
+                        rqm.enqueue_front_entry(affected_code, rec_id)
+                        if kind == "entry"
+                        else rqm.enqueue_front_exit(affected_code, rec_id)
+                    )
+                    asyncio.run_coroutine_threadsafe(coro, loop)
+                    logger.warning(
+                        "[state→emergency] 영향 로봇 재큐잉(앞단) | robot=%s kind=%s record_id=%d",
+                        affected_code, kind, rec_id,
+                    )
         else:
             logger.info(
                 "[state→emergency] 영향 로봇 없음 | failed=%s",
@@ -519,6 +540,88 @@ def _handle_errors(
         })
 
     return result
+
+
+def _reassign_affected_robot(
+    app,
+    affected_robot_code: str,
+    at: datetime,
+) -> list[tuple[str, int]]:
+    """
+    영향 로봇 한 대의 활성 태스크를 cancel + 예약 해제하고,
+    재배정을 위해 (task_type, record_id) 리스트를 반환한다.
+
+    동작 순서:
+      1. 새 세션에서 해당 로봇의 pending/in_progress 태스크를 cancel (Step 2 헬퍼 재사용).
+      2. cancel 된 move 태스크의 Redis 예약을 release_path 로 해제 (Step 3 와 동일 패턴).
+      3. cancel 된 태스크가 가리키는 parking_record 들의 parking_status 로
+         "이 record 를 다시 entry 로 넣을지 / exit 로 넣을지" 분류한다.
+
+    Why parking_status 기반 분류:
+      RobotTask 만으로는 "원래 입차였는지 출차였는지" 단정이 어렵다 (entry/exit 둘 다
+      destination 으로 'slot' 을 가진 move 태스크가 있음). parking_record 의 상태가
+      도메인상 단일 권위(SoT).
+
+    Returns:
+        [(task_kind, record_id), ...]  task_kind ∈ {"entry","exit"}
+        활성 태스크가 없거나 분류 불가한 record 만 있으면 빈 리스트.
+    """
+    db = SessionLocal()
+    cancelled: list[dict] = []
+    try:
+        cancelled = _cancel_active_tasks_on_emergency(db, affected_robot_code, at)
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception(
+            "[state→emergency] 영향 로봇 cancel 실패 | robot=%s", affected_robot_code,
+        )
+        return []
+    finally:
+        db.close()
+
+    if not cancelled:
+        return []
+
+    # 예약 해제 (Step 3 와 동일 가드).
+    redis_client = app.state.redis
+    for snap in cancelled:
+        if snap["task_type"] != "move" or not snap["path"]:
+            continue
+        release_path(redis_client, affected_robot_code, snap["path"])
+        logger.info(
+            "[state→emergency] 영향 로봇 경로 예약 해제 | robot=%s task_id=%d",
+            affected_robot_code, snap["task_id"],
+        )
+
+    # record_id → task_kind 분류. 한 record 의 4개 태스크 중 어느 하나라도 cancel 됐다면
+    # 그 record 는 다시 큐에 1번만 등록되면 된다 (set 으로 중복 제거).
+    record_ids = {snap["record_id"] for snap in cancelled if snap["record_id"] is not None}
+    if not record_ids:
+        return []
+
+    classify_db = SessionLocal()
+    try:
+        records = (
+            classify_db.query(ParkingRecord)
+            .filter(ParkingRecord.id.in_(record_ids))
+            .all()
+        )
+        plan: list[tuple[str, int]] = []
+        for rec in records:
+            if rec.parking_status == "assigned":
+                plan.append(("entry", rec.id))
+            elif rec.parking_status == "retrieve_requested":
+                plan.append(("exit", rec.id))
+            else:
+                # parked/retrieved/unassigned → 활성 흐름 없음. 재할당 대상 아님.
+                logger.info(
+                    "[state→emergency] 재할당 제외 (parking_status=%s) | record_id=%d",
+                    rec.parking_status, rec.id,
+                )
+        return plan
+    finally:
+        classify_db.close()
 
 
 def _identify_affected_robots(
