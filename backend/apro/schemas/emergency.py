@@ -18,6 +18,7 @@ class EmergencyLogItem(BaseModel):
     id: int                                 # emergency_log.id
     robot_id: int                           # emergency_log.robot_id
     reason: EmergencyReason                 # 정지 사유 enum
+    description: Optional[str] = None       # 사람이 읽을 수 있는 상세 (VDA5050 errorDescription)
     task_id: Optional[int] = None           # 발생 당시 진행 중 태스크 (없으면 null)
     occurred_at: datetime                   # 사고 발생 시각 (ISO 8601 직렬화)
     resolved_at: Optional[datetime] = None  # 복구 시각 (미복구 시 null)

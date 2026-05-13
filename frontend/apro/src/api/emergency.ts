@@ -4,17 +4,32 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import type { EmergencyLogListResponse } from '@/types/api';
 
-export async function getEmergencyLogs(params?: {
-  robot_id?: number;
-  resolved?: boolean;
-  from?: string;
-  to?: string;
-}): Promise<EmergencyLogListResponse> {
-  const { data } = await api.get<EmergencyLogListResponse>('/emergency-logs', { params });
+export interface EmergencyLogsParams {
+  robot_id?: number | null;
+  // null = 미지정 (BE 에 쿼리 파라미터를 보내지 않음). boolean 은 명시 필터.
+  resolved?: boolean | null;
+  from?: string | null;
+  to?: string | null;
+}
+
+export async function getEmergencyLogs(
+  params?: EmergencyLogsParams,
+): Promise<EmergencyLogListResponse> {
+  // null·undefined 값은 BE 에 보내지 않는다. axios 가 null 을 그대로 직렬화해
+  // ?resolved=null 같은 쿼리스트링이 생기면 BE pydantic 이 bool 파싱에 실패한다.
+  const cleaned: Record<string, unknown> = {};
+  if (params) {
+    for (const [k, v] of Object.entries(params)) {
+      if (v !== null && v !== undefined) cleaned[k] = v;
+    }
+  }
+  const { data } = await api.get<EmergencyLogListResponse>('/emergency-logs', {
+    params: cleaned,
+  });
   return data;
 }
 
-export function useEmergencyLogs(params?: Parameters<typeof getEmergencyLogs>[0]) {
+export function useEmergencyLogs(params?: EmergencyLogsParams) {
   return useQuery({
     queryKey: ['emergency-logs', params],
     queryFn: () => getEmergencyLogs(params),

@@ -280,8 +280,9 @@ def _seed_robot_tasks(db) -> None:
             text(
                 "INSERT INTO robot_task "
                 "(robot_id, record_id, task_type, destination, seq, status, "
-                " started_at, completed_at) "
-                "VALUES (:rid, :recid, :ttype, :dest, :seq, :status, :started, :completed)"
+                " started_at, completed_at, order_update_id) "
+                "VALUES (:rid, :recid, :ttype, :dest, :seq, :status, "
+                ":started, :completed, 0)"
             ),
             {
                 "rid": robot_by_code[code],

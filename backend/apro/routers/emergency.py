@@ -83,6 +83,7 @@ def list_emergency_logs(
                 id=log.id,
                 robot_id=log.robot_id,
                 reason=log.reason,
+                description=log.description,
                 task_id=log.task_id,
                 occurred_at=log.occurred_at,
                 resolved_at=log.resolved_at,
