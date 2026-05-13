@@ -24,8 +24,8 @@
 #include "can.h"
 #include "dc_motor.h"
 #include "encoder.h"
+#include "lift.h"
 #include "mecanum.h"
-#include "servo.h"
 
 /* USER CODE END Includes */
 
@@ -130,6 +130,7 @@ int main(void)
 
 
   encoder_init();
+  lift_init();
   can_init();
 
   /* USER CODE END 2 */
@@ -140,7 +141,14 @@ int main(void)
   {
 
     can_process();
-    servo_process();
+
+    uint32_t now = HAL_GetTick();
+    static uint32_t last_lift_tick = 0U;
+    if ((now - last_lift_tick) >= 5U)
+    {
+      last_lift_tick = now;
+      lift_process();
+    }
 
     /* 엔코더 값을 갱신하고 각 바퀴 omega(rad/s)를 계산합니다. */
     encoder_poll();

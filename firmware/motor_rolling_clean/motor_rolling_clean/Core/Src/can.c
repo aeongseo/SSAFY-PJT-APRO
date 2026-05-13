@@ -1,8 +1,8 @@
 #include "can.h"
 #include "main.h"
 #include "encoder.h"
+#include "lift.h"
 #include "mecanum.h"
-#include "servo.h"
 
 extern CAN_HandleTypeDef hcan1;
 
@@ -216,16 +216,20 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
       break;
 
     case CAN_ID_CMD_LIFT:
-      if (rx_header.DLC >= 1U)
+    {
+      if (rx_header.DLC < 1U)
       {
-        /* 0x110: servo targets are ramped in servo_process(). */
-        servo_set_lift_target(1U, data[0]);
+        break;
       }
-      if (rx_header.DLC >= 2U)
-      {
-        servo_set_lift_target(2U, data[1]);
-      }
+
+      uint8_t s1 = data[0] ? LIFT_TARGET_MAX_DEG : 0U;
+      uint8_t s2 = (rx_header.DLC >= 2U) ?
+          (data[1] ? LIFT_TARGET_MAX_DEG : 0U) : s1;
+
+      lift_set_target(1U, s1);
+      lift_set_target(2U, s2);
       break;
+    }
 
     case CAN_ID_CMD_EMERGENCY:
       if (rx_header.DLC >= 1U)
