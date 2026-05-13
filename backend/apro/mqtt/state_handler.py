@@ -212,6 +212,22 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
             robot_code, ev["reason"], ev["emergency_log_id"],
         )
 
+    # ── cancel 된 move 태스크의 Redis 예약 해제 ────────────────────────
+    # cancel 만으로는 Redis 예약이 남아 다른 로봇의 경로 계획에 충돌로 잡힌다.
+    # commit 성공 이후에 호출해야 "DB 미반영 / 예약만 해제" 분기를 막을 수 있다.
+    # release_path() 는 동일 robot 의 예약만 제거하므로 중복 호출에도 안전(no-op).
+    if cancelled_task_snapshots:
+        redis_client = app.state.redis
+        for snap in cancelled_task_snapshots:
+            # lift/lower 는 path 가 None → release_path 내부 for 루프에서 TypeError 발생하므로 건너뛴다.
+            if snap["task_type"] != "move" or not snap["path"]:
+                continue
+            release_path(redis_client, robot_code, snap["path"])
+            logger.info(
+                "[state→emergency] 경로 예약 해제 | robot=%s task_id=%d nodes=%d",
+                robot_code, snap["task_id"], len(snap["path"]),
+            )
+
     # Todo 4: DB 커밋 후 standby 태스크를 비동기로 발행한다.
     # run_in_executor 스레드에서 async publish를 호출하기 위해 run_coroutine_threadsafe를 사용한다.
     if standby_info is not None:
