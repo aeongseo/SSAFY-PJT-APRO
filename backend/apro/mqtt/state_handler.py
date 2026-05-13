@@ -137,6 +137,9 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
     # 이번 메시지에서 새로 발생/해제된 emergency 정보.
     # 트랜잭션 중에는 정보만 수집하고, commit 성공 후 후속 처리(태스크 중단/재할당/복귀)를 실행한다.
     emergency_result: dict = {"new_emergencies": [], "resolved_emergencies": []}
+    # emergency 로 인해 이번 트랜잭션에서 cancel 된 태스크 스냅샷.
+    # commit 후 release_path() 와 영향 로봇 재할당 단계에서 사용한다.
+    cancelled_task_snapshots: list[dict] = []
     try:
         status_change = _update_robot_status(db, robot_code, robot_status)
 
@@ -170,6 +173,13 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
         # 같은 트랜잭션에 묶여 있어 위 작업이 롤백되면 함께 롤백된다.
         emergency_result = _handle_errors(db, robot_code, errors, msg_timestamp)
 
+        # 신규 emergency 가 감지되면 같은 트랜잭션 안에서 진행/대기 태스크를 cancel.
+        # emergency_log INSERT 와 task cancel 이 원자적으로 함께 반영되도록 commit 이전에 수행한다.
+        if emergency_result["new_emergencies"]:
+            cancelled_task_snapshots = _cancel_active_tasks_on_emergency(
+                db, robot_code, msg_timestamp,
+            )
+
         db.commit()
     except Exception:
         db.rollback()
@@ -193,8 +203,8 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
     # 지금 단계에서는 트랜잭션이 정상 commit 된 뒤에 "감지됨" 사실만 가시화한다.
     for ev in emergency_result["new_emergencies"]:
         logger.warning(
-            "[state→emergency] 신규 발생 감지 | robot=%s reason=%s task_id=%s",
-            robot_code, ev["reason"], ev["task_id"],
+            "[state→emergency] 신규 발생 감지 | robot=%s reason=%s task_id=%s cancelled=%d",
+            robot_code, ev["reason"], ev["task_id"], len(cancelled_task_snapshots),
         )
     for ev in emergency_result["resolved_emergencies"]:
         logger.info(
@@ -472,6 +482,64 @@ def _handle_errors(
         })
 
     return result
+
+
+def _cancel_active_tasks_on_emergency(
+    db,
+    robot_code: str,
+    at: datetime,
+) -> list[dict]:
+    """
+    emergency 발생 시 해당 로봇의 진행 중/대기 중 태스크를 모두 cancel 한다.
+
+    동작 규칙:
+      - 대상: `pending` 또는 `in_progress` 상태의 RobotTask (해당 robot_code).
+      - status → 'cancelled', completed_at → 메시지 timestamp.
+      - server-only cancel: 로봇에 cancelOrder/instantAction 등 회수 명령을 보내지 않는다.
+        (이슈 251 정책 — 로봇은 이미 estop 으로 멈춰 있으므로 서버 측 추적만 중단)
+      - 이미 종료된 태스크(done/cancelled)는 건드리지 않는다.
+
+    Returns:
+        cancel 된 태스크의 정보 리스트.
+        다음 단계(release_path / 재할당)에서 사용하기 위해 path 까지 함께 반환한다.
+        형식: [{"task_id", "task_type", "destination", "record_id", "path"}, ...]
+    """
+    robot = db.query(Robot).filter(Robot.robot_code == robot_code).first()
+    if robot is None:
+        return []
+
+    # status_log/order 추적용으로 cancel 직전 스냅샷을 먼저 확보한다.
+    # 같은 트랜잭션 안에서 UPDATE 후 SELECT 하면 SQLAlchemy identity map 영향으로
+    # 직관과 다른 결과가 나올 수 있어 SELECT → UPDATE 순서로 처리한다.
+    targets = (
+        db.query(RobotTask)
+        .filter(
+            RobotTask.robot_id == robot.id,
+            RobotTask.status.in_(["pending", "in_progress"]),
+        )
+        .order_by(RobotTask.id.asc())
+        .all()
+    )
+    if not targets:
+        return []
+
+    snapshots: list[dict] = []
+    for task in targets:
+        snapshots.append({
+            "task_id":     task.id,
+            "task_type":   task.task_type,
+            "destination": task.destination,
+            "record_id":   task.record_id,
+            "path":        task.path,
+        })
+        task.status       = "cancelled"
+        task.completed_at = at
+        logger.warning(
+            "[state→emergency] 태스크 cancel | robot=%s task_id=%d type=%s seq=%s",
+            robot_code, task.id, task.task_type, task.seq,
+        )
+
+    return snapshots
 
 
 def _mark_task_in_progress(db, task_id: int) -> None:
