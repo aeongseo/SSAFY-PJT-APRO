@@ -1,0 +1,16 @@
+mqtt_client_node:
+  ros__parameters:
+    # MQTT broker (S14P31A109-118 결정사항)
+    # PoC: anonymous, QoS per topic. broker host는 BE 팀 확정 후 launch arg로 override.
+    broker_host: "k14a109.p.ssafy.io"   # 잠정 — BE 팀 확정 후 수정
+    broker_port: 1883
+    keepalive_sec: 30                    # broker는 1.5 × keepalive 후 LWT 발행
+
+    # Robot identity
+    robot_code: "robot1"                 # robot1 / robot2 (serialNumber)
+
+    # Topic 발행 주기
+    state_publish_hz: 1.0                # 8-1 state 1Hz 주기 (이벤트 시 즉시 추가 publish)
+
+    # Map
+    default_map_id: ""                   # 서버가 명시한 mapId를 그대로 publish (Q11 label)

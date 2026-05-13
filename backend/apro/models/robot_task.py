@@ -1,9 +1,17 @@
-from sqlalchemy import Column, Integer, String, Enum, JSON, ForeignKey, DateTime
+from sqlalchemy import Column, Integer, String, Enum, JSON, ForeignKey, DateTime, UniqueConstraint
 from sqlalchemy.sql import func
 from models.base import Base
 
 class RobotTask(Base):
     __tablename__ = "robot_task"
+
+    # (record_id, seq) 복합 UNIQUE.
+    # 한 주차 기록(record_id)에 대해 동일 seq 의 태스크가 두 번 생성되는 것을
+    # DB 레벨에서 차단한다. record_id 가 NULL 인 standby 태스크는 Postgres 기본
+    # 동작상 NULL 끼리 충돌하지 않으므로 영향 없다.
+    __table_args__ = (
+        UniqueConstraint("record_id", "seq", name="uq_robot_task_record_seq"),
+    )
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     robot_id = Column(Integer, ForeignKey("robot.id"), nullable=False)

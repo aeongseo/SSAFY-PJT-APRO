@@ -4,21 +4,10 @@
 import { useNavigate } from 'react-router-dom';
 
 import { useRobots } from '@/api/robot';
+import { ROBOT_STATUS_META } from '@/constants/robotStatus';
 import { useRobotStatus } from '@/hooks/useRobotStatus';
 import { usePairCarrying } from '@/hooks/usePairCarrying';
-import type { RobotListItem, RobotStatus } from '@/types/api';
-
-const STATUS_LABEL: Record<RobotStatus, { label: string; color: string }> = {
-  idle: { label: '대기', color: 'text-zinc-300' },
-  moving: { label: '이동중', color: 'text-sky-400' },
-  moving_done: { label: '이동완료', color: 'text-sky-300' },
-  lifting: { label: '리프트중', color: 'text-amber-400' },
-  lifting_done: { label: '리프트완료', color: 'text-amber-300' },
-  lowering: { label: '하강중', color: 'text-amber-400' },
-  lowering_done: { label: '하강완료', color: 'text-amber-300' },
-  estop: { label: '비상정지', color: 'text-rose-400' },
-  offline: { label: '오프라인', color: 'text-zinc-500' },
-};
+import type { RobotListItem } from '@/types/api';
 
 export default function RobotsPage() {
   const robotsQuery = useRobots();
@@ -62,7 +51,7 @@ export default function RobotsPage() {
 function RobotCard({ robot, onClick }: { robot: RobotListItem; onClick: () => void }) {
   const liveStatus = useRobotStatus(robot.robot_id);
   const currentStatus = liveStatus?.status ?? robot.status;
-  const status = STATUS_LABEL[currentStatus];
+  const status = ROBOT_STATUS_META[currentStatus];
   const carrying = usePairCarrying(currentStatus);
 
   return (
@@ -75,7 +64,7 @@ function RobotCard({ robot, onClick }: { robot: RobotListItem; onClick: () => vo
         <span className="text-xs text-zinc-500 tabular-nums">#{robot.robot_id}</span>
       </div>
       <div className="flex items-center justify-between">
-        <span className={`text-sm font-semibold ${status.color}`}>{status.label}</span>
+        <span className={`text-sm font-semibold ${status.text}`}>{status.label}</span>
         {carrying && (
           <span className="text-xs text-amber-300 bg-amber-400/10 px-2 py-0.5 rounded-full">
             🚗 운반중

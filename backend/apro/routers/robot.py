@@ -16,6 +16,7 @@ from models.robot_location_log import RobotLocationLog
 from models.robot_task import RobotTask
 from mqtt.publisher import publish_instant_action
 from schemas.enums import RobotStatus
+from models.robot_status_log import RobotStatusLog
 from schemas.robot import (
     CurrentTask,
     EstopRequest,
@@ -23,10 +24,14 @@ from schemas.robot import (
     LastLocation,
     ResumeResponse,
     RobotDetailResponse,
+    RobotHistoryItem,
+    RobotHistoryResponse,
     RobotItem,
     RobotListResponse,
 )
 from services.events import emit_robot_status_changed_async
+from services.status_log import insert_status_log
+from datetime import datetime, timezone
 from sqlalchemy.sql import func
 from vda5050.instant_action import build_estop_payload, build_resume_payload
 from vda5050.order_builder import next_header_id
@@ -206,6 +211,15 @@ async def estop_robot(
     db.add(emergency)
     robot.status = "estop"
 
+    # 상태 변경을 시계열 로그에도 적재.
+    insert_status_log(
+        db,
+        robot_id=robot.id,
+        status="estop",
+        task_id=in_progress_task.id if in_progress_task else None,
+        at=datetime.now(timezone.utc),
+    )
+
     try:
         db.flush()  # emergency.id 를 확보 (로그용)
     except Exception:
@@ -296,6 +310,15 @@ async def resume_robot(
     # 그 시점에 state_handler 가 정확한 값으로 덮어쓴다.
     robot.status = "idle"
 
+    # 상태 변경을 시계열 로그에도 적재.
+    insert_status_log(
+        db,
+        robot_id=robot.id,
+        status="idle",
+        task_id=None,
+        at=datetime.now(timezone.utc),
+    )
+
     # ── 5) 미해결 manual_stop emergency_log 닫기 ─────────────────────────────
     # state_handler 의 자동 해소 로직은 manual_stop 을 일부러 제외한다 (커밋 2bfa42c).
     # resume API 가 해제 트리거이므로 여기서 resolved_at 을 채운다.
@@ -319,3 +342,40 @@ async def resume_robot(
     await emit_robot_status_changed_async(request.app, robot.id, "idle", None)
 
     return ResumeResponse(robot_id=robot.id, status="idle")
+
+
+# ── 상태 이력 조회 ────────────────────────────────────────────────────────────
+
+@router.get("/{robot_id}/history", response_model=RobotHistoryResponse)
+def get_robot_history(
+    robot_id: int,
+    from_: Optional[datetime] = Query(None, alias="from", description="시작 시각 (ISO 8601)"),
+    to: Optional[datetime] = Query(None, description="종료 시각 (ISO 8601)"),
+    limit: int = Query(100, ge=1, le=1000, description="최대 반환 건수"),
+    db: Session = Depends(get_db),
+):
+    """로봇 상태 시계열 이력 조회.
+
+    robot_status_log 의 row 를 시간순(오래된 것부터) 으로 반환한다.
+    프론트는 필요 시 역순 정렬 후 타임라인에 표시한다.
+    """
+    if not db.query(Robot.id).filter(Robot.id == robot_id).first():
+        raise HTTPException(status_code=404, detail="해당 ID의 로봇을 찾을 수 없습니다.")
+
+    query = db.query(RobotStatusLog).filter(RobotStatusLog.robot_id == robot_id)
+    if from_:
+        query = query.filter(RobotStatusLog.time >= from_)
+    if to:
+        query = query.filter(RobotStatusLog.time <= to)
+
+    rows = query.order_by(RobotStatusLog.time.asc()).limit(limit).all()
+
+    items = [
+        RobotHistoryItem(
+            time=r.time,
+            status=r.status,
+            task_id=r.task_id,
+        )
+        for r in rows
+    ]
+    return RobotHistoryResponse(robot_id=robot_id, items=items)
