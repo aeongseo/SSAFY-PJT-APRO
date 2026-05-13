@@ -95,9 +95,13 @@ def get_record(record_id: int, db: Session = Depends(get_db)):
     task_items = [
         RecordTaskItem(
             task_id=t.id,
+            robot_id=t.robot_id,
             task_type=t.task_type,
-            status=t.status,
+            destination=t.destination,
             seq=t.seq,
+            status=t.status,
+            started_at=t.started_at,
+            completed_at=t.completed_at,
         )
         for t in tasks
     ]

@@ -18,10 +18,16 @@ class RecordListResponse(BaseModel):
 
 
 class RecordTaskItem(BaseModel):
+    """주차 기록 상세에 포함되는 연관 태스크 한 건."""
+
     task_id: int
-    task_type: TaskType
-    status: TaskStatus
+    robot_id: int                          # 어떤 로봇이 수행했는지 식별
+    task_type: TaskType                    # move | lift | lower
+    destination: Optional[str] = None      # entry | slot | exit | standby (move 일 때만)
     seq: int
+    status: TaskStatus                     # pending | in_progress | done | cancelled
+    started_at: Optional[datetime] = None  # 미시작 시 null
+    completed_at: Optional[datetime] = None  # 미완료 시 null
 
 
 class RecordDetailResponse(BaseModel):

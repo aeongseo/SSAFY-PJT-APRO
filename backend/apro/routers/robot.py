@@ -106,6 +106,7 @@ def get_robot(robot_id: int, db: Session = Depends(get_db)):
             task_id=in_progress_task.id,
             task_type=in_progress_task.task_type,
             destination=in_progress_task.destination,
+            seq=in_progress_task.seq,
             status=in_progress_task.status,
         )
     else:
