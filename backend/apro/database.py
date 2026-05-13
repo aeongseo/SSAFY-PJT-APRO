@@ -28,6 +28,10 @@ SessionLocal = sessionmaker(bind=engine)
 # 운영/스테이징/로컬에서 다른 값을 쓰려면 env로 덮어쓴다.
 LOCATION_LOG_RETENTION_DAYS = int(os.getenv("LOCATION_LOG_RETENTION_DAYS", "30"))
 
+# robot_status_log retention 기간 (일). 기본 90일.
+# 위치 로그보다 행 증가 속도가 훨씬 느려 더 길게 보관한다.
+STATUS_LOG_RETENTION_DAYS = int(os.getenv("STATUS_LOG_RETENTION_DAYS", "90"))
+
 def init_db():
     """테이블 생성 (초기화 시 사용).
 
@@ -79,6 +83,53 @@ def init_db():
         except Exception:
             logger.exception("[init_db] add_retention_policy 실패")
             raise
+
+        # robot_status_log 도 동일 패턴으로 hypertable + retention.
+        try:
+            conn.execute(
+                text(
+                    "SELECT create_hypertable("
+                    "'robot_status_log', 'time', "
+                    "if_not_exists => TRUE)"
+                )
+            )
+        except Exception:
+            logger.exception("[init_db] create_hypertable(robot_status_log) 실패")
+            raise
+
+        try:
+            conn.execute(
+                text(
+                    "SELECT add_retention_policy("
+                    "'robot_status_log', "
+                    "make_interval(days => :days), "
+                    "if_not_exists => TRUE)"
+                ),
+                {"days": STATUS_LOG_RETENTION_DAYS},
+            )
+        except Exception:
+            logger.exception("[init_db] add_retention_policy(robot_status_log) 실패")
+            raise
+
+        # 부트스트랩 INSERT — 시계열 테이블이 처음 만들어졌거나 기존 환경에 동기화가 끊겼을 때
+        # 현재 robot.status 를 한 행씩 적재해 /history 응답이 최소 1건은 보장되도록 한다.
+        # ON CONFLICT DO NOTHING 으로 이미 같은 시각의 행이 있으면 silent 통과.
+        # (현재 시각으로 들어가므로 일반 운영 중 INSERT 와 시간 충돌은 거의 없음.)
+        try:
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO robot_status_log (time, robot_id, status, task_id)
+                    SELECT now(), id, status::text, NULL
+                    FROM robot
+                    ON CONFLICT (time, robot_id) DO NOTHING
+                    """
+                )
+            )
+        except Exception:
+            logger.exception("[init_db] robot_status_log 부트스트랩 INSERT 실패")
+            # 실패해도 앱은 기동돼야 한다 (history 가 비어있는 것 정도는 허용).
+            # raise 하지 않고 경고만 남김.
 
 def get_db():
     db = SessionLocal()

@@ -1,10 +1,11 @@
 """로봇 조회/제어 API 요청·응답 스키마.
 
 포함 API:
-  - 3-1 GET  /api/v1/robots                 (RobotListResponse)
-  - 3-2 GET  /api/v1/robots/{robot_id}      (RobotDetailResponse)
+  - 3-1 GET  /api/v1/robots                  (RobotListResponse)
+  - 3-2 GET  /api/v1/robots/{robot_id}       (RobotDetailResponse)
   - 3-3 POST /api/v1/robots/{robot_id}/estop  (EstopRequest / EstopResponse)
   - 3-4 POST /api/v1/robots/{robot_id}/resume (ResumeRequest / ResumeResponse)
+  - GET /api/v1/robots/{robot_id}/history    (RobotHistoryResponse)
 """
 from datetime import datetime
 from typing import Any, Dict, List, Literal, Optional, Union
@@ -117,3 +118,27 @@ class ResumeResponse(BaseModel):
 
     robot_id: int
     status: Literal["idle"]
+
+
+# ── 상태 이력 (GET /api/v1/robots/{robot_id}/history) ──────────────────────────
+
+class RobotHistoryItem(BaseModel):
+    """robot_status_log 의 단일 행을 응답용으로 노출.
+
+    FE 의 RobotHistoryItem 타입과 1:1 대응한다.
+    """
+
+    time: datetime
+    status: RobotStatus
+    task_id: Optional[int] = None
+
+
+class RobotHistoryResponse(BaseModel):
+    """GET /api/v1/robots/{robot_id}/history 응답.
+
+    items 는 BE 가 시간순(오래된 것부터)으로 정렬해 반환한다.
+    프론트에서 필요하면 추가로 정렬할 수 있다.
+    """
+
+    robot_id: int
+    items: List[RobotHistoryItem]
