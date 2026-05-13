@@ -200,10 +200,17 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
         emit_robot_status_changed_threadsafe(app, rid, new_status, current_task_id)
 
     # ── emergency 발생/해제 감지 로그 ───────────────────────────────────
+    # 사이클 요약 로그용 카운터. 처리 끝에 한 줄로 모아 찍는다.
+    affected_codes: list[str] = []
+    resumed_records: list[tuple[str, int]] = []
+    recovery_action: str = "none"  # "resume" | "standby" | "none"
+
     for ev in emergency_result["new_emergencies"]:
+        # 발생/해제 로그를 emergency_log_id 로 짝지어 grep 할 수 있게 incident id 노출.
         logger.warning(
-            "[state→emergency] 신규 발생 감지 | robot=%s reason=%s task_id=%s cancelled=%d",
-            robot_code, ev["reason"], ev["task_id"], len(cancelled_task_snapshots),
+            "[state→emergency] 신규 발생 감지 | incident=%s robot=%s reason=%s task_id=%s cancelled=%d",
+            ev.get("emergency_log_id"), robot_code, ev["reason"], ev["task_id"],
+            len(cancelled_task_snapshots),
         )
     for ev in emergency_result["resolved_emergencies"]:
         logger.info(
@@ -222,6 +229,8 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
         resume_plan = _resume_original_work_after_recovery(app, robot_code)
 
         if resume_plan:
+            recovery_action = "resume"
+            resumed_records = list(resume_plan)
             rqm = app.state.robot_queue_manager
             loop = app.state.loop
             for kind, rec_id in resume_plan:
@@ -245,6 +254,7 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
                         _send_standby_task(app, robot_code, standby_after_recovery),
                         loop,
                     )
+                    recovery_action = "standby"
                     logger.info(
                         "[state→emergency] 복구 후 standby 복귀 발행 | robot=%s task_id=%d",
                         robot_code, standby_after_recovery["task_id"],
@@ -278,6 +288,7 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
             ident_db.close()
 
         if affected_robots:
+            affected_codes = list(affected_robots)
             logger.warning(
                 "[state→emergency] 영향 로봇 식별 | failed=%s affected=%s",
                 robot_code, affected_robots,
@@ -308,6 +319,25 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
                 "[state→emergency] 영향 로봇 없음 | failed=%s",
                 robot_code,
             )
+
+    # ── emergency 사이클 요약 로그 ──────────────────────────────────────
+    # 한 state 메시지로 어떤 emergency 처리가 발생했는지 한 줄로 모아 남긴다.
+    # incident_id 로 발생/해제/요약을 grep 으로 연결할 수 있어 운영 시 추적이 쉬워진다.
+    # emergency 활동이 전혀 없었던 메시지에는 찍지 않는다 (대다수 트래픽).
+    if emergency_result["new_emergencies"] or emergency_result["resolved_emergencies"]:
+        new_ids      = [e.get("emergency_log_id") for e in emergency_result["new_emergencies"]]
+        resolved_ids = [e["emergency_log_id"]    for e in emergency_result["resolved_emergencies"]]
+        logger.warning(
+            "[state→emergency] 사이클 요약 | robot=%s new_ids=%s resolved_ids=%s "
+            "cancelled=%d affected=%s resumed=%s recovery=%s",
+            robot_code,
+            new_ids,
+            resolved_ids,
+            len(cancelled_task_snapshots),
+            affected_codes,
+            resumed_records,
+            recovery_action,
+        )
 
     # DB 커밋 후 standby 태스크를 비동기로 발행한다.
     # run_in_executor 스레드에서 async publish를 호출하기 위해 run_coroutine_threadsafe를 사용한다.
@@ -565,14 +595,19 @@ def _handle_errors(
             occurred_at=msg_time,
         )
         db.add(log)
+        # 발생/해제 로그를 동일 emergency_log_id 로 짝지어 grep 할 수 있도록
+        # flush 로 PK 를 확보해 result 에 함께 담는다. flush 는 같은 트랜잭션에 머무르므로
+        # 외부 효과 없이 ID 만 채워진다 (commit 은 caller 에서 수행).
+        db.flush()
         logger.warning(
-            "[state] emergency_log INSERT | robot=%s reason=%s task_id=%s desc=%s",
-            robot_code, error_type, err_task_id, error_description,
+            "[state] emergency_log INSERT | id=%d robot=%s reason=%s task_id=%s desc=%s",
+            log.id, robot_code, error_type, err_task_id, error_description,
         )
         # 신규 FATAL emergency 발생을 caller 에게 통지.
         # 같은 reason 의 미해결 로그가 이미 있던 경우는 continue 로 건너뛰어
         # 이 지점에 도달하지 않으므로, 여기 담기는 항목은 "이번 메시지로 새로 발생한" 인시던트만 포함된다.
         result["new_emergencies"].append({
+            "emergency_log_id": log.id,
             "reason":      error_type,
             "task_id":     err_task_id,
             "description": error_description,
