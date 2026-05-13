@@ -28,9 +28,12 @@ interface Props {
   className?: string;
 }
 
-const PADDING = 1.0; // 미터 단위 여백
-const SLOT_W = 0.8;
-const SLOT_H = 0.8;
+// 좌표 단위는 seed apriltag 격자(COL_GAP=ROW_GAP=60) 기준.
+// 슬롯 사각형·존 원·텍스트 사이즈를 격자 간격에 비례해 시각적으로 잘 보이도록 잡는다.
+// 1유닛 = 60 = 실세계 1슬롯 폭의 한 칸.
+const PADDING = 30;     // viewBox 여백 (격자 1/2 칸)
+const SLOT_W = 50;      // 슬롯 너비 (격자 칸 ≒ 60 의 80%)
+const SLOT_H = 50;
 
 const ZONE_COLORS: Record<string, string> = {
   entry: 'fill-sky-500',
@@ -101,15 +104,15 @@ export default function ParkingMap({
             <circle
               cx={a.pos_x}
               cy={a.pos_y}
-              r={0.3}
+              r={18}
               className={ZONE_COLORS[a.zone as string] ?? 'fill-zinc-600'}
             />
             <text
               x={a.pos_x}
-              y={a.pos_y - 0.5}
+              y={a.pos_y - 30}
               textAnchor="middle"
               className="fill-white"
-              style={{ fontSize: 0.35 }}
+              style={{ fontSize: 20 }}
             >
               {a.zone}
             </text>
@@ -132,16 +135,16 @@ export default function ParkingMap({
               y={tag.pos_y - SLOT_H / 2}
               width={SLOT_W}
               height={SLOT_H}
-              rx={0.1}
+              rx={6}
               className={`${colorClass} stroke-zinc-700`}
-              strokeWidth={0.02}
+              strokeWidth={1.5}
             />
             <text
               x={tag.pos_x}
-              y={tag.pos_y + 0.05}
+              y={tag.pos_y + 5}
               textAnchor="middle"
               className="fill-white pointer-events-none"
-              style={{ fontSize: 0.25 }}
+              style={{ fontSize: 15 }}
             >
               {slot.slot_code}
             </text>

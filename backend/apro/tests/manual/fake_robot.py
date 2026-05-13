@@ -25,6 +25,7 @@ import argparse
 import json
 import math
 import signal
+import socket
 import sys
 import threading
 import time
@@ -32,7 +33,26 @@ from datetime import datetime, timezone
 
 import paho.mqtt.client as mqtt
 
-BROKER = "localhost"
+
+def _detect_host_lan_ip() -> str:
+    """호스트의 LAN IP 를 라우팅 테이블에서 추출한다.
+
+    Windows 환경에서 127.0.0.1:1883 이 별도 mosquitto 에 점유돼 있을 때,
+    Docker 가 바인딩한 0.0.0.0:1883 으로 라우팅되도록 LAN IP 를 우선 사용한다.
+    실패 시 'localhost' 로 폴백.
+    """
+    try:
+        # 실제 트래픽은 발생하지 않으며, OS 가 라우팅 결정 시 사용하는 소스 IP 를 반환한다.
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except Exception:
+        return "localhost"
+
+
+BROKER = _detect_host_lan_ip()
 PORT = 1883
 KEEPALIVE = 30
 MAP_ID = "apro_map"
@@ -113,6 +133,20 @@ class FakeRobot:
     def __init__(self, robot_code: str, broker: str = BROKER, port: int = PORT) -> None:
         self.robot_code = robot_code
         self.client = mqtt.Client(client_id=f"fake-{robot_code}")
+
+        # 연결/실패 로그 표면화 — 연결이 안 되어도 publish 가 silently 버퍼링되는 문제 방지.
+        def _on_connect(client, userdata, flags, rc):
+            if rc == 0:
+                print(f"[{robot_code}] MQTT 연결 성공 ({broker}:{port})")
+            else:
+                print(f"[{robot_code}] MQTT 연결 실패 rc={rc}")
+
+        def _on_disconnect(client, userdata, rc):
+            print(f"[{robot_code}] MQTT 끊김 rc={rc}")
+
+        self.client.on_connect = _on_connect
+        self.client.on_disconnect = _on_disconnect
+
         # LWT 는 반드시 connect 이전에 등록한다.
         self.client.will_set(
             _connection_topic(robot_code),
@@ -121,6 +155,8 @@ class FakeRobot:
         )
         self.client.connect(broker, port, keepalive=KEEPALIVE)
         self.client.loop_start()
+        # 연결 콜백이 도착할 시간 확보 — 그 전에 publish 하면 큐잉만 되고 손실 위험.
+        time.sleep(0.5)
         self._hid = 0
         self.publish_online()
 
@@ -171,14 +207,20 @@ def scenario_online(robot_code: str, hold: int) -> None:
         fake.close(graceful=False)
 
 
-def _drive_loop(fake: FakeRobot, stop: threading.Event, period: float) -> None:
+def _drive_loop(
+    fake: FakeRobot,
+    stop: threading.Event,
+    period: float,
+    center_x: float = 240.0,
+    center_y: float = 210.0,
+    radius: float = 80.0,
+) -> None:
     """idle → moving (1 바퀴 원 운동) → moving_done → idle 을 반복.
 
-    위치는 (1.5, 2.5) 중심 반지름 1.0 원 위를 움직인다. 좌표값은
-    robot_location_log INSERT 와 WebSocket push 가 잘 도는지만 확인하는 용도.
+    좌표 범위는 seed 의 apriltag 격자(0~480 in x, 60~360 in y, COL/ROW_GAP=60) 와
+    맞춰 중심·반경 인자로 제어. pair 시나리오는 robot1·robot2 의 center 를
+    다르게 줘 시각적으로 분리한다.
     """
-    center_x, center_y = 1.5, 2.5
-    radius = 1.0
     steps_per_lap = 40
 
     while not stop.is_set():
@@ -235,7 +277,7 @@ def scenario_estop(robot_code: str, reason: str, hold: int) -> None:
     try:
         # 1) FATAL 발행 — emergency_log INSERT + robotStatus=estop
         fake.publish_state(
-            x=1.5, y=2.5, theta=0.0,
+            x=240.0, y=210.0, theta=0.0,
             status="estop", driving=False,
             errors=[{
                 "errorType": reason,
@@ -249,7 +291,7 @@ def scenario_estop(robot_code: str, reason: str, hold: int) -> None:
 
         # 2) errors=[] 로 비워서 자동 해결 트리거 (manual_stop 은 제외 — 서버 명시 해제 필요)
         fake.publish_state(
-            x=1.5, y=2.5, theta=0.0,
+            x=240.0, y=210.0, theta=0.0,
             status="idle", driving=False, errors=[],
         )
         if reason == "manual_stop":
@@ -262,7 +304,10 @@ def scenario_estop(robot_code: str, reason: str, hold: int) -> None:
 
 
 def scenario_pair(period: float, duration: int) -> None:
-    """robot1·robot2 를 동시에 drive 한다. PairLayer / RobotLayer 회귀 검증용."""
+    """robot1·robot2 를 동시에 drive 한다. PairLayer / RobotLayer 회귀 검증용.
+
+    두 로봇을 별도 좌표 영역(왼쪽/오른쪽) 에 두어 페어 연결선이 시각적으로 잘 보이게 한다.
+    """
     fakes = [FakeRobot("robot1"), FakeRobot("robot2")]
     stop = threading.Event()
 
@@ -270,9 +315,16 @@ def scenario_pair(period: float, duration: int) -> None:
         stop.set()
     signal.signal(signal.SIGINT, _sig)
 
+    # robot1: 왼쪽 영역 / robot2: 오른쪽 영역. 둘 다 같은 y 라인이라 PairLayer 가
+    # 그리는 두 마커 사이의 직선이 가로로 명확히 보인다.
+    centers = [(150.0, 210.0), (330.0, 210.0)]
     threads = [
-        threading.Thread(target=_drive_loop, args=(f, stop, period), daemon=True)
-        for f in fakes
+        threading.Thread(
+            target=_drive_loop,
+            args=(f, stop, period, cx, cy, 40.0),
+            daemon=True,
+        )
+        for f, (cx, cy) in zip(fakes, centers)
     ]
     for t in threads:
         t.start()
@@ -290,7 +342,16 @@ def scenario_pair(period: float, duration: int) -> None:
 
 
 def main() -> None:
+    global BROKER, PORT  # argparse default 평가 전에 선언해야 SyntaxError 회피.
     p = argparse.ArgumentParser(prog="fake_robot")
+    # 공통 옵션 — 모든 서브커맨드에 broker 호스트/포트 인자 부여.
+    # Windows 호스트에 별도 mosquitto(127.0.0.1:1883) 가 떠 있을 때 Docker mosquitto
+    # 로 정확히 보내려면 호스트 LAN IP 또는 LAN 호스트명을 지정해야 한다.
+    p.add_argument(
+        "--broker", default=BROKER,
+        help=f"MQTT broker host (기본 {BROKER})",
+    )
+    p.add_argument("--port", type=int, default=PORT, help=f"MQTT broker port (기본 {PORT})")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     p_online = sub.add_parser("online", help="ONLINE/LWT 검증")
@@ -314,6 +375,10 @@ def main() -> None:
     p_pair.add_argument("--duration", type=int, default=60)
 
     args = p.parse_args()
+
+    # 전역 broker/port 를 인자 값으로 갱신해 FakeRobot 인스턴스가 일관 사용하게 한다.
+    BROKER = args.broker
+    PORT = args.port
 
     if args.cmd == "online":
         scenario_online(args.robot, args.hold)

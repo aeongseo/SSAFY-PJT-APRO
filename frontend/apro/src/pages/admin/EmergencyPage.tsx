@@ -30,13 +30,26 @@ export default function EmergencyPage() {
   const [filterResolved, setFilterResolved] = useState<'all' | 'open' | 'resolved'>('all');
   const [selectedLog, setSelectedLog] = useState<EmergencyLogItem | null>(null);
 
-  const params = useMemo(() => {
+  // params 를 항상 동일한 shape 의 객체로 통일한다.
+  // 이전엔 'all' 일 때 undefined 를 돌려줘 queryKey 가 ['emergency-logs', undefined] ↔
+  // ['emergency-logs', { resolved: bool }] 사이로 토글되며 react-query 내부에서
+  // 해시 안정성을 잃었고 (React 19 + react-table v8 의 effect 체인과 겹쳐 dev 환경
+  // freeze 가 재현됐다). resolved 미지정은 명시적 null 로 표현한다.
+  const params = useMemo<{ resolved: boolean | null }>(() => {
     if (filterResolved === 'open') return { resolved: false };
     if (filterResolved === 'resolved') return { resolved: true };
-    return undefined;
+    return { resolved: null };
   }, [filterResolved]);
 
   const { data, isLoading, error } = useEmergencyLogs(params);
+
+  // data?.items 는 매 렌더 새 배열 참조(`?? []` fallback) 가 되어 useReactTable 이
+  // 매번 row model 을 재계산한다. items 식별자를 안정화해 react-table 의 internal
+  // effect 가 무한 재실행되지 않도록 한다.
+  const tableData = useMemo<EmergencyLogItem[]>(
+    () => data?.items ?? [],
+    [data?.items],
+  );
 
   const columns = useMemo(
     () => [
@@ -98,7 +111,7 @@ export default function EmergencyPage() {
   );
 
   const table = useReactTable({
-    data: data?.items ?? [],
+    data: tableData,
     columns,
     getCoreRowModel: getCoreRowModel(),
   });
