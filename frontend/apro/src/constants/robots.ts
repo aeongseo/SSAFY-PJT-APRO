@@ -7,6 +7,6 @@
 import type { RobotListItem } from '@/types/api';
 
 export const FALLBACK_ROBOTS: readonly RobotListItem[] = [
-  { robot_id: 1, robot_code: 'robot1A', status: 'idle', pair_robot_id: 2 },
-  { robot_id: 2, robot_code: 'robot1B', status: 'idle', pair_robot_id: 1 },
+  { robot_id: 1, robot_code: 'robot1', status: 'idle', pair_robot_id: 2 },
+  { robot_id: 2, robot_code: 'robot2', status: 'idle', pair_robot_id: 1 },
 ];

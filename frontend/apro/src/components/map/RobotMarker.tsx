@@ -43,17 +43,17 @@ export default function RobotMarker({
         cursor: clickable ? 'pointer' : undefined,
       }}
     >
-      {/* 본체 */}
-      <circle r={0.35} className={`${colorClass} stroke-white`} strokeWidth={0.05} />
+      {/* 본체 — 좌표는 격자 60-유닛 기준 (1유닛 ≒ 1/60 칸) */}
+      <circle r={22} className={`${colorClass} stroke-white`} strokeWidth={3}/>
       {/* 진행 방향 화살표 */}
-      <polygon points="0.2,-0.15 0.4,0 0.2,0.15" className="fill-white" />
+      <polygon points="12,-9 25,0 12,9" className="fill-white" />
       {/* 식별자 라벨 */}
       {robotCode && (
         <text
-          y={-0.55}
+          y={-34}
           textAnchor="middle"
           className="fill-white pointer-events-none"
-          style={{ fontSize: 0.25 }}
+          style={{ fontSize: 16 }}
         >
           {robotCode}
         </text>

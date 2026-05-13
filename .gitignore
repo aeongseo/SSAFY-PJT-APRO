@@ -68,9 +68,14 @@ Release/
 *.d
 *.cyclo
 .mxproject
-# nginx 설정 디렉토리 
+# nginx 설정 디렉토리
 !infra/nginx/conf.d/
 !infra/nginx/conf.d/**
+
+# mosquitto 런타임 상태 — 컨테이너 기동 시 자동 생성/갱신되어 staging 잡음 유발.
+# 설정 파일(infra/mosquitto/config/) 만 추적한다.
+infra/mosquitto/data/
+infra/mosquitto/log/
 
 # ---- Logs / Temp ----
 *.log

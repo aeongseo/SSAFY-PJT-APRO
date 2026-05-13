@@ -75,9 +75,16 @@ export interface RecordListResponse {
 
 export interface RecordTaskItem {
   task_id: number;
+  robot_id: number;
   task_type: TaskType;
-  status: TaskStatus;
+  /** entry | slot | exit | standby (move 가 아닐 때 null). */
+  destination: string | null;
   seq: number;
+  status: TaskStatus;
+  /** 미시작 시 null (ISO 8601). */
+  started_at: string | null;
+  /** 미완료 시 null (ISO 8601). */
+  completed_at: string | null;
 }
 
 export interface RecordDetailResponse {

@@ -41,12 +41,14 @@ class RobotListResponse(BaseModel):
 class CurrentTask(BaseModel):
     """현재 진행 중(in_progress)인 태스크 요약.
 
-    명세 3-2의 current_task 객체 구조에 대응한다.
+    명세 3-2의 current_task 객체 구조에 대응한다. RecordTaskItem 과 핵심 필드를
+    공유하되, 시계열(started_at/completed_at) 은 다른 API 에서 책임지므로 제외.
     """
 
     task_id: int                       # RobotTask.id
     task_type: TaskType                # move / lift / lower
     destination: Optional[str] = None  # RobotTask.destination (lift/lower 등은 null 가능)
+    seq: int                           # 시나리오 내 수행 순서 (RecordTaskItem 과 동일)
     status: TaskStatus                 # 항상 "in_progress" 가 들어오지만 enum 으로 노출
 
 
