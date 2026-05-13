@@ -1,5 +1,7 @@
 import logging
 import os
+from pathlib import Path
+
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from dotenv import load_dotenv
@@ -7,6 +9,10 @@ from dotenv import load_dotenv
 from models.base import Base
 
 logger = logging.getLogger(__name__)
+
+# alembic.ini 절대 경로 — init_db 가 stamping 할 때 항상 같은 위치를 가리키게 한다
+# (실행 디렉토리에 의존하지 않도록).
+_ALEMBIC_INI_PATH = Path(__file__).resolve().parent / "alembic.ini"
 
 load_dotenv()
 
@@ -130,6 +136,50 @@ def init_db():
             logger.exception("[init_db] robot_status_log 부트스트랩 INSERT 실패")
             # 실패해도 앱은 기동돼야 한다 (history 가 비어있는 것 정도는 허용).
             # raise 하지 않고 경고만 남김.
+
+    # ── Alembic 버전 동기화 ────────────────────────────────────────────────────
+    # create_all() 이 모든 테이블을 만들어준 직후 alembic_version 테이블만 비어
+    # 있는 상태가 되면, 향후 누가 `alembic upgrade head` 를 시도해도 이미 존재
+    # 하는 테이블 위에 마이그레이션을 처음부터 다시 적용하려 시도해 혼란이 생긴다.
+    # 그래서 부팅 시 다음 규칙으로 alembic_version 을 head 로 stamp 한다:
+    #   - alembic_version 이 없으면 → 최신 head 로 stamp (fresh DB 가정)
+    #   - 이미 채워져 있으면 → 그대로 둠 (운영자가 마이그레이션을 정상 운영 중)
+    _stamp_alembic_head_if_empty()
+
+
+def _stamp_alembic_head_if_empty() -> None:
+    """alembic_version 이 비어 있으면 현재 마이그레이션 head 로 stamp 한다.
+
+    실패해도 앱은 기동돼야 하므로 예외는 잡아서 경고만 남긴다.
+    create_all 만으로 테이블이 구성된 환경에서 마이그레이션 추적을 시작하는
+    안전한 진입점이다.
+    """
+    try:
+        from alembic import command
+        from alembic.config import Config
+        from alembic.runtime.migration import MigrationContext
+    except ImportError:
+        logger.warning("[init_db] alembic 패키지 미설치 — stamp 건너뜀")
+        return
+
+    if not _ALEMBIC_INI_PATH.exists():
+        logger.warning("[init_db] alembic.ini 없음 (%s) — stamp 건너뜀", _ALEMBIC_INI_PATH)
+        return
+
+    try:
+        with engine.connect() as conn:
+            current = MigrationContext.configure(conn).get_current_revision()
+        if current is not None:
+            # 이미 추적되고 있으면 손대지 않는다.
+            return
+
+        cfg = Config(str(_ALEMBIC_INI_PATH))
+        # env.py 가 DATABASE_URL 을 사용해 자체 주입하므로 별도 설정 불필요.
+        command.stamp(cfg, "head")
+        logger.info("[init_db] alembic_version 을 head 로 stamp 함 (fresh DB).")
+    except Exception:
+        logger.exception("[init_db] alembic stamp 실패 — 무시하고 계속 기동")
+
 
 def get_db():
     db = SessionLocal()
