@@ -26,6 +26,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from database import SessionLocal
 from graph.pathfinder import find_path_without_conflict
 from models.emergency_log import EmergencyLog
+from models.parking_record import ParkingRecord
 from models.robot import Robot
 from models.robot_location_log import RobotLocationLog
 from models.robot_task import RobotTask
@@ -134,6 +135,12 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
     standby_info = None
     status_change: tuple[int, str] | None = None
     location_inserted: tuple[int, float, float, float] | None = None
+    # 이번 메시지에서 새로 발생/해제된 emergency 정보.
+    # 트랜잭션 중에는 정보만 수집하고, commit 성공 후 후속 처리(태스크 중단/재할당/복귀)를 실행한다.
+    emergency_result: dict = {"new_emergencies": [], "resolved_emergencies": []}
+    # emergency 로 인해 이번 트랜잭션에서 cancel 된 태스크 스냅샷.
+    # commit 후 release_path() 와 영향 로봇 재할당 단계에서 사용한다.
+    cancelled_task_snapshots: list[dict] = []
     try:
         status_change = _update_robot_status(db, robot_code, robot_status)
 
@@ -165,7 +172,14 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
         # - FATAL 항목이 있으면 INSERT
         # - errors 가 빈 배열이면 미해결 로그를 자동 해결 (manual_stop 제외)
         # 같은 트랜잭션에 묶여 있어 위 작업이 롤백되면 함께 롤백된다.
-        _handle_errors(db, robot_code, errors, msg_timestamp)
+        emergency_result = _handle_errors(db, robot_code, errors, msg_timestamp)
+
+        # 신규 emergency 가 감지되면 같은 트랜잭션 안에서 진행/대기 태스크를 cancel.
+        # emergency_log INSERT 와 task cancel 이 원자적으로 함께 반영되도록 commit 이전에 수행한다.
+        if emergency_result["new_emergencies"]:
+            cancelled_task_snapshots = _cancel_active_tasks_on_emergency(
+                db, robot_code, msg_timestamp,
+            )
 
         db.commit()
     except Exception:
@@ -185,7 +199,147 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
         rid, new_status = status_change
         emit_robot_status_changed_threadsafe(app, rid, new_status, current_task_id)
 
-    # Todo 4: DB 커밋 후 standby 태스크를 비동기로 발행한다.
+    # ── emergency 발생/해제 감지 로그 ───────────────────────────────────
+    # 사이클 요약 로그용 카운터. 처리 끝에 한 줄로 모아 찍는다.
+    affected_codes: list[str] = []
+    resumed_records: list[tuple[str, int]] = []
+    recovery_action: str = "none"  # "resume" | "standby" | "none"
+
+    for ev in emergency_result["new_emergencies"]:
+        # 발생/해제 로그를 emergency_log_id 로 짝지어 grep 할 수 있게 incident id 노출.
+        logger.warning(
+            "[state→emergency] 신규 발생 감지 | incident=%s robot=%s reason=%s task_id=%s cancelled=%d",
+            ev.get("emergency_log_id"), robot_code, ev["reason"], ev["task_id"],
+            len(cancelled_task_snapshots),
+        )
+    for ev in emergency_result["resolved_emergencies"]:
+        logger.info(
+            "[state→emergency] 해제 감지 | robot=%s reason=%s log_id=%s",
+            robot_code, ev["reason"], ev["emergency_log_id"],
+        )
+
+    # ── emergency 해제 시 원래 작업 재개 (없으면 standby fallback) ─────────────
+    # 우선순위:
+    #   1) cancel 됐던 record 중 아직 활성 단계(assigned/retrieve_requested) 인 것을
+    #      동일 로봇 큐 앞단에 다시 넣어 원래 하던 일을 이어서 처리한다.
+    #      dispatcher 가 _assign_entry/_assign_exit 에서 경로를 재계산하므로
+    #      여기서 별도의 path 재계산은 필요 없다.
+    #   2) 재개할 작업이 하나도 없을 때만 standby 복귀를 fallback 으로 발행한다.
+    if emergency_result["resolved_emergencies"]:
+        resume_plan = _resume_original_work_after_recovery(app, robot_code)
+
+        if resume_plan:
+            recovery_action = "resume"
+            resumed_records = list(resume_plan)
+            rqm = app.state.robot_queue_manager
+            loop = app.state.loop
+            for kind, rec_id in resume_plan:
+                coro = (
+                    rqm.enqueue_front_entry(robot_code, rec_id)
+                    if kind == "entry"
+                    else rqm.enqueue_front_exit(robot_code, rec_id)
+                )
+                asyncio.run_coroutine_threadsafe(coro, loop)
+                logger.warning(
+                    "[state→emergency] 복구 후 원래 작업 재개 큐잉 | robot=%s kind=%s record_id=%d",
+                    robot_code, kind, rec_id,
+                )
+        else:
+            # 재개할 잔여 작업이 없을 때만 standby 로 보낸다.
+            standby_after_recovery = _try_return_to_standby(app, robot_code)
+            if standby_after_recovery is not None:
+                loop = getattr(app.state, "loop", None)
+                if loop is not None and loop.is_running():
+                    asyncio.run_coroutine_threadsafe(
+                        _send_standby_task(app, robot_code, standby_after_recovery),
+                        loop,
+                    )
+                    recovery_action = "standby"
+                    logger.info(
+                        "[state→emergency] 복구 후 standby 복귀 발행 | robot=%s task_id=%d",
+                        robot_code, standby_after_recovery["task_id"],
+                    )
+
+    # ── cancel 된 move 태스크의 Redis 예약 해제 ────────────────────────
+    # cancel 만으로는 Redis 예약이 남아 다른 로봇의 경로 계획에 충돌로 잡힌다.
+    # commit 성공 이후에 호출해야 "DB 미반영 / 예약만 해제" 분기를 막을 수 있다.
+    # release_path() 는 동일 robot 의 예약만 제거하므로 중복 호출에도 안전(no-op).
+    if cancelled_task_snapshots:
+        redis_client = app.state.redis
+        for snap in cancelled_task_snapshots:
+            # lift/lower 는 path 가 None → release_path 내부 for 루프에서 TypeError 발생하므로 건너뛴다.
+            if snap["task_type"] != "move" or not snap["path"]:
+                continue
+            release_path(redis_client, robot_code, snap["path"])
+            logger.info(
+                "[state→emergency] 경로 예약 해제 | robot=%s task_id=%d nodes=%d",
+                robot_code, snap["task_id"], len(snap["path"]),
+            )
+
+        # ── 영향받는 다른 로봇 식별 ────────────────────────────────────
+        # 장애 로봇의 path 와 노드가 겹치는 활성 move 태스크 보유 로봇을 찾는다.
+        # 식별은 commit 후 SELECT 만 수행하므로 새 세션을 열어 lifecycle 을 분리한다.
+        ident_db = SessionLocal()
+        try:
+            affected_robots = _identify_affected_robots(
+                ident_db, robot_code, cancelled_task_snapshots,
+            )
+        finally:
+            ident_db.close()
+
+        if affected_robots:
+            affected_codes = list(affected_robots)
+            logger.warning(
+                "[state→emergency] 영향 로봇 식별 | failed=%s affected=%s",
+                robot_code, affected_robots,
+            )
+            # ── 영향 로봇 재할당 (cancel + 예약 해제 + 큐 앞단 삽입) ──
+            # dispatcher 가 큐에서 다시 꺼낼 때 _assign_entry/_assign_exit 가
+            # find_path_without_conflict 로 최신 예약 상태 기반 경로를 재계산하므로
+            # 여기서 직접 경로를 계산할 필요는 없다 — 재진입만 시켜 두면 된다.
+            rqm = getattr(app.state, "robot_queue_manager", None)
+            loop = getattr(app.state, "loop", None)
+            for affected_code in affected_robots:
+                plan = _reassign_affected_robot(app, affected_code, msg_timestamp)
+                if not plan or rqm is None or loop is None or not loop.is_running():
+                    continue
+                for kind, rec_id in plan:
+                    coro = (
+                        rqm.enqueue_front_entry(affected_code, rec_id)
+                        if kind == "entry"
+                        else rqm.enqueue_front_exit(affected_code, rec_id)
+                    )
+                    asyncio.run_coroutine_threadsafe(coro, loop)
+                    logger.warning(
+                        "[state→emergency] 영향 로봇 재큐잉(앞단) | robot=%s kind=%s record_id=%d",
+                        affected_code, kind, rec_id,
+                    )
+        else:
+            logger.info(
+                "[state→emergency] 영향 로봇 없음 | failed=%s",
+                robot_code,
+            )
+
+    # ── emergency 사이클 요약 로그 ──────────────────────────────────────
+    # 한 state 메시지로 어떤 emergency 처리가 발생했는지 한 줄로 모아 남긴다.
+    # incident_id 로 발생/해제/요약을 grep 으로 연결할 수 있어 운영 시 추적이 쉬워진다.
+    # emergency 활동이 전혀 없었던 메시지에는 찍지 않는다 (대다수 트래픽).
+    if emergency_result["new_emergencies"] or emergency_result["resolved_emergencies"]:
+        new_ids      = [e.get("emergency_log_id") for e in emergency_result["new_emergencies"]]
+        resolved_ids = [e["emergency_log_id"]    for e in emergency_result["resolved_emergencies"]]
+        logger.warning(
+            "[state→emergency] 사이클 요약 | robot=%s new_ids=%s resolved_ids=%s "
+            "cancelled=%d affected=%s resumed=%s recovery=%s",
+            robot_code,
+            new_ids,
+            resolved_ids,
+            len(cancelled_task_snapshots),
+            affected_codes,
+            resumed_records,
+            recovery_action,
+        )
+
+    # DB 커밋 후 standby 태스크를 비동기로 발행한다.
     # run_in_executor 스레드에서 async publish를 호출하기 위해 run_coroutine_threadsafe를 사용한다.
     if standby_info is not None:
         loop = getattr(app.state, "loop", None)
@@ -321,7 +475,7 @@ def _handle_errors(
     robot_code: str,
     errors: list[dict],
     msg_time: datetime,
-) -> None:
+) -> dict:
     """
     state 페이로드의 errors 배열을 emergency_log 테이블에 반영한다.
 
@@ -340,11 +494,24 @@ def _handle_errors(
       3) errorType 이 DB Enum(_VALID_EMERGENCY_REASONS) 에 없으면 INSERT 하지 않는다.
       4) 동일 robot/reason 의 미해결(resolved_at IS NULL) 로그가 이미 존재하면
          중복 INSERT 하지 않는다. (state 토픽이 1초에 여러 번 들어와도 단일 인시던트로 유지)
+
+    Returns:
+        {
+          "new_emergencies":      [{"reason", "task_id", "description"}, ...],
+          "resolved_emergencies": [{"reason", "emergency_log_id"}, ...],
+        }
+        이번 메시지에서 새로 발생/해제된 emergency 만 담는다.
+        후속 단계(태스크 중단/재할당/정상 복귀)의 트리거로 사용한다.
+        DB 커밋 성공 후에만 실제 후속 처리를 수행해야 한다.
     """
+    # 이번 메시지로 인해 새로 추가/해제된 emergency 를 caller 에게 알리기 위한 결과 컨테이너.
+    # 트랜잭션 중에는 정보만 모으고, commit 성공 후 외부 부수효과(재할당)에 활용한다.
+    result: dict = {"new_emergencies": [], "resolved_emergencies": []}
+
     robot = db.query(Robot).filter(Robot.robot_code == robot_code).first()
     if robot is None:
         # 미등록 로봇의 에러는 FK 위반 회피를 위해 건너뛴다.
-        return
+        return result
 
     # ── (1) errors 비어있음 → 미해결 로그 자동 해결 ────────────────────────────
     # 로봇이 더 이상 에러를 보고하지 않는다 = 장애가 해소됐다고 간주한다.
@@ -373,7 +540,12 @@ def _handle_errors(
                     "[state] emergency_log 자동 해결 | id=%d robot=%s reason=%s",
                     log_id, robot_code, reason,
                 )
-        return
+                # emergency 해제를 caller 에게 통지 (정상 흐름 복귀 트리거).
+                result["resolved_emergencies"].append({
+                    "reason": reason,
+                    "emergency_log_id": log_id,
+                })
+        return result
 
     for err in errors:
         error_level       = err.get("errorLevel")
@@ -423,10 +595,363 @@ def _handle_errors(
             occurred_at=msg_time,
         )
         db.add(log)
+        # 발생/해제 로그를 동일 emergency_log_id 로 짝지어 grep 할 수 있도록
+        # flush 로 PK 를 확보해 result 에 함께 담는다. flush 는 같은 트랜잭션에 머무르므로
+        # 외부 효과 없이 ID 만 채워진다 (commit 은 caller 에서 수행).
+        db.flush()
         logger.warning(
-            "[state] emergency_log INSERT | robot=%s reason=%s task_id=%s desc=%s",
-            robot_code, error_type, err_task_id, error_description,
+            "[state] emergency_log INSERT | id=%d robot=%s reason=%s task_id=%s desc=%s",
+            log.id, robot_code, error_type, err_task_id, error_description,
         )
+        # 신규 FATAL emergency 발생을 caller 에게 통지.
+        # 같은 reason 의 미해결 로그가 이미 있던 경우는 continue 로 건너뛰어
+        # 이 지점에 도달하지 않으므로, 여기 담기는 항목은 "이번 메시지로 새로 발생한" 인시던트만 포함된다.
+        result["new_emergencies"].append({
+            "emergency_log_id": log.id,
+            "reason":      error_type,
+            "task_id":     err_task_id,
+            "description": error_description,
+        })
+
+    return result
+
+
+def _resume_original_work_after_recovery(app, robot_code: str) -> list[tuple[str, int]]:
+    """
+    emergency 해제 시 원래 하던 입차/출차 작업을 재개한다.
+
+    cancel 은 robot_task.status 만 'cancelled' 로 바꿀 뿐 parking_record 의 상태
+    (assigned / retrieve_requested) 는 그대로 살아 있다.
+    → 그 record 를 다시 동일 로봇의 큐 앞단에 넣으면 dispatcher 가 다음 tick 에서
+       _assign_entry/_assign_exit 를 통해 경로를 새로 계산해 재발행한다.
+
+    재개 대상 판정:
+      - 이 로봇과 연결된 RobotTask 의 record_id 중
+      - parking_record.parking_status 가 'assigned' 또는 'retrieve_requested'
+      - 해당 record 에 현재 pending/in_progress 태스크가 하나도 없음
+        (이미 어떤 흐름으로든 활성 태스크가 다시 생겼다면 중복 큐잉 방지)
+
+    Returns:
+        실제로 큐에 넣은 (task_kind, record_id) 리스트. 비어 있으면 재개할 작업 없음.
+    """
+    rqm = getattr(app.state, "robot_queue_manager", None)
+    loop = getattr(app.state, "loop", None)
+    if rqm is None or loop is None or not loop.is_running():
+        return []
+
+    db = SessionLocal()
+    try:
+        robot = db.query(Robot).filter(Robot.robot_code == robot_code).first()
+        if robot is None:
+            return []
+
+        # 이 로봇이 한 번이라도 잡고 있던 record_id 집합 (cancel 된 것 포함)
+        candidate_record_ids = {
+            rid for (rid,) in (
+                db.query(RobotTask.record_id)
+                .filter(
+                    RobotTask.robot_id == robot.id,
+                    RobotTask.record_id.isnot(None),
+                )
+                .distinct()
+                .all()
+            )
+        }
+        if not candidate_record_ids:
+            return []
+
+        # 활성 단계에 있는 record 만 추림
+        records = (
+            db.query(ParkingRecord)
+            .filter(
+                ParkingRecord.id.in_(candidate_record_ids),
+                ParkingRecord.parking_status.in_(["assigned", "retrieve_requested"]),
+            )
+            .all()
+        )
+        if not records:
+            return []
+
+        plan: list[tuple[str, int]] = []
+        for rec in records:
+            # 활성 태스크가 이미 있는 record 는 건너뛴다 (멱등성).
+            has_active = (
+                db.query(RobotTask)
+                .filter(
+                    RobotTask.record_id == rec.id,
+                    RobotTask.status.in_(["pending", "in_progress"]),
+                )
+                .first()
+                is not None
+            )
+            if has_active:
+                logger.info(
+                    "[state→emergency] 재개 건너뜀 (활성 태스크 존재) | record_id=%d",
+                    rec.id,
+                )
+                continue
+
+            kind = "entry" if rec.parking_status == "assigned" else "exit"
+            plan.append((kind, rec.id))
+        return plan
+    finally:
+        db.close()
+
+
+def _try_return_to_standby(app, robot_code: str) -> dict | None:
+    """
+    emergency 해제 후 장애 로봇이 idle 자리에서 멈춰 있지 않도록
+    standby 복귀 move 태스크를 만들어 반환한다.
+
+    조건:
+      - 해당 로봇에 pending/in_progress 태스크가 0개 (cancel 결과로 보통 성립)
+      - robot.current_node_id 가 설정돼 있고 STANDBY_NODE 가 아님
+    위 조건이 모두 만족할 때만 _create_standby_task 를 위임 호출한다.
+    경로 계산 실패 등 내부 예외는 _create_standby_task 가 None 으로 흡수한다.
+
+    Returns:
+        발행 정보 dict (task_id/order_id/seq/path) 또는 None.
+    """
+    db = SessionLocal()
+    try:
+        robot = db.query(Robot).filter(Robot.robot_code == robot_code).first()
+        if robot is None:
+            return None
+
+        # cancel 직후라 보통 0 이지만, 장애 해제와 같은 메시지에서 새 ack 가 도착해
+        # 다른 태스크가 살아 있는 변칙 케이스를 막기 위해 확인한다.
+        active = (
+            db.query(RobotTask)
+            .filter(
+                RobotTask.robot_id == robot.id,
+                RobotTask.status.in_(["pending", "in_progress"]),
+            )
+            .count()
+        )
+        if active > 0:
+            return None
+
+        info = _create_standby_task(db, app, robot, robot_code)
+        if info is None:
+            # current_node_id 가 None / STANDBY 이거나 경로 계산 실패. 모두 정상 흐름.
+            db.rollback()
+            return None
+
+        db.commit()
+        return info
+    except Exception:
+        db.rollback()
+        logger.exception("[state→emergency] standby 복귀 태스크 생성 실패 | robot=%s", robot_code)
+        return None
+    finally:
+        db.close()
+
+
+def _reassign_affected_robot(
+    app,
+    affected_robot_code: str,
+    at: datetime,
+) -> list[tuple[str, int]]:
+    """
+    영향 로봇 한 대의 활성 태스크를 cancel + 예약 해제하고,
+    재배정을 위해 (task_type, record_id) 리스트를 반환한다.
+
+    동작 순서:
+      1. 새 세션에서 해당 로봇의 pending/in_progress 태스크를 cancel (Step 2 헬퍼 재사용).
+      2. cancel 된 move 태스크의 Redis 예약을 release_path 로 해제 (Step 3 와 동일 패턴).
+      3. cancel 된 태스크가 가리키는 parking_record 들의 parking_status 로
+         "이 record 를 다시 entry 로 넣을지 / exit 로 넣을지" 분류한다.
+
+    Why parking_status 기반 분류:
+      RobotTask 만으로는 "원래 입차였는지 출차였는지" 단정이 어렵다 (entry/exit 둘 다
+      destination 으로 'slot' 을 가진 move 태스크가 있음). parking_record 의 상태가
+      도메인상 단일 권위(SoT).
+
+    Returns:
+        [(task_kind, record_id), ...]  task_kind ∈ {"entry","exit"}
+        활성 태스크가 없거나 분류 불가한 record 만 있으면 빈 리스트.
+    """
+    db = SessionLocal()
+    cancelled: list[dict] = []
+    try:
+        cancelled = _cancel_active_tasks_on_emergency(db, affected_robot_code, at)
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception(
+            "[state→emergency] 영향 로봇 cancel 실패 | robot=%s", affected_robot_code,
+        )
+        return []
+    finally:
+        db.close()
+
+    if not cancelled:
+        return []
+
+    # 예약 해제 (Step 3 와 동일 가드).
+    redis_client = app.state.redis
+    for snap in cancelled:
+        if snap["task_type"] != "move" or not snap["path"]:
+            continue
+        release_path(redis_client, affected_robot_code, snap["path"])
+        logger.info(
+            "[state→emergency] 영향 로봇 경로 예약 해제 | robot=%s task_id=%d",
+            affected_robot_code, snap["task_id"],
+        )
+
+    # record_id → task_kind 분류. 한 record 의 4개 태스크 중 어느 하나라도 cancel 됐다면
+    # 그 record 는 다시 큐에 1번만 등록되면 된다 (set 으로 중복 제거).
+    record_ids = {snap["record_id"] for snap in cancelled if snap["record_id"] is not None}
+    if not record_ids:
+        return []
+
+    classify_db = SessionLocal()
+    try:
+        records = (
+            classify_db.query(ParkingRecord)
+            .filter(ParkingRecord.id.in_(record_ids))
+            .all()
+        )
+        plan: list[tuple[str, int]] = []
+        for rec in records:
+            if rec.parking_status == "assigned":
+                plan.append(("entry", rec.id))
+            elif rec.parking_status == "retrieve_requested":
+                plan.append(("exit", rec.id))
+            else:
+                # parked/retrieved/unassigned → 활성 흐름 없음. 재할당 대상 아님.
+                logger.info(
+                    "[state→emergency] 재할당 제외 (parking_status=%s) | record_id=%d",
+                    rec.parking_status, rec.id,
+                )
+        return plan
+    finally:
+        classify_db.close()
+
+
+def _identify_affected_robots(
+    db,
+    failed_robot_code: str,
+    cancelled_snapshots: list[dict],
+) -> list[str]:
+    """
+    장애 로봇의 cancel 된 move 경로와 노드가 겹치는 다른 로봇을 식별한다.
+
+    "영향받음" 기준:
+      - 장애 로봇이 아닌 다른 로봇
+      - pending 또는 in_progress 상태의 move 태스크를 보유
+      - 그 태스크 path 의 apriltag_id 집합이 장애 로봇의 cancel 된 path 노드 집합과
+        하나라도 교집합을 가짐
+
+    Why path 교집합인가:
+      장애 로봇이 점유하려던 코리도를 함께 쓰던 로봇은 (a) 예약이 풀린 뒤 더 짧은
+      경로가 가능하거나, (b) 장애 로봇이 물리적으로 멈춰선 노드를 우회해야 한다.
+      어느 쪽이든 path 가 겹치는 로봇이 재계산 후보다.
+
+    Returns:
+        영향받는 다른 로봇의 robot_code 리스트 (중복 없음).
+        cancel 된 move 경로가 없거나 겹치는 로봇이 없으면 빈 리스트.
+    """
+    # 장애 로봇이 점유하려던 노드 집합. move 가 아닌 항목 / path 없는 항목은 제외.
+    failed_nodes: set[int] = set()
+    for snap in cancelled_snapshots:
+        if snap["task_type"] != "move" or not snap["path"]:
+            continue
+        for node in snap["path"]:
+            failed_nodes.add(node["apriltag_id"])
+
+    if not failed_nodes:
+        return []
+
+    # 다른 로봇의 활성 move 태스크 후보를 모두 가져온 뒤, Python 측에서 경로 교집합 판정.
+    # path 가 JSON 컬럼이라 DB 단에서 노드 검색이 까다로워 in-memory 필터링을 택한다.
+    # 활성 태스크 규모는 로봇 수 × 4 정도이므로 비용은 무시 가능.
+    failed_robot = (
+        db.query(Robot).filter(Robot.robot_code == failed_robot_code).first()
+    )
+    if failed_robot is None:
+        return []
+
+    candidate_tasks = (
+        db.query(RobotTask)
+        .filter(
+            RobotTask.robot_id != failed_robot.id,
+            RobotTask.task_type == "move",
+            RobotTask.status.in_(["pending", "in_progress"]),
+            RobotTask.path.isnot(None),
+        )
+        .all()
+    )
+
+    affected: dict[int, str] = {}
+    for task in candidate_tasks:
+        path_nodes = {n["apriltag_id"] for n in (task.path or [])}
+        if path_nodes & failed_nodes:
+            # robot_id 별로 한 번만 등록. robot_code 는 추가 조회 필요.
+            if task.robot_id not in affected:
+                robot = db.query(Robot).filter(Robot.id == task.robot_id).first()
+                if robot is not None:
+                    affected[task.robot_id] = robot.robot_code
+
+    return list(affected.values())
+
+
+def _cancel_active_tasks_on_emergency(
+    db,
+    robot_code: str,
+    at: datetime,
+) -> list[dict]:
+    """
+    emergency 발생 시 해당 로봇의 진행 중/대기 중 태스크를 모두 cancel 한다.
+
+    동작 규칙:
+      - 대상: `pending` 또는 `in_progress` 상태의 RobotTask (해당 robot_code).
+      - status → 'cancelled', completed_at → 메시지 timestamp.
+      - server-only cancel: 로봇에 cancelOrder/instantAction 등 회수 명령을 보내지 않는다.
+        (이슈 251 정책 — 로봇은 이미 estop 으로 멈춰 있으므로 서버 측 추적만 중단)
+      - 이미 종료된 태스크(done/cancelled)는 건드리지 않는다.
+
+    Returns:
+        cancel 된 태스크의 정보 리스트.
+        다음 단계(release_path / 재할당)에서 사용하기 위해 path 까지 함께 반환한다.
+        형식: [{"task_id", "task_type", "destination", "record_id", "path"}, ...]
+    """
+    robot = db.query(Robot).filter(Robot.robot_code == robot_code).first()
+    if robot is None:
+        return []
+
+    # status_log/order 추적용으로 cancel 직전 스냅샷을 먼저 확보한다.
+    # 같은 트랜잭션 안에서 UPDATE 후 SELECT 하면 SQLAlchemy identity map 영향으로
+    # 직관과 다른 결과가 나올 수 있어 SELECT → UPDATE 순서로 처리한다.
+    targets = (
+        db.query(RobotTask)
+        .filter(
+            RobotTask.robot_id == robot.id,
+            RobotTask.status.in_(["pending", "in_progress"]),
+        )
+        .order_by(RobotTask.id.asc())
+        .all()
+    )
+    if not targets:
+        return []
+
+    snapshots: list[dict] = []
+    for task in targets:
+        snapshots.append({
+            "task_id":     task.id,
+            "task_type":   task.task_type,
+            "destination": task.destination,
+            "record_id":   task.record_id,
+            "path":        task.path,
+        })
+        task.status       = "cancelled"
+        task.completed_at = at
+        logger.warning(
+            "[state→emergency] 태스크 cancel | robot=%s task_id=%d type=%s seq=%s",
+            robot_code, task.id, task.task_type, task.seq,
+        )
+
+    return snapshots
 
 
 def _mark_task_in_progress(db, task_id: int) -> None:

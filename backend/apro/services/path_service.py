@@ -5,6 +5,8 @@ from sqlalchemy.orm import Session
 from graph.builder import PARKING_COLS
 import networkx as nx
 
+from sqlalchemy import func as sa_func
+
 from graph.pathfinder import find_path_without_conflict
 from models.parking_record import ParkingRecord
 from models.parking_slot import ParkingSlot
@@ -96,6 +98,25 @@ def select_best_robot(
     return best_robot
 
 
+def _next_seq_start(db: Session, record_id: int) -> int:
+    """
+    같은 record 에 cancel 된 태스크가 남아 있을 때
+    (record_id, seq) 복합 UNIQUE 제약 충돌을 피하기 위해 다음 seq 시작값을 계산한다.
+
+    - 신규 record: 기존 행 없음 → max=NULL → 시작값 1 (기존 동작과 동일)
+    - 재시도 record: max(seq)+1 부터 채번하여 cancel 행과 분리
+
+    seq 의미가 "이 record 의 1..4" 에서 "단조 증가 일련번호" 로 확장된다.
+    정렬·표시 용도(record.py / task.py)는 ASC 정렬만 사용해 변경 영향 없음.
+    """
+    max_seq = (
+        db.query(sa_func.max(RobotTask.seq))
+        .filter(RobotTask.record_id == record_id)
+        .scalar()
+    )
+    return 1 if max_seq is None else max_seq + 1
+
+
 def plan_entry_tasks(
     db: Session,
     G: nx.Graph,
@@ -121,17 +142,19 @@ def plan_entry_tasks(
             f"로봇 {robot.robot_code}: 현재 위치({current_node}) → entry 경로를 찾을 수 없습니다."
         )
 
+    # 같은 record 에 cancel 된 태스크가 남아 있으면 그 위 번호부터 시작 (이슈 240).
+    s = _next_seq_start(db, record_id)
     tasks = [
         RobotTask(robot_id=robot.id, record_id=record_id,
-                  task_type="move", destination="entry", seq=1,
+                  task_type="move", destination="entry", seq=s,
                   path=current_to_entry_path),
         RobotTask(robot_id=robot.id, record_id=record_id,
-                  task_type="lift", seq=2),
+                  task_type="lift", seq=s + 1),
         RobotTask(robot_id=robot.id, record_id=record_id,
-                  task_type="move", destination="slot", seq=3,
+                  task_type="move", destination="slot", seq=s + 2,
                   path=entry_to_slot_path),
         RobotTask(robot_id=robot.id, record_id=record_id,
-                  task_type="lower", seq=4),
+                  task_type="lower", seq=s + 3),
     ]
 
     db.add_all(tasks)
@@ -182,17 +205,19 @@ def plan_exit_tasks(
             f"로봇 {robot.robot_code}: 슬롯({slot_node}) → exit 경로를 찾을 수 없습니다."
         )
 
+    # 같은 record 에 cancel 된 태스크가 남아 있으면 그 위 번호부터 시작 (이슈 240).
+    s = _next_seq_start(db, record_id)
     tasks = [
         RobotTask(robot_id=robot.id, record_id=record_id,
-                  task_type="move", destination="slot", seq=1,
+                  task_type="move", destination="slot", seq=s,
                   path=current_to_slot_path),
         RobotTask(robot_id=robot.id, record_id=record_id,
-                  task_type="lift", seq=2),
+                  task_type="lift", seq=s + 1),
         RobotTask(robot_id=robot.id, record_id=record_id,
-                  task_type="move", destination="exit", seq=3,
+                  task_type="move", destination="exit", seq=s + 2,
                   path=slot_to_exit_path),
         RobotTask(robot_id=robot.id, record_id=record_id,
-                  task_type="lower", seq=4),
+                  task_type="lower", seq=s + 3),
     ]
 
     db.add_all(tasks)
