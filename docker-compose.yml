@@ -6,8 +6,10 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-apro}
       POSTGRES_USER: ${POSTGRES_USER:-apro}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-apro1234}
-    ports:
-      - "5432:5432"
+    # 운영(EC2)에서는 호스트 포트 노출 안 함 — 외부 인터넷에서 직접 접근 차단.
+    # 로컬 dev 는 docker-compose.dev.yml override 가 5432 를 호스트로 매핑한다.
+    expose:
+      - "5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     # pg_isready 로 클러스터가 실제로 연결을 받을 수 있는 시점을 판정한다.
@@ -24,8 +26,9 @@ services:
   redis:
     image: redis:7-alpine
     container_name: apro-redis
-    ports:
-      - "6379:6379"
+    # 운영에서는 호스트 노출 안 함. dev override 에서만 노출.
+    expose:
+      - "6379"
     volumes:
       - redis_data:/data
     healthcheck:
@@ -54,8 +57,10 @@ services:
     container_name: apro-backend
     env_file:
       - .env
-    ports:
-      - "8000:8000"
+    # 운영에서는 nginx reverse proxy 통해서만 접근. 호스트 포트 노출 안 함.
+    # dev override 에서 8000 을 노출해 fake_robot 검증 / 직접 API 호출 가능.
+    expose:
+      - "8000"
     depends_on:
       # postgres 가 healthy 가 되기 전에는 backend 가 init_db 에서 connection refused
       # 로 죽고 재시작 루프에 빠지므로 명시적으로 ready 를 기다린다.
