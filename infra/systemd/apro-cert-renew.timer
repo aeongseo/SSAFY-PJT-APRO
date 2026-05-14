@@ -1,0 +1,17 @@
+# Let's Encrypt 인증서 갱신 timer (INFRA-277).
+#
+# 매일 04:00 KST (DB 백업 1시간 뒤). certbot renew 는 만료 30일 이내만 실제 갱신.
+
+[Unit]
+Description=apro Let's Encrypt 인증서 갱신 timer
+Requires=apro-cert-renew.service
+
+[Timer]
+OnCalendar=*-*-* 19:00:00 UTC
+Persistent=true
+AccuracySec=1h
+# 갱신 충돌 방지 — 여러 서버가 같은 도메인 인증서를 동시 갱신 시도하지 않도록 랜덤 지연.
+RandomizedDelaySec=30min
+
+[Install]
+WantedBy=timers.target

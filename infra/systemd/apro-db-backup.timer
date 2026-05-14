@@ -1,0 +1,18 @@
+# postgres 야간 백업 timer (INFRA-277).
+#
+# 매일 03:00 KST (UTC 18:00) 에 apro-db-backup.service 를 1회 트리거.
+
+[Unit]
+Description=apro postgres 야간 백업 timer
+Requires=apro-db-backup.service
+
+[Timer]
+# UTC 기준 시간 — 한국 시간(KST = UTC+9) 03:00 = UTC 18:00 (전날).
+OnCalendar=*-*-* 18:00:00 UTC
+# 시스템이 꺼져 있다 켜졌을 때, 놓친 트리거를 한 번에 실행한다.
+Persistent=true
+# 부팅 직후 5분간은 backup 미루기 — 다른 서비스 안정화 대기.
+AccuracySec=5min
+
+[Install]
+WantedBy=timers.target
