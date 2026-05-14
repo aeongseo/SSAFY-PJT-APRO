@@ -44,6 +44,7 @@ def select_best_robot(
     speed: float = 60.0,
     candidates: list[Robot] | None = None,
     prefer_idle: bool = True,
+    queue_size_fn: "callable | None" = None,
 ) -> Robot:
     """
     target_node까지 가장 적합한 로봇을 선택한다.
@@ -54,8 +55,14 @@ def select_best_robot(
     idle 로봇이 있지만 모두 경로를 찾지 못하면 RuntimeError가 발생한다.
     (busy 로봇으로 자동 fallback이 필요하면 prefer_idle=False로 호출한다.)
 
-    점수 = pending 태스크 수 * 1000 + target_node까지 경로 노드 수
+    점수 = (pending 태스크 수 + 큐 대기 수) * 1000 + target_node까지 경로 노드 수
     점수가 낮을수록 우선 선택된다.
+
+    queue_size_fn:
+      robot_code 를 받아 해당 로봇의 메모리 큐 대기 항목 수를 반환하는 함수.
+      이슈 246: 큐에 이미 쌓여 있지만 아직 RobotTask 행으로 풀리지 않은 작업을
+      점수에 반영해 동일 idle 로봇이 중복 선택되는 레이스 컨디션을 방지한다.
+      None 이면 큐 크기를 0 으로 본다 (기존 동작과 호환).
 
     예외: RuntimeError — 선택 가능한 로봇 없음
     """
@@ -87,7 +94,10 @@ def select_best_robot(
         except Exception:
             continue
 
-        score = pending_count * 1000 + len(path)
+        # 메모리 큐에 이미 대기 중인 작업도 부하로 카운트한다.
+        # pending RobotTask 만 보면, 큐 단계에 머문 작업이 점수에 빠져 동일 로봇이 중복 선택되는 레이스가 발생한다.
+        queue_size = queue_size_fn(robot.robot_code) if queue_size_fn else 0
+        score = (pending_count + queue_size) * 1000 + len(path)
         if score < min_score:
             min_score = score
             best_robot = robot

@@ -36,29 +36,38 @@ async def entry_parking(
     r = request.app.state.redis
     rqm = request.app.state.robot_queue_manager
 
-    try:
-        robot = select_best_robot(db=db, G=G, r=r, target_node=ENTRY_NODE)
-        slot, _ = assign_best_slot(db=db, G=G, r=r, robot_code=robot.robot_code)
-    except RuntimeError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    # 동시 입차 요청 시 같은 idle 로봇이 중복 선택되는 레이스 컨디션 방지.
+    # select_best_robot → DB 커밋 → enqueue 전 구간을 락으로 묶어
+    # "선택 시 본 상태가 enqueue 직전까지 변하지 않음"을 보장한다.
+    # 동시에 select_best_robot 에 큐 크기 함수를 주입해, 이미 큐에 쌓여
+    # 있지만 아직 RobotTask 로 풀리지 않은 작업도 점수에 반영한다.
+    async with rqm.assignment_lock:
+        try:
+            robot = select_best_robot(
+                db=db, G=G, r=r, target_node=ENTRY_NODE,
+                queue_size_fn=rqm.queue_size,
+            )
+            slot, _ = assign_best_slot(db=db, G=G, r=r, robot_code=robot.robot_code)
+        except RuntimeError as e:
+            raise HTTPException(status_code=400, detail=str(e))
 
-    record = ParkingRecord(
-        license_plate=body.license_plate,
-        slot_id=slot.id,
-        entry_status="confirmed",
-        parking_status="assigned",
-    )
-    db.add(record)
-    slot.status = "reserved"
-    db.flush()
+        record = ParkingRecord(
+            license_plate=body.license_plate,
+            slot_id=slot.id,
+            entry_status="confirmed",
+            parking_status="assigned",
+        )
+        db.add(record)
+        slot.status = "reserved"
+        db.flush()
 
-    record_id = record.id
-    slot_code  = slot.slot_code
-    db.commit()
-    db.refresh(record)
+        record_id = record.id
+        slot_code  = slot.slot_code
+        db.commit()
+        db.refresh(record)
 
-    # 선택된 로봇의 큐에 등록한다.
-    await rqm.enqueue_entry(robot.robot_code, record_id)
+        # 선택된 로봇의 큐에 등록한다. (락 내부에서 enqueue 까지 마쳐야 다음 요청의 select 가 갱신된 큐 크기를 본다)
+        await rqm.enqueue_entry(robot.robot_code, record_id)
     logger.info(
         "[entry] 큐 등록 | robot=%s record_id=%d license=%s slot=%s",
         robot.robot_code, record_id, body.license_plate, slot_code,
@@ -115,16 +124,21 @@ async def exit_parking(
             detail=f"주차 중인 차량을 찾을 수 없습니다: {body.license_plate}",
         )
 
-    try:
-        robot = select_best_robot(db=db, G=G, r=r, target_node=EXIT_NODE)
-    except RuntimeError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    # 입차와 동일하게 select+enqueue 를 락으로 묶고, 큐 크기를 점수에 반영해 중복 배정을 막는다.
+    async with rqm.assignment_lock:
+        try:
+            robot = select_best_robot(
+                db=db, G=G, r=r, target_node=EXIT_NODE,
+                queue_size_fn=rqm.queue_size,
+            )
+        except RuntimeError as e:
+            raise HTTPException(status_code=400, detail=str(e))
 
-    record.parking_status = "retrieve_requested"
-    db.commit()
+        record.parking_status = "retrieve_requested"
+        db.commit()
 
-    # 출차는 입차보다 높은 우선순위로 로봇 큐에 등록된다.
-    await rqm.enqueue_exit(robot.robot_code, record.id)
+        # 출차는 입차보다 높은 우선순위로 로봇 큐에 등록된다.
+        await rqm.enqueue_exit(robot.robot_code, record.id)
     logger.info(
         "[exit] 큐 등록 | robot=%s record_id=%d license=%s",
         robot.robot_code, record.id, body.license_plate,
