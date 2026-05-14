@@ -89,6 +89,18 @@ infra/mosquitto/log/*
 infra/mosquitto/config/passwd
 infra/mosquitto/config/acl
 
+# nginx TLS 인증서 — Let's Encrypt 또는 self-signed 결과물. 운영 시크릿.
+# .gitkeep 만 추적해 디렉토리 자체는 유지.
+infra/nginx/ssl/*
+!infra/nginx/ssl/.gitkeep
+!infra/nginx/ssl/generate-self-signed.sh
+!infra/nginx/ssl/README.md
+# Let's Encrypt 발급물 디렉토리 (운영에서 certbot 이 생성)
+infra/nginx/ssl/live/
+infra/nginx/ssl/archive/
+infra/nginx/ssl/renewal/
+infra/nginx/ssl/accounts/
+
 # ---- Logs / Temp ----
 *.log
 logs/
