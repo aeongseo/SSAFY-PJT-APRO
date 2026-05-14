@@ -1,0 +1,45 @@
+# Docker build context 에서 제외할 항목.
+# 이미지 크기 + 빌드 시간 + 호스트 잔재 차단.
+
+# Python 캐시·바이트코드
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# 가상환경 (로컬 dev 가 만들 수 있음)
+.venv/
+venv/
+env/
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# 환경 변수 — 컨테이너에는 docker-compose env_file 로 주입한다.
+# 호스트 .env 가 이미지에 박히면 운영 시크릿 유출 위험.
+.env
+.env.*
+!.env.example
+
+# 빌드 / 산출물
+*.egg-info/
+build/
+dist/
+
+# 로그
+*.log
+logs/
+
+# 테스트 매뉴얼 — 운영 컨테이너에 fake_robot 등 검증 스크립트 들어갈 필요 없음.
+# (필요 시 docker exec 으로 마운트하거나 별도 컨테이너 사용)
+tests/manual/
+
+# git
+.git
+.gitignore
