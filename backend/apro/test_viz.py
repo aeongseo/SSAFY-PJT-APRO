@@ -1,8 +1,7 @@
 """
 경로 탐색 시각화 테스트 서버.
 
-DB/Redis 없이 graph/builder.py 의 PARKING_COLS 를 읽어
-합성 좌표(COL_GAP / ROW_GAP 기반)로 목 그래프를 생성하고,
+DB/Redis 없이 graph/builder.py 의 build_mock_graph 로 그래프를 만들고,
 경로 탐색 결과를 웹 브라우저에서 시각적으로 확인한다.
 
 builder.py 에서 PARKING_COLS 를 변경하면 이 서버를 재시작하기만 해도
@@ -23,173 +22,79 @@ from fastapi import FastAPI, Query
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
-# builder.py 의 설정값을 공유 — PARKING_COLS 를 바꾸면 여기도 자동 반영
-from graph.builder import COL_GAP, PARKING_COLS, ROW_GAP
+from graph.builder import (
+    PARKING_COLS,
+    build_mock_graph,
+    full_node_ids,
+)
 from graph.pathfinder import find_path, serialize_path
 
 app = FastAPI()
 
 C = PARKING_COLS  # 편의 별칭
 
-# ---------------------------------------------------------------------------
-# 노드 ID 계산 — builder.py 와 완전히 동일한 공식
-# ---------------------------------------------------------------------------
-P1_IDS       = list(range(1,         C + 1))        # P1 슬롯: 1 ~ C
-AISLE1_IDS   = list(range(C + 1,     2 * C + 1))    # Aisle1 슬롯: C+1 ~ 2C
-AISLE1_R     = 2 * C + 1                             # Aisle1 코리더 (row 2, x=C*COL_GAP)
-P2_IDS       = list(range(2 * C + 2, 3 * C + 2))    # P2 슬롯: 2C+2 ~ 3C+1
-P3_IDS       = list(range(3 * C + 2, 4 * C + 2))    # P3 슬롯: 3C+2 ~ 4C+1
-AISLE2_IDS   = list(range(4 * C + 2, 5 * C + 2))    # Aisle2 슬롯: 4C+2 ~ 5C+1
-AISLE2_R     = 5 * C + 2                             # Aisle2 코리더 (row 5, x=C*COL_GAP)
-P4_IDS       = list(range(5 * C + 3, 6 * C + 3))    # P4 슬롯: 5C+3 ~ 6C+2
-ENTRY        = 6 * C + 3                             # Entry       (row 1, x=(C+1)*COL_GAP)
-STANDBY_TOP  = 6 * C + 4                             # Standby 상  (row 3, x=(C+1)*COL_GAP)
-STANDBY_BOT  = 6 * C + 5                             # Standby 하  (row 4, x=(C+1)*COL_GAP)
-EXIT_NODE    = 6 * C + 6                             # Exit        (row 6, x=(C+1)*COL_GAP)
-# 직교 이동을 위한 코리더 중간 노드 (x=C*COL_GAP, 슬롯블록 ↔ 전용구역 사이)
-CORR_1       = 6 * C + 7                             # 통로 중간 row 1 (AISLE1_R 위, ENTRY 옆)
-CORR_3       = 6 * C + 8                             # 통로 중간 row 3 (STANDBY_TOP 옆)
-CORR_4       = 6 * C + 9                             # 통로 중간 row 4 (STANDBY_BOT 옆)
-CORR_6       = 6 * C + 10                            # 통로 중간 row 6 (AISLE2_R 아래, EXIT 옆)
-
 
 # ---------------------------------------------------------------------------
-# 노드 레이블 (PARKING_COLS 기반 동적 생성)
+# 노드 레이블 — full_node_ids 기반으로 동적 생성
+# 시연(C=1) 도 동일 ID 체계라 같은 로직으로 라벨 부여된다.
 # ---------------------------------------------------------------------------
 def _build_labels() -> dict[int, str]:
+    ids = full_node_ids(C) if C >= 2 else None
     lbl: dict[int, str] = {}
-    for i, n in enumerate(P1_IDS):       lbl[n] = f"P1-{i + 1}"
-    for i, n in enumerate(AISLE1_IDS):   lbl[n] = f"A1-{i + 1}"
-    lbl[AISLE1_R]    = "A1 코리더"
-    for i, n in enumerate(P2_IDS):       lbl[n] = f"P2-{i + 1}"
-    for i, n in enumerate(P3_IDS):       lbl[n] = f"P3-{i + 1}"
-    for i, n in enumerate(AISLE2_IDS):   lbl[n] = f"A2-{i + 1}"
-    lbl[AISLE2_R]    = "A2 코리더"
-    for i, n in enumerate(P4_IDS):       lbl[n] = f"P4-{i + 1}"
-    lbl[ENTRY]       = "Entry"
-    lbl[STANDBY_TOP] = "Standby 상"
-    lbl[STANDBY_BOT] = "Standby 하"
-    lbl[EXIT_NODE]   = "Exit"
-    lbl[CORR_1]      = "통로-1"
-    lbl[CORR_3]      = "통로-3"
-    lbl[CORR_4]      = "통로-4"
-    lbl[CORR_6]      = "통로-6"
+
+    if C == 1:
+        # 시연: 9 태그 고정 라벨
+        lbl.update({
+            1: "P1-1",   2: "통로-1", 3: "Entry",
+            4: "A1-1",   5: "A1 코리더", 6: "Standby",
+            7: "P2-1",   8: "통로-2", 9: "Exit",
+        })
+        return lbl
+
+    for i, n in enumerate(ids["p1"]):     lbl[n] = f"P1-{i + 1}"
+    for i, n in enumerate(ids["aisle1"]): lbl[n] = f"A1-{i + 1}"
+    for i, n in enumerate(ids["p2"]):     lbl[n] = f"P2-{i + 1}"
+    for i, n in enumerate(ids["p3"]):     lbl[n] = f"P3-{i + 1}"
+    for i, n in enumerate(ids["aisle2"]): lbl[n] = f"A2-{i + 1}"
+    for i, n in enumerate(ids["p4"]):     lbl[n] = f"P4-{i + 1}"
+    lbl[ids["aisle1_r"]] = "A1 코리더"
+    lbl[ids["aisle2_r"]] = "A2 코리더"
+    lbl[ids["corr_p1"]]  = "통로-1"
+    lbl[ids["corr_p2"]]  = "통로-2"
+    lbl[ids["corr_p3"]]  = "통로-3"
+    lbl[ids["corr_p4"]]  = "통로-4"
+    lbl[ids["entry"]]    = "Entry"
+    lbl[ids["standby"]]  = "Standby"
+    lbl[ids["exit"]]     = "Exit"
     return lbl
 
 
 NODE_LABELS: dict[int, str] = _build_labels()
 
+
 # 출발·도착으로 선택 가능한 노드 (통로/코리더 경유 노드는 제외)
-ENDPOINT_IDS: set[int] = (
-    set(P1_IDS) | set(P2_IDS) | set(P3_IDS) | set(P4_IDS)
-    | {ENTRY, STANDBY_TOP, STANDBY_BOT, EXIT_NODE}
-)
-# CORR_* 노드는 경유 전용 — ENDPOINT_IDS 에 포함하지 않음
+def _build_endpoint_ids() -> set[int]:
+    if C == 1:
+        # 시연: 슬롯 2 + entry/standby/exit 3 = 5개
+        return {1, 3, 6, 7, 9}
+    ids = full_node_ids(C)
+    return (
+        set(ids["p1"]) | set(ids["p2"]) | set(ids["p3"]) | set(ids["p4"])
+        | {ids["entry"], ids["standby"], ids["exit"]}
+    )
+
+
+ENDPOINT_IDS: set[int] = _build_endpoint_ids()
 
 
 # ---------------------------------------------------------------------------
-# 목 그래프 생성
-#
-# builder.py 와 동일한 노드 ID · 엣지 구조를 사용하되,
-# DB 없이 COL_GAP / ROW_GAP 기반의 합성 좌표를 할당한다.
-#
-# 좌표 레이아웃 (y 위→아래, 모든 엣지는 수평 or 수직):
-#
-#   row 1  y=1*RG  P1[1..C]         CORR_1(cx)  ENTRY(zx)
-#   row 2  y=2*RG  AISLE1[C+1..2C]  AISLE1_R(cx)
-#   row 3  y=3*RG  P2[2C+2..3C+1]   CORR_3(cx)  STANDBY_TOP(zx)
-#   row 4  y=4*RG  P3[3C+2..4C+1]   CORR_4(cx)  STANDBY_BOT(zx)
-#   row 5  y=5*RG  AISLE2[4C+2..5C+1] AISLE2_R(cx)
-#   row 6  y=6*RG  P4[5C+3..6C+2]   CORR_6(cx)  EXIT(zx)
-#
-# x = col_index * COL_GAP   슬롯 열 (0 ~ (C-1)*COL_GAP)
-# x = C * COL_GAP     (cx)  통로 중간 노드 열 (AISLE_R, CORR_*)
-# x = (C+1) * COL_GAP (zx)  전용 구역 열 (ENTRY, STANDBY, EXIT)
-#
-# 우측 직교 코리더 연결:
-#   수평: ENTRY ↔ CORR_1 (row 1)
-#         STANDBY_TOP ↔ CORR_3 (row 3)
-#         STANDBY_BOT ↔ CORR_4 (row 4)
-#         EXIT ↔ CORR_6 (row 6)
-#   수직: CORR_1 ↔ AISLE1_R ↔ CORR_3 ↔ CORR_4 ↔ AISLE2_R ↔ CORR_6
+# 인메모리 그래프 — builder 의 공유 헬퍼를 그대로 사용한다.
+# 좌표는 m 단위. 프론트 시각화는 /api/graph 응답에서 픽셀로 스케일한다.
 # ---------------------------------------------------------------------------
-def build_mock_graph() -> nx.Graph:
-    G   = nx.Graph()
-    cx  = C * COL_GAP        # 통로 중간 노드 x 좌표
-    zx  = (C + 1) * COL_GAP  # Entry/Standby/Exit 전용 구역 x 좌표
+G: nx.Graph = build_mock_graph(C)
 
-    def add_row(ids: list[int], y: float, zone: str) -> None:
-        for i, nid in enumerate(ids):
-            G.add_node(nid, pos_x=i * COL_GAP, pos_y=y, zone=zone)
-
-    def add_edge(u: int, v: int) -> None:
-        d = math.sqrt(
-            (G.nodes[u]["pos_x"] - G.nodes[v]["pos_x"]) ** 2
-            + (G.nodes[u]["pos_y"] - G.nodes[v]["pos_y"]) ** 2
-        )
-        G.add_edge(u, v, weight=d)
-
-    def add_row_edges(ids: list[int]) -> None:
-        for i in range(len(ids) - 1):
-            add_edge(ids[i], ids[i + 1])
-
-    # ── 슬롯 행 노드 추가
-    add_row(P1_IDS,     1 * ROW_GAP, "slot")
-    add_row(AISLE1_IDS, 2 * ROW_GAP, "slot")
-    add_row(P2_IDS,     3 * ROW_GAP, "slot")
-    add_row(P3_IDS,     4 * ROW_GAP, "slot")
-    add_row(AISLE2_IDS, 5 * ROW_GAP, "slot")
-    add_row(P4_IDS,     6 * ROW_GAP, "slot")
-
-    # ── 통로 연결점 (x=cx, 슬롯블록 ↔ 전용구역 사이 수직 척추)
-    G.add_node(CORR_1,    pos_x=cx, pos_y=1 * ROW_GAP, zone="slot")  # row 1
-    G.add_node(AISLE1_R,  pos_x=cx, pos_y=2 * ROW_GAP, zone="slot")  # row 2
-    G.add_node(CORR_3,    pos_x=cx, pos_y=3 * ROW_GAP, zone="slot")  # row 3
-    G.add_node(CORR_4,    pos_x=cx, pos_y=4 * ROW_GAP, zone="slot")  # row 4
-    G.add_node(AISLE2_R,  pos_x=cx, pos_y=5 * ROW_GAP, zone="slot")  # row 5
-    G.add_node(CORR_6,    pos_x=cx, pos_y=6 * ROW_GAP, zone="slot")  # row 6
-
-    # ── 전용 구역 노드 (x=zx, Entry / Standby / Exit)
-    G.add_node(ENTRY,       pos_x=zx, pos_y=1 * ROW_GAP, zone="entry")    # row 1
-    G.add_node(STANDBY_TOP, pos_x=zx, pos_y=3 * ROW_GAP, zone="standby")  # row 3
-    G.add_node(STANDBY_BOT, pos_x=zx, pos_y=4 * ROW_GAP, zone="standby")  # row 4
-    G.add_node(EXIT_NODE,   pos_x=zx, pos_y=6 * ROW_GAP, zone="exit")     # row 6
-
-    # ── 수평 엣지: 슬롯 행 (같은 행 인접 노드)
-    add_row_edges(P1_IDS)
-    add_row_edges(AISLE1_IDS + [AISLE1_R])   # 마지막 Aisle1 슬롯 ↔ AISLE1_R
-    add_row_edges(P2_IDS)
-    add_row_edges(P3_IDS)
-    add_row_edges(AISLE2_IDS + [AISLE2_R])   # 마지막 Aisle2 슬롯 ↔ AISLE2_R
-    add_row_edges(P4_IDS)
-
-    # ── 수직 엣지: 슬롯 열 (같은 열 인접 행)
-    for i in range(C):
-        for u, v in [
-            (P1_IDS[i],     AISLE1_IDS[i]),
-            (AISLE1_IDS[i], P2_IDS[i]),
-            (P2_IDS[i],     P3_IDS[i]),
-            (P3_IDS[i],     AISLE2_IDS[i]),
-            (AISLE2_IDS[i], P4_IDS[i]),
-        ]:
-            add_edge(u, v)
-
-    # ── 우측 직교 코리더
-    # 수직 척추 (x=cx, row 1 → row 6)
-    vert = [CORR_1, AISLE1_R, CORR_3, CORR_4, AISLE2_R, CORR_6]
-    for i in range(len(vert) - 1):
-        add_edge(vert[i], vert[i + 1])
-
-    # 수평 팔 (각 행에서 cx ↔ zx)
-    add_edge(ENTRY,       CORR_1)        # row 1
-    add_edge(STANDBY_TOP, CORR_3)        # row 3
-    add_edge(STANDBY_BOT, CORR_4)        # row 4
-    add_edge(EXIT_NODE,   CORR_6)        # row 6
-
-    return G
-
-
-G: nx.Graph = build_mock_graph()
+# 시각화용 픽셀 스케일 (m → px). 노드 크기 / 화면 비율 고려해 적당히 잡았다.
+DISPLAY_SCALE_PX_PER_M: float = 100.0
 
 
 # ---------------------------------------------------------------------------
@@ -340,28 +245,37 @@ def index():
 
 @app.get("/api/graph")
 def get_graph():
-    """그래프 노드·엣지 목록과 열 수를 반환한다. HTML 초기 렌더링에 사용한다."""
+    """그래프 노드·엣지 목록과 열 수를 반환한다. HTML 초기 렌더링에 사용한다.
+
+    G 의 pos_x/pos_y 는 m 단위지만, 시각화용으로 픽셀 좌표(스케일 적용)도 함께 반환한다.
+    pos_x_m / pos_y_m: 실제 m 좌표 (디버깅 / 로직 검증용)
+    pos_x / pos_y:     픽셀 좌표 (DISPLAY_SCALE_PX_PER_M 배 + y축 반전)
+    """
+    s = DISPLAY_SCALE_PX_PER_M
     nodes = [
         {
             "id":       n,
             "label":    NODE_LABELS.get(n, str(n)),
-            "pos_x":    G.nodes[n]["pos_x"],
-            "pos_y":    G.nodes[n]["pos_y"],
+            # 픽셀(시각화) — y 축 반전: world y가 위쪽 양수면 화면 y는 아래쪽으로 양수
+            "pos_x":    G.nodes[n]["pos_x"] * s,
+            "pos_y":    -G.nodes[n]["pos_y"] * s,
+            # 원본 m 좌표 (디버깅)
+            "pos_x_m":  G.nodes[n]["pos_x"],
+            "pos_y_m":  G.nodes[n]["pos_y"],
             "zone":     G.nodes[n]["zone"],
             "endpoint": n in ENDPOINT_IDS,
         }
         for n in G.nodes
     ]
     edges = [
-        {"from": u, "to": v, "weight": round(G[u][v]["weight"], 1)}
+        {"from": u, "to": v, "weight": round(G[u][v]["weight"], 3)}
         for u, v in G.edges
     ]
     return {
         "nodes": nodes,
         "edges": edges,
-        "cols":  C,       # PARKING_COLS 값 — 프론트엔드 레이아웃 계산에 사용
-        "col_gap": COL_GAP,
-        "row_gap": ROW_GAP,
+        "cols":  C,
+        "scale_px_per_m": s,
     }
 
 

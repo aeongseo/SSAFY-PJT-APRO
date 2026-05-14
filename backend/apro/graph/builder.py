@@ -3,15 +3,41 @@ import networkx as nx
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-# 열 수 설정: 1 = 시연 맵, 7 = 풀 맵
-PARKING_COLS: int = 7
+# 열 수 설정: 1 = 시연 맵 (실제 9태그), 7 = 풀맵 시뮬 (51노드)
+PARKING_COLS: int = 1
 
-# 노드 간 간격 (픽셀 단위, 추후 m 단위로 교체 시 이 값만 변경)
-COL_GAP: float = 60.0
-ROW_GAP: float = 60.0
+# 풀맵(C>=2) 시뮬 좌표 합성에 쓰는 m 단위 간격
+SLOT_COL_GAP_M: float = 0.5    # 슬롯 컬럼 간 간격
+SLOT_CX_GAP_M:  float = 0.7    # 가장 우측 슬롯 컬럼 ↔ 통로(cx)
+CX_ZX_GAP_M:    float = 0.875  # 통로(cx) ↔ 우측 컬럼(zx)
+P_AISLE_GAP_M:  float = 0.875  # 주차 행 ↔ 통로 행
+P2_P3_GAP_M:    float = 0.85   # P2 ↔ P3 (사이 통로 없음)
 
-# 점유 슬롯 통과 페널티
-OCCUPIED_SLOT_PENALTY: float = 1000.0
+# 점유 슬롯 통과 페널티 (m 단위).
+# _apply_penalties 가 점유 노드에 연결된 모든 엣지에 +P 를 더하므로,
+# 점유 슬롯을 들어갔다 나오는 경로는 2P 추가 비용을 낸다.
+# 풀맵 최장 우회 비용은 ~3m 수준이라 P=100 이면 2P=200m 으로 우회를 확실히 유도하면서도
+# 다른 대안이 정말 없을 땐 경로 탐색이 막히지 않는다.
+OCCUPIED_SLOT_PENALTY: float = 100.0
+
+
+# 노드 명세 타입 — (id, x[m], y[m], zone or None)
+NodeSpec = tuple[int, float, float, "str | None"]
+
+
+# 시연맵(C=1) 9태그 — id 1~9 row-major, 실측 m 좌표.
+# 통로 노드(id 2, 4, 5, 8) 는 zone=None.
+DEMO_TAGS: list[NodeSpec] = [
+    (1, -1.575,  0.875, "slot"),     # slot1
+    (2, -0.875,  0.875, None),
+    (3,  0.0,    0.875, "entry"),
+    (4, -1.575,  0.0,   None),
+    (5, -0.875,  0.0,   None),
+    (6,  0.0,    0.0,   "standby"),
+    (7, -1.575, -0.875, "slot"),     # slot2
+    (8, -0.875, -0.875, None),
+    (9,  0.0,   -0.875, "exit"),
+]
 
 
 def _load_nodes(G: nx.Graph, db: Session) -> None:
@@ -29,60 +55,199 @@ def _euclidean(G: nx.Graph, u: int, v: int) -> float:
     return math.sqrt((u_data["pos_x"] - v_data["pos_x"]) ** 2 + (u_data["pos_y"] - v_data["pos_y"]) ** 2)
 
 
-def _build_edges(G: nx.Graph, cols: int) -> None:
+def _add_edge(G: nx.Graph, u: int, v: int) -> None:
+    G.add_edge(u, v, weight=_euclidean(G, u, v))
+
+
+# 시연맵(C=1) — 3×3 row-major. id 1~9 고정:
+#   1(slot1) - 2        - 3(entry)
+#       │         │
+#   4         - 5        - 6(standby)
+#       │         │
+#   7(slot2) - 8        - 9(exit)
+# entry/standby/exit (3, 6, 9) 는 zx 컬럼 내부 수직 연결 없음 — 같은 행 통로와만 연결.
+def _build_demo_edges(G: nx.Graph) -> None:
+    horizontal = [(1, 2), (2, 3), (4, 5), (5, 6), (7, 8), (8, 9)]
+    vertical   = [(1, 4), (4, 7), (2, 5), (5, 8)]
+    for u, v in horizontal + vertical:
+        _add_edge(G, u, v)
+
+
+# 풀맵(C>=2) ID 체계 — 시연 9태그(id 1~9)는 우측 3×3 에 예약.
+# 나머지 노드는 id 10+ row-major.
+#
+# 우측 3×3 (id 1~9):
+#   id 1 = (slot col C-1, P1)   slot1
+#   id 2 = (cx, P1)             corr_p1
+#   id 3 = (zx, P1)             entry
+#   id 4 = (slot col C-1, Aisle1)
+#   id 5 = (cx, Aisle1)         aisle1_r
+#   id 6 = (zx, Aisle1)         standby   (단일)
+#   id 7 = (slot col C-1, P2)   slot2
+#   id 8 = (cx, P2)             corr_p2
+#   id 9 = (zx, P2)             exit
+SLOT1_ID    = 1
+CORR_P1_ID  = 2
+ENTRY_ID    = 3
+A1_LAST_ID  = 4
+AISLE1_R_ID = 5
+STANDBY_ID  = 6
+SLOT2_ID    = 7
+CORR_P2_ID  = 8
+EXIT_ID     = 9
+
+
+def full_node_ids(cols: int) -> dict[str, list[int] | int]:
+    """C>=2 풀맵의 노드 ID 매핑을 반환한다. seed.py 와 공유하는 단일 진실의 원천."""
     C = cols
+    nid = 10
+    p1_left,     nid = list(range(nid, nid + C - 1)), nid + (C - 1)
+    aisle1_left, nid = list(range(nid, nid + C - 1)), nid + (C - 1)
+    p2_left,     nid = list(range(nid, nid + C - 1)), nid + (C - 1)
+    p3,          nid = list(range(nid, nid + C)),     nid + C
+    aisle2,      nid = list(range(nid, nid + C)),     nid + C
+    p4,          nid = list(range(nid, nid + C)),     nid + C
+    aisle2_r,    nid = nid, nid + 1
+    corr_p3,     nid = nid, nid + 1
+    corr_p4,     nid = nid, nid + 1
 
-    # --- 행별 노드 ID 목록 계산 ---
-    # 각 구역의 ID 범위는 PARKING_COLS(C) 값 하나로 결정됨
-    p1        = list(range(1,         C + 1))       # P1 슬롯: 1 ~ C
-    aisle1    = list(range(C + 1,     2 * C + 1))   # Aisle1 슬롯: C+1 ~ 2C
-    aisle1_r  = 2 * C + 1                            # Aisle1 코리더 노드
-    p2        = list(range(2 * C + 2, 3 * C + 2))   # P2 슬롯: 2C+2 ~ 3C+1
-    p3        = list(range(3 * C + 2, 4 * C + 2))   # P3 슬롯: 3C+2 ~ 4C+1
-    aisle2    = list(range(4 * C + 2, 5 * C + 2))   # Aisle2 슬롯: 4C+2 ~ 5C+1
-    aisle2_r  = 5 * C + 2                            # Aisle2 코리더 노드
-    p4        = list(range(5 * C + 3, 6 * C + 3))   # P4 슬롯: 5C+3 ~ 6C+2
-    entry        = 6 * C + 3                         # Entry       (row 1, zx)
-    standby_top  = 6 * C + 4                         # Standby 상  (row 3, zx)
-    standby_bot  = 6 * C + 5                         # Standby 하  (row 4, zx)
-    exit_node    = 6 * C + 6                         # Exit        (row 6, zx)
-    # 직교 이동을 위한 통로 중간 노드 (x=cx 열)
-    corr_1       = 6 * C + 7                         # 통로 중간 row 1
-    corr_3       = 6 * C + 8                         # 통로 중간 row 3
-    corr_4       = 6 * C + 9                         # 통로 중간 row 4
-    corr_6       = 6 * C + 10                        # 통로 중간 row 6
+    return {
+        "p1":       p1_left     + [SLOT1_ID],     # P1 col 0..C-1
+        "aisle1":   aisle1_left + [A1_LAST_ID],   # Aisle1 col 0..C-1
+        "p2":       p2_left     + [SLOT2_ID],     # P2 col 0..C-1
+        "p3":       p3,
+        "aisle2":   aisle2,
+        "p4":       p4,
+        "corr_p1":  CORR_P1_ID,
+        "aisle1_r": AISLE1_R_ID,
+        "corr_p2":  CORR_P2_ID,
+        "corr_p3":  corr_p3,
+        "aisle2_r": aisle2_r,
+        "corr_p4":  corr_p4,
+        "entry":    ENTRY_ID,
+        "standby":  STANDBY_ID,
+        "exit":     EXIT_ID,
+    }
 
-    # --- 수평 엣지: 같은 행 내 인접 노드를 순서대로 연결 ---
-    def _add_row_edges(row_nodes: list[int]) -> None:
-        for i in range(len(row_nodes) - 1):
-            u, v = row_nodes[i], row_nodes[i + 1]
-            G.add_edge(u, v, weight=_euclidean(G, u, v))
 
-    _add_row_edges(p1)
-    _add_row_edges(aisle1 + [aisle1_r])  # 마지막 슬롯 ↔ 코리더 노드 포함
-    _add_row_edges(p2)
-    _add_row_edges(p3)
-    _add_row_edges(aisle2 + [aisle2_r])  # 마지막 슬롯 ↔ 코리더 노드 포함
-    _add_row_edges(p4)
+def _build_full_edges(G: nx.Graph, cols: int) -> None:
+    C = cols
+    ids = full_node_ids(C)
 
-    # --- 수직 엣지: 같은 열(col) 내 인접 행끼리 연결 ---
+    # 수평 엣지: 각 행 슬롯 + 행 끝 cx 노드
+    rows = [
+        ids["p1"]     + [ids["corr_p1"]],
+        ids["aisle1"] + [ids["aisle1_r"]],
+        ids["p2"]     + [ids["corr_p2"]],
+        ids["p3"]     + [ids["corr_p3"]],
+        ids["aisle2"] + [ids["aisle2_r"]],
+        ids["p4"]     + [ids["corr_p4"]],
+    ]
+    for row in rows:
+        for i in range(len(row) - 1):
+            _add_edge(G, row[i], row[i + 1])
+
+    # 수직 엣지: 같은 슬롯 컬럼 내 인접 행 (P2↔P3 는 통로 없이 직접)
     for i in range(C):
-        vertical_pairs = [
-            (p1[i],     aisle1[i]),  # P1 ↔ Aisle1
-            (aisle1[i], p2[i]),      # Aisle1 ↔ P2
-            (p2[i],     p3[i]),      # P2 ↔ P3 (통로 없이 직접 연결)
-            (p3[i],     aisle2[i]),  # P3 ↔ Aisle2
-            (aisle2[i], p4[i]),      # Aisle2 ↔ P4
+        pairs = [
+            (ids["p1"][i],     ids["aisle1"][i]),
+            (ids["aisle1"][i], ids["p2"][i]),
+            (ids["p2"][i],     ids["p3"][i]),
+            (ids["p3"][i],     ids["aisle2"][i]),
+            (ids["aisle2"][i], ids["p4"][i]),
         ]
-        for u, v in vertical_pairs:
-            G.add_edge(u, v, weight=_euclidean(G, u, v))
+        for u, v in pairs:
+            _add_edge(G, u, v)
 
-    # --- 우측 코리더 수직 연결 ---
-    # Entry → Aisle1-R → Standby상 → Standby하 → Aisle2-R → Exit 순서로 체인 연결
-    corridor_chain = [entry, aisle1_r, standby_top, standby_bot, aisle2_r, exit_node]
-    for i in range(len(corridor_chain) - 1):
-        u, v = corridor_chain[i], corridor_chain[i + 1]
-        G.add_edge(u, v, weight=_euclidean(G, u, v))
+    # cx 컬럼 수직 척추: corr_p1 ↔ aisle1_r ↔ corr_p2 ↔ corr_p3 ↔ aisle2_r ↔ corr_p4
+    cx_chain = [
+        ids["corr_p1"], ids["aisle1_r"], ids["corr_p2"],
+        ids["corr_p3"], ids["aisle2_r"], ids["corr_p4"],
+    ]
+    for i in range(len(cx_chain) - 1):
+        _add_edge(G, cx_chain[i], cx_chain[i + 1])
+
+    # zx 노드(entry/standby/exit) → 같은 행 cx 노드와만 연결.
+    # zx 컬럼 내부 수직 연결 없음.
+    _add_edge(G, ids["entry"],   ids["corr_p1"])
+    _add_edge(G, ids["standby"], ids["aisle1_r"])
+    _add_edge(G, ids["exit"],    ids["corr_p2"])
+
+
+def _build_edges(G: nx.Graph, cols: int) -> None:
+    if cols == 1:
+        _build_demo_edges(G)
+    else:
+        _build_full_edges(G, cols)
+
+
+def build_node_specs(cols: int) -> list[NodeSpec]:
+    """모든 노드의 (id, x, y, zone) 명세를 반환한다.
+
+    seed.py(DB INSERT) 와 test_viz.py(인메모리 mock 그래프) 가 공유하는
+    좌표·zone 매핑의 단일 진실의 원천.
+    """
+    if cols == 1:
+        return list(DEMO_TAGS)
+
+    C = cols
+    ids = full_node_ids(C)
+
+    # x: 슬롯 컬럼 0..C-1, cx, zx
+    x_cx = -CX_ZX_GAP_M
+    x_zx = 0.0
+    x_slot = [
+        -(C - 1 - i) * SLOT_COL_GAP_M - SLOT_CX_GAP_M - CX_ZX_GAP_M
+        for i in range(C)
+    ]
+
+    # y: 행별. Aisle1 = 0 (standby 기준).
+    y_p1     = P_AISLE_GAP_M
+    y_aisle1 = 0.0
+    y_p2     = -P_AISLE_GAP_M
+    y_p3     = y_p2 - P2_P3_GAP_M
+    y_aisle2 = y_p3 - P_AISLE_GAP_M
+    y_p4     = y_aisle2 - P_AISLE_GAP_M
+
+    specs: list[NodeSpec] = []
+
+    # 슬롯 행 (P1/P2/P3/P4) — 슬롯 컬럼 노드 zone="slot"
+    for i, nid in enumerate(ids["p1"]): specs.append((nid, x_slot[i], y_p1, "slot"))
+    for i, nid in enumerate(ids["p2"]): specs.append((nid, x_slot[i], y_p2, "slot"))
+    for i, nid in enumerate(ids["p3"]): specs.append((nid, x_slot[i], y_p3, "slot"))
+    for i, nid in enumerate(ids["p4"]): specs.append((nid, x_slot[i], y_p4, "slot"))
+
+    # 통로 행 (Aisle1/Aisle2) — 모든 노드 zone=None
+    for i, nid in enumerate(ids["aisle1"]): specs.append((nid, x_slot[i], y_aisle1, None))
+    for i, nid in enumerate(ids["aisle2"]): specs.append((nid, x_slot[i], y_aisle2, None))
+
+    # cx 컬럼 통로 노드 — zone=None
+    specs.append((ids["corr_p1"],  x_cx, y_p1,     None))
+    specs.append((ids["aisle1_r"], x_cx, y_aisle1, None))
+    specs.append((ids["corr_p2"],  x_cx, y_p2,     None))
+    specs.append((ids["corr_p3"],  x_cx, y_p3,     None))
+    specs.append((ids["aisle2_r"], x_cx, y_aisle2, None))
+    specs.append((ids["corr_p4"],  x_cx, y_p4,     None))
+
+    # zx 컬럼 — entry / standby / exit (단일 standby)
+    specs.append((ids["entry"],   x_zx, y_p1,     "entry"))
+    specs.append((ids["standby"], x_zx, y_aisle1, "standby"))
+    specs.append((ids["exit"],    x_zx, y_p2,     "exit"))
+
+    return specs
+
+
+def build_mock_graph(cols: int = PARKING_COLS) -> nx.Graph:
+    """DB 없이 cols 에 맞는 노드·엣지를 갖춘 그래프를 만든다.
+
+    test_viz / 단위 테스트에서 사용한다. build_graph 와 동일한 토폴로지·좌표를
+    재현하므로 시각화·경로탐색 동작이 실제 DB 경로와 일치한다.
+    """
+    G = nx.Graph()
+    for nid, x, y, zone in build_node_specs(cols):
+        G.add_node(nid, pos_x=x, pos_y=y, zone=zone)
+    _build_edges(G, cols)
+    return G
 
 
 def build_graph(db: Session, cols: int = PARKING_COLS) -> nx.Graph:
