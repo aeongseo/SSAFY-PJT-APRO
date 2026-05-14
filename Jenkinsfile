@@ -87,6 +87,20 @@ pipeline {
                             cp -n .env.example .env || true
                         fi
                     '''
+
+                    // 첫 배포(또는 fresh clone) 시 nginx 가 SSL cert 부재로 startup 실패하던 문제.
+                    // 운영용 Let's Encrypt cert 가 이미 있으면 건너뛰고, 없을 때만 self-signed 를
+                    // 자동 생성한다. 시연 환경의 자동화 안전망이며, 운영 cert 가 자리 잡으면
+                    // 자연스럽게 무시된다.
+                    sh '''
+                        if [ ! -r infra/nginx/ssl/fullchain.pem ] || [ ! -r infra/nginx/ssl/privkey.pem ]; then
+                            echo "SSL cert 없음 — self-signed 자동 생성"
+                            bash infra/nginx/ssl/generate-self-signed.sh
+                        else
+                            echo "기존 SSL cert 재사용"
+                        fi
+                    '''
+
                     sh '${DOCKER_COMPOSE} down --remove-orphans'
                     // --wait 으로 모든 서비스의 healthcheck 가 healthy 가 될 때까지 대기.
                     // healthcheck 미정의 서비스(mosquitto, nginx) 는 service_started 기준.
