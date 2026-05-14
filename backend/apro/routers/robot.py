@@ -13,6 +13,7 @@ from database import get_db
 from models.emergency_log import EmergencyLog
 from models.robot import Robot
 from models.robot_location_log import RobotLocationLog
+from services.auth import require_admin
 from models.robot_task import RobotTask
 from mqtt.publisher import publish_instant_action
 from schemas.enums import RobotStatus
@@ -153,7 +154,11 @@ def get_robot(robot_id: int, db: Session = Depends(get_db)):
 
 # ── 긴급 정지 (E-stop) ────────────────────────────────────────────────────
 
-@router.post("/{robot_id}/estop", response_model=EstopResponse)
+@router.post(
+    "/{robot_id}/estop",
+    response_model=EstopResponse,
+    dependencies=[Depends(require_admin)],
+)
 async def estop_robot(
     robot_id: int,
     request: Request,
@@ -262,7 +267,11 @@ async def estop_robot(
 
 # ── 긴급 정지 해제 (Resume) ───────────────────────────────────────────────────
 
-@router.post("/{robot_id}/resume", response_model=ResumeResponse)
+@router.post(
+    "/{robot_id}/resume",
+    response_model=ResumeResponse,
+    dependencies=[Depends(require_admin)],
+)
 async def resume_robot(
     robot_id: int,
     request: Request,

@@ -21,6 +21,7 @@ from graph.builder import build_graph
 from mqtt.connection_handler import handle_connection_message
 from mqtt.state_handler import handle_state_message
 from routers.apriltag import router as apriltag_router
+from routers.auth import router as auth_router
 from routers.emergency import router as emergency_router
 from routers.location import router as location_router
 from routers.parking import router as parking_router
@@ -175,6 +176,7 @@ app.add_middleware(
 app.add_middleware(CorrelationIdMiddleware)
 
 # Router 등록
+app.include_router(auth_router)
 app.include_router(parking_router)
 app.include_router(record_router)
 app.include_router(slot_router)

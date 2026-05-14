@@ -13,6 +13,7 @@ from schemas.emergency import (
     EmergencyLogListResponse,
     EmergencyResolveResponse,
 )
+from services.auth import require_admin
 from sqlalchemy.sql import func
 
 logger = logging.getLogger(__name__)
@@ -95,7 +96,11 @@ def list_emergency_logs(
 
 # ── 긴급 상황 복구 처리 ───────────────────────────────────────────────────────
 
-@router.patch("/{log_id}/resolved", response_model=EmergencyResolveResponse)
+@router.patch(
+    "/{log_id}/resolved",
+    response_model=EmergencyResolveResponse,
+    dependencies=[Depends(require_admin)],
+)
 def resolve_emergency_log(log_id: int, db: Session = Depends(get_db)):
     """긴급 로그 복구 처리
 
