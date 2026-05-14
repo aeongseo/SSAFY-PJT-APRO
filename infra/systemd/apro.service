@@ -1,0 +1,36 @@
+# EC2 재부팅 시 apro 컨테이너 스택을 자동 기동하는 systemd unit (INFRA-277).
+#
+# 설치:
+#   sudo cp infra/systemd/apro.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now apro.service
+#
+# Jenkins 가 빌드할 때마다 같은 워크스페이스에서 `docker compose down/up` 을
+# 호출하므로 본 unit 과 충돌하지 않는다. 본 unit 은 단순히 부팅 직후 한 번
+# `up -d --wait` 만 보장하고, 이후 컨테이너 라이프사이클은 compose restart
+# policy(unless-stopped) 가 책임진다.
+
+[Unit]
+Description=apro 자동 주차 시스템 (docker compose)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/var/lib/jenkins/workspace/apro-deploy
+# 운영 시크릿이 별도 파일에 있을 경우 EnvironmentFile 로 주입 (INFRA-275 와 짝).
+EnvironmentFile=-/etc/apro/.env
+
+# --wait : 모든 서비스의 healthcheck 가 통과될 때까지 블로킹. 부팅 직후
+#          backend 가 init_db + seed 까지 끝나지 않은 채 트래픽 받는 상황 방지.
+ExecStart=/usr/bin/docker compose up -d --wait
+ExecStop=/usr/bin/docker compose down
+
+# Jenkins 빌드 중에는 본 unit 을 건드리지 않도록 restart 비활성.
+Restart=no
+TimeoutStartSec=600
+
+[Install]
+WantedBy=multi-user.target

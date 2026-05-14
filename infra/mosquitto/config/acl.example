@@ -1,0 +1,39 @@
+# apro mosquitto ACL 템플릿.
+#
+# 활성화 절차:
+#   1) 이 파일을 acl 로 복사
+#        cp infra/mosquitto/config/acl.example infra/mosquitto/config/acl
+#   2) 실제 사용자명에 맞춰 수정
+#   3) mosquitto.conf 의 acl_file 라인 주석 해제 + allow_anonymous false
+#   4) docker compose restart mosquitto
+#
+# 권한 표기:
+#   read       구독만 가능
+#   write      발행만 가능
+#   readwrite  구독 + 발행 모두 가능
+#
+# 운영 권장 매트릭스:
+#                              state | connection | order | instantAction
+#   apro-backend  (서버)        rw   |    rw      |  rw   |     rw         (모든 토픽)
+#   robot1/robot2 (Rpi 펌웨어)  rw*  |    rw*     |  r*   |     r*         (자기 robot_code 만)
+#   admin         (선택)        r    |    r       |  r    |     r          (모니터링)
+#
+# VDA5050 토픽 형식: uagv/v2/apro/{robot_code}/{state|connection|order|instantAction}
+
+# 서버 (FastAPI backend) — 모든 토픽 읽기·쓰기.
+user apro-backend
+topic readwrite uagv/v2/apro/#
+
+# 로봇 1번 — 자기 robot_code 토픽에서 state/connection 발행, order/instantAction 구독.
+user robot1
+topic write uagv/v2/apro/robot1/state
+topic write uagv/v2/apro/robot1/connection
+topic read  uagv/v2/apro/robot1/order
+topic read  uagv/v2/apro/robot1/instantAction
+
+# 로봇 2번 — 동일 패턴.
+user robot2
+topic write uagv/v2/apro/robot2/state
+topic write uagv/v2/apro/robot2/connection
+topic read  uagv/v2/apro/robot2/order
+topic read  uagv/v2/apro/robot2/instantAction

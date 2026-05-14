@@ -13,6 +13,7 @@ if sys.platform == "win32":
 import aiomqtt
 import redis
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
 
 from database import SessionLocal, init_db
@@ -20,6 +21,7 @@ from graph.builder import build_graph
 from mqtt.connection_handler import handle_connection_message
 from mqtt.state_handler import handle_state_message
 from routers.apriltag import router as apriltag_router
+from routers.auth import router as auth_router
 from routers.emergency import router as emergency_router
 from routers.location import router as location_router
 from routers.parking import router as parking_router
@@ -30,6 +32,7 @@ from routers.task import router as task_router
 from routers.ws import router as ws_router
 from services.broadcast import ConnectionManager
 from services.dispatcher import dispatch_loop
+from services.logging_config import CorrelationIdMiddleware, configure_logging
 from services.robot_service import log_pair_integrity_on_startup
 from services.task_queue import RobotQueueManager
 
@@ -51,8 +54,27 @@ load_dotenv()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """앱 시작/종료 시 처리"""
+    # 0. 로깅 설정 — production 은 JSON, dev 는 사람 읽기 좋은 텍스트.
+    # contextvar 기반 request_id 가 모든 로그에 자동 주입된다.
+    configure_logging()
+
     # 1. DB 초기화
     init_db()
+
+    # 1-1. 시드 데이터 부트스트랩.
+    # build_graph(db) 가 apriltag 행 0개면 RuntimeError 를 던지므로 운영 배포 직후
+    # 첫 부팅에서 무조건 실패하던 문제가 있었다. seed.py 는 모든 테이블에 대해
+    # `existing > 0 → SKIP` 형태로 멱등하게 짜여 있어 매 부팅마다 호출해도 안전하다.
+    # 시드 자체가 실패해도 (예: 이미 채워진 상태에서 race) 앱 기동을 막지는 않는다.
+    try:
+        from seed import seed as _seed_initial_data
+        _seed_initial_data()
+    except Exception:
+        # seed 모듈은 print 로 진행상황을 출력하므로 추가 로깅은 최소화한다.
+        # 운영자가 console 로 원인 파악할 수 있도록 traceback 만 표면화.
+        import traceback
+        print("⚠️  seed() 실패 — apriltag 가 비어 있으면 build_graph 가 실패할 수 있다")
+        traceback.print_exc()
 
     # state_handler의 run_in_executor 스레드에서 비동기 MQTT 발행을 스케줄하기 위해
     # 메인 이벤트 루프를 저장한다.
@@ -100,16 +122,30 @@ async def lifespan(app: FastAPI):
 
     yield  # 앱 실행
 
-    # 앱 종료 시 두 태스크를 모두 정상 종료한다.
+    # ── Graceful shutdown ─────────────────────────────────────────────────────
+    # 두 백그라운드 태스크 (MQTT 재연결 루프, dispatcher) 를 깔끔하게 정리한다.
+    # 단순 cancel() 후 await 만 하면 dispatcher 가 진행 중인 DB 트랜잭션이나 MQTT
+    # publish 가 도중에 끊겨 메시지 손실이 발생할 수 있다. 다음 순서로 처리:
+    #
+    #   1) cancel 신호 보냄 → 태스크의 다음 await 지점에서 CancelledError 던짐
+    #   2) gather(return_exceptions=True) + 5초 timeout 으로 정리 대기
+    #   3) timeout 초과 시 경고 로그만 남기고 종료 (강제 kill 은 docker 가 처리)
+    import logging as _logging
+    _shutdown_logger = _logging.getLogger(__name__)
+    _shutdown_logger.info("Shutting down — gracefully cancelling background tasks...")
+
     mqtt_task.cancel()
     dispatcher_task.cancel()
-    for task in (mqtt_task, dispatcher_task):
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
-
-    print("🛑 Shutting down...")
+    try:
+        await asyncio.wait_for(
+            asyncio.gather(mqtt_task, dispatcher_task, return_exceptions=True),
+            timeout=5.0,
+        )
+        _shutdown_logger.info("Background tasks cleaned up.")
+    except asyncio.TimeoutError:
+        _shutdown_logger.warning(
+            "Background tasks did not finish within 5s — proceeding with shutdown."
+        )
 
 # FastAPI 앱 생성
 app = FastAPI(
@@ -117,7 +153,30 @@ app = FastAPI(
     lifespan=lifespan
 )
 
+# ── CORS ──────────────────────────────────────────────────────────────────────
+# 운영에서는 동일 origin (nginx reverse proxy) 으로 트래픽이 들어오므로 CORS 가 무관
+# 하지만, dev 환경 (vite localhost:5173 → backend localhost:8000) / 추후 외부 도메인의
+# 어드민 SPA 통합 등을 대비해 허용 origin 을 env 로 관리한다.
+#
+# CORS_ORIGINS 환경 변수 형식: "https://k14a109.p.ssafy.io,http://localhost:5173"
+# 비워두면 빈 리스트 → 어떤 cross-origin 요청도 차단.
+_cors_origins_raw = os.getenv("CORS_ORIGINS", "")
+_cors_origins = [o.strip() for o in _cors_origins_raw.split(",") if o.strip()]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_cors_origins,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["*"],
+)
+
+# ── 요청 correlation ID ───────────────────────────────────────────────────────
+# 모든 요청에 X-Request-ID 헤더를 발급/전파하고 contextvar 에 저장해
+# 동일 요청에서 발생한 모든 로그 레코드에 같은 id 가 attach 된다.
+app.add_middleware(CorrelationIdMiddleware)
+
 # Router 등록
+app.include_router(auth_router)
 app.include_router(parking_router)
 app.include_router(record_router)
 app.include_router(slot_router)
@@ -156,12 +215,22 @@ async def _mqtt_loop(app: FastAPI) -> None:
     """
     broker_host = os.getenv("MQTT_BROKER_HOST", "mosquitto")
     broker_port  = int(os.getenv("MQTT_BROKER_PORT", "1883"))
+    # 운영 mosquitto 가 password_file 인증을 도입한 환경 (INFRA-275) 대응.
+    # 둘 다 비어 있으면 익명 연결 (dev 기본). 한 쪽이라도 채워지면 aiomqtt 에 전달.
+    mqtt_username = os.getenv("MQTT_USERNAME") or None
+    mqtt_password = os.getenv("MQTT_PASSWORD") or None
 
     while True:
         try:
-            async with aiomqtt.Client(broker_host, port=broker_port) as mqtt_client:
+            async with aiomqtt.Client(
+                broker_host,
+                port=broker_port,
+                username=mqtt_username,
+                password=mqtt_password,
+            ) as mqtt_client:
                 app.state.mqtt = mqtt_client
-                print(f"✅ MQTT broker connected ({broker_host}:{broker_port})")
+                auth_label = f"as {mqtt_username}" if mqtt_username else "anonymous"
+                print(f"✅ MQTT broker connected ({broker_host}:{broker_port}) [{auth_label}]")
 
                 # state / connection 토픽 구독 등록
                 # QoS=1: 메시지가 최소 1회 전달 보장 (로봇 상태·연결 상태 유실 방지)

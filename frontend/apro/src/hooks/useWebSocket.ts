@@ -24,12 +24,16 @@ export function useWebSocket<T = unknown>(path: string | null, options: Options<
   const { enabled = true, onMessage, onOpen, onClose } = options;
 
   // 콜백 ref — 의존성 배열에 콜백을 넣지 않아도 최신 값을 참조하게 한다.
+  // ref.current 갱신은 render 중이 아닌 커밋 단계(useEffect)에서 수행해야
+  // react-hooks/refs 룰을 위반하지 않는다. deps 없는 useEffect 라 매 렌더 후 1회 동기화.
   const onMessageRef = useRef(onMessage);
   const onOpenRef = useRef(onOpen);
   const onCloseRef = useRef(onClose);
-  onMessageRef.current = onMessage;
-  onOpenRef.current = onOpen;
-  onCloseRef.current = onClose;
+  useEffect(() => {
+    onMessageRef.current = onMessage;
+    onOpenRef.current = onOpen;
+    onCloseRef.current = onClose;
+  });
 
   useEffect(() => {
     if (!enabled || !path) return;

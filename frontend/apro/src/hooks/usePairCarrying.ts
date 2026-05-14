@@ -27,20 +27,26 @@ export function usePairCarrying(status: RobotStatus | null | undefined): boolean
     return status != null && CARRYING_STATUSES.has(status);
   });
 
+  // status 변화에 따라 carrying state machine 을 전이한다.
+  // 본 훅은 외부 상태(WS 로 들어오는 status)를 React 내부 상태로 동기화하는 정당한
+  // use case 이고, deps([status]) 가 안정적이라 cascading render 위험이 없다.
+  // react-hooks/set-state-in-effect 는 블록 단위 비활성화.
+  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (!status) return;
     if (status === 'lifting') {
-      // 차량 들어올리기 시작 — 운반 시작
       setCarrying(true);
-    } else if (status === 'lowering_done') {
-      // 차량 내려놓기 완료 — 운반 종료
-      setCarrying(false);
-    } else if (status === 'idle' || status === 'estop' || status === 'offline') {
-      // 명백히 운반 종료 상태
+    } else if (
+      status === 'lowering_done' ||
+      status === 'idle' ||
+      status === 'estop' ||
+      status === 'offline'
+    ) {
       setCarrying(false);
     }
     // moving / moving_done / lifting_done / lowering 은 carrying 상태를 유지한다.
   }, [status]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   return carrying;
 }
