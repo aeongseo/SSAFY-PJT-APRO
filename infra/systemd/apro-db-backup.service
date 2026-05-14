@@ -1,0 +1,23 @@
+# postgres 야간 백업 oneshot service (INFRA-277).
+#
+# 본 service 는 apro-db-backup.timer 가 트리거한다 — 직접 enable 하지 않는다.
+
+[Unit]
+Description=apro postgres 백업
+Requires=docker.service apro.service
+After=docker.service apro.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/var/lib/jenkins/workspace/apro-deploy
+# 운영 시크릿 (POSTGRES_USER 등) 을 EnvironmentFile 로 주입.
+EnvironmentFile=-/etc/apro/.env
+
+# 보존 일수 등 백업 정책은 스크립트 안에서 결정. 운영자가 임시로 바꾸려면
+# 본 unit 의 Environment= 라인으로 override 가능.
+# Environment=RETENTION_DAYS=14
+
+ExecStart=/usr/bin/bash /var/lib/jenkins/workspace/apro-deploy/infra/scripts/db-backup.sh
+
+# 실패해도 다음 timer 사이클은 정상 진행되어야 함.
+Restart=no

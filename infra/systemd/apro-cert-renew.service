@@ -1,0 +1,33 @@
+# Let's Encrypt 인증서 자동 갱신 oneshot service (INFRA-277).
+#
+# 본 service 는 apro-cert-renew.timer 가 매일 트리거한다.
+# certbot renew 는 만료 30일 이내일 때만 실제 갱신하므로 매일 호출해도 안전.
+
+[Unit]
+Description=apro Let's Encrypt 인증서 자동 갱신
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/var/lib/jenkins/workspace/apro-deploy
+
+# certbot 갱신 시도 (webroot challenge).
+# 80 포트가 살아 있어야 HTTP-01 challenge 가 통과한다 — apro.service 가 가동 중이어야 함.
+ExecStart=/usr/bin/docker run --rm \
+    -v /var/lib/jenkins/workspace/apro-deploy/infra/nginx/ssl:/etc/letsencrypt \
+    -v /var/www/certbot:/var/www/certbot \
+    certbot/certbot:latest renew --webroot -w /var/www/certbot --quiet
+
+# 갱신이 일어났으면 새 인증서를 nginx 가 읽는 경로로 복사 (live/* → fullchain.pem, privkey.pem).
+# 변경이 없으면 cp -f 도 무해.
+ExecStartPost=/usr/bin/bash -c '\
+    SSL_DIR=/var/lib/jenkins/workspace/apro-deploy/infra/nginx/ssl; \
+    LIVE_DIR="${SSL_DIR}/live/k14a109.p.ssafy.io"; \
+    if [ -d "${LIVE_DIR}" ]; then \
+        cp -f "${LIVE_DIR}/fullchain.pem" "${SSL_DIR}/fullchain.pem"; \
+        cp -f "${LIVE_DIR}/privkey.pem"   "${SSL_DIR}/privkey.pem"; \
+        /usr/bin/docker compose -f /var/lib/jenkins/workspace/apro-deploy/docker-compose.yml exec -T nginx nginx -s reload || true; \
+    fi'
+
+Restart=no
