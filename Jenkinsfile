@@ -2,15 +2,20 @@
 //
 // 흐름: GitLab push (develop) → Jenkins webhook → 본 파이프라인 실행.
 //   1) Checkout       : GitLab 에서 develop 클론
-//   2) Build & Deploy : docker compose up -d --build (postgres healthcheck 가 통과될 때까지 대기)
-//   3) Health Check   : nginx → backend /health 가 200 을 줄 때까지 retry, 실패 시 빌드 fail
+//   2) Backend Test   : pytest — 빌드 전에 회귀 차단 (INFRA-278)
+//   3) Frontend Lint  : npm run lint — 정적 분석 (실패 = unstable, 빌드는 계속)
+//   4) Build & Deploy : docker compose up -d --build (postgres healthcheck 통과까지 대기)
+//   5) Health Check   : nginx → backend /health 가 200 을 줄 때까지 retry, 실패 시 빌드 fail
+//
+// Test 단계는 운영 이미지에 dev 의존성(pytest, eslint) 을 섞지 않기 위해 임시
+// 컨테이너에서 실행한다. 캐시는 호스트 docker layer 가 흡수.
 pipeline {
     agent any
 
     environment {
         DOCKER_COMPOSE = 'docker compose'
-        // 운영 환경 .env 가 호스트의 보안 경로에 있다면 여기를 가리키게 둘 수 있다 (Phase 1).
-        // 현재는 미사용 — Build & Deploy 단계에서 .env.example 폴백을 사용한다.
+        // 운영 환경 .env 는 호스트의 보안 경로에 둔다 (INFRA-275 참고).
+        // 파일이 없으면 .env.example 로 폴백하지만 운영에서는 반드시 채워야 한다.
         ENV_FILE_SOURCE = '/etc/apro/.env'
     }
 
@@ -30,11 +35,49 @@ pipeline {
             }
         }
 
+        stage('Backend Test') {
+            steps {
+                script {
+                    // 임시 python 컨테이너에서 prod + dev 의존성을 설치 후 pytest 실행.
+                    // 운영 이미지(backend) 에는 pytest 가 들어가지 않으므로 별도 단계로 분리한다.
+                    // 실패 시 stage 가 fail 하고 파이프라인이 중단된다 (fail-fast).
+                    sh '''
+                        cd backend/apro
+                        docker run --rm \
+                            -v "$PWD:/app" \
+                            -w /app \
+                            python:3.11-slim \
+                            sh -c "apt-get update -qq && apt-get install -y -qq --no-install-recommends gcc libpq-dev > /dev/null \
+                                && pip install --no-cache-dir -q -r requirements.txt -r requirements-dev.txt \
+                                && pytest tests/ -v --maxfail=3 --ignore=tests/manual"
+                    '''
+                }
+            }
+        }
+
+        stage('Frontend Lint') {
+            steps {
+                script {
+                    // npm 의존성 + lint. 실패해도 빌드는 진행하되 빌드를 UNSTABLE 로 마킹.
+                    // 추후 lint 오류 0 으로 안정화되면 catchError 제거하고 fail-fast 로 전환.
+                    catchError(buildResult: 'UNSTABLE', stageResult: 'FAILURE') {
+                        sh '''
+                            cd frontend/apro
+                            docker run --rm \
+                                -v "$PWD:/app" \
+                                -w /app \
+                                node:20-alpine \
+                                sh -c "npm ci --legacy-peer-deps --silent && npm run lint"
+                        '''
+                    }
+                }
+            }
+        }
+
         stage('Build & Deploy') {
             steps {
                 script {
                     // .env 는 운영 시크릿 파일을 우선 사용하고, 없으면 .env.example 로 fallback.
-                    // Phase 1 (.env.production.example 분리) 적용 후 ENV_FILE_SOURCE 만 갱신.
                     sh '''
                         if [ -r "${ENV_FILE_SOURCE}" ]; then
                             echo "Using secret .env from ${ENV_FILE_SOURCE}"
@@ -61,11 +104,11 @@ pipeline {
                         ${DOCKER_COMPOSE} ps
                         echo
                         echo "=== Backend Health (retry 5x 5s) ==="
-                        # nginx 가 /health 를 backend 로 프록시해야 정상.
-                        # backend healthcheck 와 별개로 외부에서 nginx 경유 경로까지 검증한다.
+                        # nginx 가 HTTPS 도입 후 80 → 301 → 443 으로 redirect 한다.
+                        # -L 로 redirect 따라가고, -k 로 self-signed/Let's Encrypt 모두 허용.
                         success=0
                         for i in 1 2 3 4 5; do
-                            if curl -fs http://localhost/health; then
+                            if curl -fsLk http://localhost/health; then
                                 echo
                                 echo "Health OK (attempt $i)"
                                 success=1
@@ -94,6 +137,9 @@ pipeline {
         }
         success {
             echo '✅ Deployment successful'
+        }
+        unstable {
+            echo '⚠️  Pipeline UNSTABLE — lint 경고 있음. 배포는 진행됨.'
         }
         failure {
             echo '❌ Deployment failed'
