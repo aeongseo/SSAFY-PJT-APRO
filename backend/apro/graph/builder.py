@@ -17,10 +17,24 @@ P2_P3_GAP_M:    float = 0.85   # P2 ↔ P3 (사이 통로 없음)
 # 점유 슬롯 우회를 강하게 유도한다. (task: 추후 시뮬 결과 보고 미세조정)
 OCCUPIED_SLOT_PENALTY: float = 1000.0
 
-# 레거시 픽셀 단위 상수 — C>=2 경로(test_viz, seed)가 아직 참조하므로 임시 유지.
-# task 4 에서 풀맵 빌더 m 단위화 후 제거 예정.
-COL_GAP: float = 60.0
-ROW_GAP: float = 60.0
+
+# 노드 명세 타입 — (id, x[m], y[m], zone or None)
+NodeSpec = tuple[int, float, float, "str | None"]
+
+
+# 시연맵(C=1) 9태그 — id 1~9 row-major, 실측 m 좌표.
+# 통로 노드(id 2, 4, 5, 8) 는 zone=None.
+DEMO_TAGS: list[NodeSpec] = [
+    (1, -1.575,  0.875, "slot"),     # slot1
+    (2, -0.875,  0.875, None),
+    (3,  0.0,    0.875, "entry"),
+    (4, -1.575,  0.0,   None),
+    (5, -0.875,  0.0,   None),
+    (6,  0.0,    0.0,   "standby"),
+    (7, -1.575, -0.875, "slot"),     # slot2
+    (8, -0.875, -0.875, None),
+    (9,  0.0,   -0.875, "exit"),
+]
 
 
 def _load_nodes(G: nx.Graph, db: Session) -> None:
@@ -162,6 +176,75 @@ def _build_edges(G: nx.Graph, cols: int) -> None:
         _build_demo_edges(G)
     else:
         _build_full_edges(G, cols)
+
+
+def build_node_specs(cols: int) -> list[NodeSpec]:
+    """모든 노드의 (id, x, y, zone) 명세를 반환한다.
+
+    seed.py(DB INSERT) 와 test_viz.py(인메모리 mock 그래프) 가 공유하는
+    좌표·zone 매핑의 단일 진실의 원천.
+    """
+    if cols == 1:
+        return list(DEMO_TAGS)
+
+    C = cols
+    ids = full_node_ids(C)
+
+    # x: 슬롯 컬럼 0..C-1, cx, zx
+    x_cx = -CX_ZX_GAP_M
+    x_zx = 0.0
+    x_slot = [
+        -(C - 1 - i) * SLOT_COL_GAP_M - SLOT_CX_GAP_M - CX_ZX_GAP_M
+        for i in range(C)
+    ]
+
+    # y: 행별. Aisle1 = 0 (standby 기준).
+    y_p1     = P_AISLE_GAP_M
+    y_aisle1 = 0.0
+    y_p2     = -P_AISLE_GAP_M
+    y_p3     = y_p2 - P2_P3_GAP_M
+    y_aisle2 = y_p3 - P_AISLE_GAP_M
+    y_p4     = y_aisle2 - P_AISLE_GAP_M
+
+    specs: list[NodeSpec] = []
+
+    # 슬롯 행 (P1/P2/P3/P4) — 슬롯 컬럼 노드 zone="slot"
+    for i, nid in enumerate(ids["p1"]): specs.append((nid, x_slot[i], y_p1, "slot"))
+    for i, nid in enumerate(ids["p2"]): specs.append((nid, x_slot[i], y_p2, "slot"))
+    for i, nid in enumerate(ids["p3"]): specs.append((nid, x_slot[i], y_p3, "slot"))
+    for i, nid in enumerate(ids["p4"]): specs.append((nid, x_slot[i], y_p4, "slot"))
+
+    # 통로 행 (Aisle1/Aisle2) — 모든 노드 zone=None
+    for i, nid in enumerate(ids["aisle1"]): specs.append((nid, x_slot[i], y_aisle1, None))
+    for i, nid in enumerate(ids["aisle2"]): specs.append((nid, x_slot[i], y_aisle2, None))
+
+    # cx 컬럼 통로 노드 — zone=None
+    specs.append((ids["corr_p1"],  x_cx, y_p1,     None))
+    specs.append((ids["aisle1_r"], x_cx, y_aisle1, None))
+    specs.append((ids["corr_p2"],  x_cx, y_p2,     None))
+    specs.append((ids["corr_p3"],  x_cx, y_p3,     None))
+    specs.append((ids["aisle2_r"], x_cx, y_aisle2, None))
+    specs.append((ids["corr_p4"],  x_cx, y_p4,     None))
+
+    # zx 컬럼 — entry / standby / exit (단일 standby)
+    specs.append((ids["entry"],   x_zx, y_p1,     "entry"))
+    specs.append((ids["standby"], x_zx, y_aisle1, "standby"))
+    specs.append((ids["exit"],    x_zx, y_p2,     "exit"))
+
+    return specs
+
+
+def build_mock_graph(cols: int = PARKING_COLS) -> nx.Graph:
+    """DB 없이 cols 에 맞는 노드·엣지를 갖춘 그래프를 만든다.
+
+    test_viz / 단위 테스트에서 사용한다. build_graph 와 동일한 토폴로지·좌표를
+    재현하므로 시각화·경로탐색 동작이 실제 DB 경로와 일치한다.
+    """
+    G = nx.Graph()
+    for nid, x, y, zone in build_node_specs(cols):
+        G.add_node(nid, pos_x=x, pos_y=y, zone=zone)
+    _build_edges(G, cols)
+    return G
 
 
 def build_graph(db: Session, cols: int = PARKING_COLS) -> nx.Graph:
