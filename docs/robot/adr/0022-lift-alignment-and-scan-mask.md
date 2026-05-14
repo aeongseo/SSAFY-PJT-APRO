@@ -75,7 +75,7 @@ scan → ROI 클리핑 → 좌/우 분리 → DBSCAN 군집화 → 바퀴 검증
 
 좌·우 군집 중심점 cL = (xL, yL), cR = (xR, yR)이라 할 때:
 
-- `dθ = atan2(yR − yL, xR − xL) − π/2` (차량 좌우축이 로봇 y축과 평행해야 함)
+- `dθ = atan2(yR − yL, xR − xL) + π/2` (차량 좌우축이 로봇 y축과 평행해야 함)
 - `dy = (yL + yR) / 2`
 - `dx = (xL + xR) / 2`
 
