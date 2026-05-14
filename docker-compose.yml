@@ -112,6 +112,9 @@ services:
     ports:
       - "80:80"
       - "443:443"
+    # 호스트의 Jenkins(8080) 로 reverse-proxy 하기 위해 host.docker.internal 매핑 (INFRA-286).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - ./infra/nginx/conf.d:/etc/nginx/conf.d
       - ./infra/nginx/ssl:/etc/nginx/ssl
