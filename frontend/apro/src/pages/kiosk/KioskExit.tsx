@@ -23,7 +23,7 @@ export default function KioskExit() {
       { license_plate },
       {
         onSuccess: (data) => setView({ type: 'success', data }),
-        onError: (err) => setView({ type: 'form', error: toUserFriendlyMessage(err) }),
+        onError: (err: unknown) => setView({ type: 'form', error: toUserFriendlyMessage(err) }),
       },
     );
   };

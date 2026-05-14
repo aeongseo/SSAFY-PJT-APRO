@@ -1,0 +1,32 @@
+# Docker build context 에서 제외할 항목.
+# 이미지 크기 + 빌드 시간 최적화 + 호스트 .env 가 빌드 컨테이너로 새는 것 방지.
+
+# 의존성 디렉토리 — npm ci 가 컨테이너 안에서 다시 설치한다.
+node_modules
+dist
+build
+
+# 환경 변수 — 빌드 시 --build-arg 로 주입 (Dockerfile 참고).
+# 호스트 .env 가 들어가면 운영 시크릿이 이미지에 박힐 위험이 있다.
+.env
+.env.*
+!.env.example
+
+# git / IDE / OS
+.git
+.gitignore
+.vscode
+.idea
+.DS_Store
+Thumbs.db
+
+# 빌드 산출물·로그
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.eslintcache
+
+# 문서 / 메타
+README.md
+*.md
