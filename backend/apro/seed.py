@@ -23,36 +23,26 @@
 from datetime import datetime, timedelta, timezone
 
 from database import SessionLocal, init_db
-from graph.builder import COL_GAP, PARKING_COLS, ROW_GAP
+from graph.builder import (
+    CX_ZX_GAP_M,
+    P2_P3_GAP_M,
+    PARKING_COLS,
+    P_AISLE_GAP_M,
+    SLOT_COL_GAP_M,
+    SLOT_CX_GAP_M,
+    STANDBY_ID,
+    full_node_ids,
+)
 from models import init  # noqa: F401 — 모든 모델을 Base에 등록
 from sqlalchemy import text
 
-C  = PARKING_COLS
-cx = C * COL_GAP
-zx = (C + 1) * COL_GAP
-
-# ── 노드 ID 범위 (builder.py 와 동일) — 풀맵(C>=2) 경로 전용
-P1_IDS      = list(range(1,         C + 1))
-AISLE1_IDS  = list(range(C + 1,     2 * C + 1))
-AISLE1_R    = 2 * C + 1
-P2_IDS      = list(range(2 * C + 2, 3 * C + 2))
-P3_IDS      = list(range(3 * C + 2, 4 * C + 2))
-AISLE2_IDS  = list(range(4 * C + 2, 5 * C + 2))
-AISLE2_R    = 5 * C + 2
-P4_IDS      = list(range(5 * C + 3, 6 * C + 3))
-ENTRY       = 6 * C + 3
-STANDBY_TOP = 6 * C + 4
-STANDBY_BOT = 6 * C + 5
-EXIT_NODE   = 6 * C + 6
-CORR_1      = 6 * C + 7
-CORR_3      = 6 * C + 8
-CORR_4      = 6 * C + 9
-CORR_6      = 6 * C + 10
+C = PARKING_COLS
 
 
 # ── 시연맵(C=1) 시드 데이터 ────────────────────────────────────────────────────
 # id 1~9 row-major, 좌표는 m 단위 실측값. builder._build_demo_edges 와 매핑 일치.
-# 통로(aisle) 노드(id 2, 4, 5, 8) 는 zone=None — 의미상 entry/slot/exit/standby 어디에도 속하지 않음.
+# 통로(aisle) 노드(id 2, 4, 5, 8) 는 zone=None — entry/slot/exit/standby 어디에도 속하지 않음.
+# 풀맵(C=7) 의 우측 3×3 ID 와 동일 매핑 — 프론트가 시연 DB 데이터에 가짜 노드를 합쳐 풀맵 렌더링 시 일관됨.
 DEMO_TAGS: list[tuple[int, float, float, str | None]] = [
     # (id, x, y, zone)
     (1, -1.575,  0.875, "slot"),     # slot1
@@ -65,48 +55,73 @@ DEMO_TAGS: list[tuple[int, float, float, str | None]] = [
     (8, -0.875, -0.875, None),
     (9,  0.0,   -0.875, "exit"),
 ]
-DEMO_STANDBY_ID: int = 6
 DEMO_STANDBY_POS: tuple[float, float] = (0.0, 0.0)
-# 시연 슬롯: slot_code 는 풀맵과 동일한 P{행}-{열} 패턴 유지 (대시보드 매핑 일관성).
+# 시연 슬롯: 풀맵의 우측 끝 슬롯(P1-7, P2-7) 과 동일한 slot_code 사용 → 대시보드 매핑 일관.
 DEMO_SLOTS: list[tuple[str, int]] = [
     # (slot_code, apriltag_id)
-    ("P1-1", 1),  # slot1
-    ("P2-1", 7),  # slot2
+    ("P1-7", 1),  # slot1
+    ("P2-7", 7),  # slot2
 ]
 
 
 # ── 1) apriltag ───────────────────────────────────────────────────────────────
 
 def _seed_apriltag(db) -> None:
+    """풀맵 51 노드 삽입 — m 단위 좌표, builder.full_node_ids 와 ID 체계 일치.
+
+    원점(0,0) = standby (단일, Aisle1 행 zx 컬럼).
+    통로 노드(Aisle1/Aisle2 행 전체 + cx 컬럼 전체) 는 zone=None.
+    """
     existing = db.execute(text("SELECT COUNT(*) FROM apriltag")).scalar()
     if existing > 0:
         print(f"  [SKIP] apriltag — 이미 {existing}개 존재")
         return
 
+    ids = full_node_ids(C)
+
+    # x: 슬롯 컬럼 0..C-1, cx, zx
+    x_cx = -CX_ZX_GAP_M
+    x_zx = 0.0
+    x_slot = [
+        -(C - 1 - i) * SLOT_COL_GAP_M - SLOT_CX_GAP_M - CX_ZX_GAP_M
+        for i in range(C)
+    ]
+
+    # y: 행별. Aisle1 = 0 (standby 기준).
+    y_p1     = P_AISLE_GAP_M
+    y_aisle1 = 0.0
+    y_p2     = -P_AISLE_GAP_M
+    y_p3     = y_p2 - P2_P3_GAP_M
+    y_aisle2 = y_p3 - P_AISLE_GAP_M
+    y_p4     = y_aisle2 - P_AISLE_GAP_M
+
     rows: list[dict] = []
 
-    def add_row(ids: list[int], y: float, zone: str) -> None:
-        for i, nid in enumerate(ids):
-            rows.append({"id": nid, "pos_x": i * COL_GAP, "pos_y": y, "zone": zone})
+    def append(nid: int, x: float, y: float, zone: str | None) -> None:
+        rows.append({"id": nid, "pos_x": x, "pos_y": y, "zone": zone})
 
-    add_row(P1_IDS,     1 * ROW_GAP, "slot")
-    add_row(AISLE1_IDS, 2 * ROW_GAP, "slot")
-    add_row(P2_IDS,     3 * ROW_GAP, "slot")
-    add_row(P3_IDS,     4 * ROW_GAP, "slot")
-    add_row(AISLE2_IDS, 5 * ROW_GAP, "slot")
-    add_row(P4_IDS,     6 * ROW_GAP, "slot")
+    # 슬롯 행 (P1/P2/P3/P4) — 슬롯 컬럼 노드 zone="slot"
+    for i, nid in enumerate(ids["p1"]):  append(nid, x_slot[i], y_p1, "slot")
+    for i, nid in enumerate(ids["p2"]):  append(nid, x_slot[i], y_p2, "slot")
+    for i, nid in enumerate(ids["p3"]):  append(nid, x_slot[i], y_p3, "slot")
+    for i, nid in enumerate(ids["p4"]):  append(nid, x_slot[i], y_p4, "slot")
 
-    for nid, y in [
-        (CORR_1,   1 * ROW_GAP), (AISLE1_R, 2 * ROW_GAP),
-        (CORR_3,   3 * ROW_GAP), (CORR_4,   4 * ROW_GAP),
-        (AISLE2_R, 5 * ROW_GAP), (CORR_6,   6 * ROW_GAP),
-    ]:
-        rows.append({"id": nid, "pos_x": cx, "pos_y": y, "zone": "slot"})
+    # 통로 행 (Aisle1/Aisle2) — 모든 노드 zone=None
+    for i, nid in enumerate(ids["aisle1"]): append(nid, x_slot[i], y_aisle1, None)
+    for i, nid in enumerate(ids["aisle2"]): append(nid, x_slot[i], y_aisle2, None)
 
-    rows.append({"id": ENTRY,       "pos_x": zx, "pos_y": 1 * ROW_GAP, "zone": "entry"})
-    rows.append({"id": STANDBY_TOP, "pos_x": zx, "pos_y": 3 * ROW_GAP, "zone": "standby"})
-    rows.append({"id": STANDBY_BOT, "pos_x": zx, "pos_y": 4 * ROW_GAP, "zone": "standby"})
-    rows.append({"id": EXIT_NODE,   "pos_x": zx, "pos_y": 6 * ROW_GAP, "zone": "exit"})
+    # cx 컬럼 통로 노드 — zone=None
+    append(ids["corr_p1"],  x_cx, y_p1,     None)
+    append(ids["aisle1_r"], x_cx, y_aisle1, None)
+    append(ids["corr_p2"],  x_cx, y_p2,     None)
+    append(ids["corr_p3"],  x_cx, y_p3,     None)
+    append(ids["aisle2_r"], x_cx, y_aisle2, None)
+    append(ids["corr_p4"],  x_cx, y_p4,     None)
+
+    # zx 컬럼 — entry / standby / exit (단일 standby)
+    append(ids["entry"],   x_zx, y_p1,     "entry")
+    append(ids["standby"], x_zx, y_aisle1, "standby")
+    append(ids["exit"],    x_zx, y_p2,     "exit")
 
     db.execute(
         text("INSERT INTO apriltag (id, pos_x, pos_y, zone) VALUES (:id, :pos_x, :pos_y, :zone)"),
@@ -128,15 +143,15 @@ def _seed_robots(db) -> None:
         print(f"  [SKIP] robot — 이미 {existing}개 존재")
         return
 
-    # 2-1) 로봇 2대 INSERT. current_node_id 는 standby 노드로 초기 배치.
+    # 2-1) 로봇 2대 INSERT. 둘 다 단일 standby(id 6) 에 초기 배치.
     db.execute(
         text(
             "INSERT INTO robot (robot_code, status, current_node_id) "
             "VALUES (:code, :status, :node)"
         ),
         [
-            {"code": "robot1", "status": "idle", "node": STANDBY_TOP},
-            {"code": "robot2", "status": "idle", "node": STANDBY_BOT},
+            {"code": "robot1", "status": "idle", "node": STANDBY_ID},
+            {"code": "robot2", "status": "idle", "node": STANDBY_ID},
         ],
     )
 
@@ -164,12 +179,13 @@ def _seed_parking_slots(db) -> None:
         print(f"  [SKIP] parking_slot — 이미 {existing}개 존재")
         return
 
-    # P1~P4 각 C칸, apriltag_id는 builder.py 의 슬롯 ID 범위와 일치
+    # P1~P4 각 C칸, apriltag_id는 builder.full_node_ids 의 슬롯 ID 와 일치
+    node_ids = full_node_ids(C)
     slot_groups = [
-        ("P1", P1_IDS),
-        ("P2", P2_IDS),
-        ("P3", P3_IDS),
-        ("P4", P4_IDS),
+        ("P1", node_ids["p1"]),
+        ("P2", node_ids["p2"]),
+        ("P3", node_ids["p3"]),
+        ("P4", node_ids["p4"]),
     ]
 
     rows: list[dict] = []
@@ -383,10 +399,10 @@ def _seed_robot_location_logs(db) -> None:
     now = datetime.now(timezone.utc)
 
     rows = [
-        # robot1 → STANDBY_TOP 좌표, robot2 → STANDBY_BOT 좌표
-        {"code": "robot1", "x": zx, "y": 3 * ROW_GAP, "h": 0.0,
+        # 두 로봇 모두 단일 standby(0, 0) 좌표
+        {"code": "robot1", "x": 0.0, "y": 0.0, "h": 0.0,
          "time": now - timedelta(seconds=5)},
-        {"code": "robot2", "x": zx, "y": 4 * ROW_GAP, "h": 0.0,
+        {"code": "robot2", "x": 0.0, "y": 0.0, "h": 0.0,
          "time": now - timedelta(seconds=5)},
     ]
 
@@ -475,8 +491,8 @@ def _seed_demo_parking_slots(db) -> None:
 def _seed_demo_parking_records(db) -> None:
     """시연 슬롯 2개에 맞춰 5건 시드.
 
-    P1-1 ← retrieved(과거) → assigned(현재)  → 최종 status = reserved
-    P2-1 ← parked(현재)                       → 최종 status = occupied
+    P1-7 ← retrieved(과거) → assigned(현재)  → 최종 status = reserved
+    P2-7 ← parked(현재)                       → 최종 status = occupied
     retrieve_requested 상태는 슬롯 부족으로 시연에서 생략.
     """
     existing = db.execute(text("SELECT COUNT(*) FROM parking_record")).scalar()
@@ -486,7 +502,7 @@ def _seed_demo_parking_records(db) -> None:
 
     slot_rows = db.execute(
         text("SELECT id, slot_code FROM parking_slot "
-             "WHERE slot_code IN ('P1-1','P2-1') ORDER BY slot_code")
+             "WHERE slot_code IN ('P1-7','P2-7') ORDER BY slot_code")
     ).fetchall()
     slot_by_code = {r.slot_code: r.id for r in slot_rows}
 
@@ -494,9 +510,9 @@ def _seed_demo_parking_records(db) -> None:
     records = [
         # (plate, slot_code, entry_offset_min, exit_offset_min, entry_status, parking_status)
         ("11가1111", None,   -5,   None, "confirmed", "unassigned"),
-        ("22나2222", "P1-1", -30,  None, "confirmed", "assigned"),
-        ("33다3333", "P2-1", -60,  None, "confirmed", "parked"),
-        ("55마5555", "P1-1", -180, -10,  "confirmed", "retrieved"),
+        ("22나2222", "P1-7", -30,  None, "confirmed", "assigned"),
+        ("33다3333", "P2-7", -60,  None, "confirmed", "parked"),
+        ("55마5555", "P1-7", -180, -10,  "confirmed", "retrieved"),
         ("99허9999", None,   -45,  None, "rejected",  "unassigned"),
     ]
 
@@ -517,11 +533,11 @@ def _seed_demo_parking_records(db) -> None:
             },
         )
 
-    # 슬롯 상태 동기화: P1-1=reserved (현재 assigned), P2-1=occupied (현재 parked)
+    # 슬롯 상태 동기화: P1-7=reserved (현재 assigned), P2-7=occupied (현재 parked)
     db.execute(text("UPDATE parking_slot SET status = 'reserved' WHERE id = :sid"),
-               {"sid": slot_by_code["P1-1"]})
+               {"sid": slot_by_code["P1-7"]})
     db.execute(text("UPDATE parking_slot SET status = 'occupied' WHERE id = :sid"),
-               {"sid": slot_by_code["P2-1"]})
+               {"sid": slot_by_code["P2-7"]})
 
     print(f"  [OK]   parking_record — {len(records)}건 + 슬롯 상태 동기화")
 
