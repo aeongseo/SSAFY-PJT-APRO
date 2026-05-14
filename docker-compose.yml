@@ -111,6 +111,10 @@ services:
     volumes:
       - ./infra/nginx/conf.d:/etc/nginx/conf.d
       - ./infra/nginx/ssl:/etc/nginx/ssl
+      # Let's Encrypt HTTP-01 challenge webroot.
+      # 운영 EC2 에서 호스트 /var/www/certbot 을 미리 mkdir 해둘 것.
+      # 로컬 dev 는 self-signed 라 비어 있어도 무해.
+      - /var/www/certbot:/var/www/certbot
     depends_on:
       # backend 가 health 되기 전에 nginx 가 뜨면 upstream resolve 실패로
       # nginx 가 [emerg] host not found 떨어진다.
