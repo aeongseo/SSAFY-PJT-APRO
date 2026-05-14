@@ -1,3 +1,4 @@
+/// <reference types="vitest" />
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import svgr from 'vite-plugin-svgr'
@@ -21,5 +22,15 @@ export default defineConfig({
     alias: {
       '@': '/src',
     },
+  },
+  // vitest 설정 (INFRA-282).
+  // jsdom 환경에서 React 컴포넌트 단위 테스트 실행.
+  test: {
+    globals: true,
+    environment: 'jsdom',
+    setupFiles: ['./src/test/setup.ts'],
+    css: false,
+    // node_modules / dist / build 산출물은 테스트 대상 외.
+    exclude: ['node_modules', 'dist', 'build'],
   },
 })

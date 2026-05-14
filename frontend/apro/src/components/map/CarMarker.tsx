@@ -22,9 +22,17 @@ interface Pose {
 
 export default function CarMarker({ path, durationMs = 8000, onComplete }: Props) {
   const [pose, setPose] = useState<Pose | null>(null);
+  // onComplete 의 최신 참조 — 의존성 배열에 넣지 않아도 latest 가 보이게.
+  // render 중 ref.current 변경은 룰 위반이라 useEffect 로 감싼다.
   const onCompleteRef = useRef(onComplete);
-  onCompleteRef.current = onComplete;
+  useEffect(() => {
+    onCompleteRef.current = onComplete;
+  });
 
+  // path 를 따라 requestAnimationFrame 으로 pose 를 보간 갱신한다.
+  // setPose 가 tick 마다 호출되지만 외부 source (시간 흐름) 를 React 내부 상태로
+  // 동기화하는 의도된 애니메이션 루프라 react-hooks/set-state-in-effect 는 블록 단위 비활성화.
+  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (path.length < 2) {
       setPose(path.length === 1 ? { x: path[0].pos_x, y: path[0].pos_y, heading: 0 } : null);
@@ -69,6 +77,7 @@ export default function CarMarker({ path, durationMs = 8000, onComplete }: Props
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [path, durationMs]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   if (!pose) return null;
   const deg = (pose.heading * 180) / Math.PI;
