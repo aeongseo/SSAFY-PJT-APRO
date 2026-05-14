@@ -3,15 +3,24 @@ import networkx as nx
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-# 열 수 설정: 1 = 시연 맵, 7 = 풀 맵
-PARKING_COLS: int = 7
+# 열 수 설정: 1 = 시연 맵 (실제 9태그), 7 = 풀맵 시뮬 (51노드)
+PARKING_COLS: int = 1
 
-# 노드 간 간격 (픽셀 단위, 추후 m 단위로 교체 시 이 값만 변경)
+# 풀맵(C>=2) 시뮬 좌표 합성에 쓰는 m 단위 간격
+SLOT_COL_GAP_M: float = 0.5    # 슬롯 컬럼 간 간격
+SLOT_CX_GAP_M:  float = 0.7    # 가장 우측 슬롯 컬럼 ↔ 통로(cx)
+CX_ZX_GAP_M:    float = 0.875  # 통로(cx) ↔ 우측 컬럼(zx)
+P_AISLE_GAP_M:  float = 0.875  # 주차 행 ↔ 통로 행
+P2_P3_GAP_M:    float = 0.85   # P2 ↔ P3 (사이 통로 없음)
+
+# 점유 슬롯 통과 페널티 — m 단위 거리(~0.5~10m)에 비해 압도적으로 크게 설정하여
+# 점유 슬롯 우회를 강하게 유도한다. (task: 추후 시뮬 결과 보고 미세조정)
+OCCUPIED_SLOT_PENALTY: float = 1000.0
+
+# 레거시 픽셀 단위 상수 — C>=2 경로(test_viz, seed)가 아직 참조하므로 임시 유지.
+# task 4 에서 풀맵 빌더 m 단위화 후 제거 예정.
 COL_GAP: float = 60.0
 ROW_GAP: float = 60.0
-
-# 점유 슬롯 통과 페널티
-OCCUPIED_SLOT_PENALTY: float = 1000.0
 
 
 def _load_nodes(G: nx.Graph, db: Session) -> None:
@@ -29,7 +38,29 @@ def _euclidean(G: nx.Graph, u: int, v: int) -> float:
     return math.sqrt((u_data["pos_x"] - v_data["pos_x"]) ** 2 + (u_data["pos_y"] - v_data["pos_y"]) ** 2)
 
 
+def _add_edge(G: nx.Graph, u: int, v: int) -> None:
+    G.add_edge(u, v, weight=_euclidean(G, u, v))
+
+
+# 시연맵(C=1) — 3×3 row-major. id 1~9 고정:
+#   1(slot1) - 2        - 3(entry)
+#       │         │
+#   4         - 5        - 6(standby)
+#       │         │
+#   7(slot2) - 8        - 9(exit)
+# entry/standby/exit (3, 6, 9) 는 zx 컬럼 내부 수직 연결 없음 — 같은 행 통로와만 연결.
+def _build_demo_edges(G: nx.Graph) -> None:
+    horizontal = [(1, 2), (2, 3), (4, 5), (5, 6), (7, 8), (8, 9)]
+    vertical   = [(1, 4), (4, 7), (2, 5), (5, 8)]
+    for u, v in horizontal + vertical:
+        _add_edge(G, u, v)
+
+
 def _build_edges(G: nx.Graph, cols: int) -> None:
+    if cols == 1:
+        _build_demo_edges(G)
+        return
+
     C = cols
 
     # --- 행별 노드 ID 목록 계산 ---
