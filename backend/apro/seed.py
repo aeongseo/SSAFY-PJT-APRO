@@ -24,13 +24,9 @@ from datetime import datetime, timedelta, timezone
 
 from database import SessionLocal, init_db
 from graph.builder import (
-    CX_ZX_GAP_M,
-    P2_P3_GAP_M,
     PARKING_COLS,
-    P_AISLE_GAP_M,
-    SLOT_COL_GAP_M,
-    SLOT_CX_GAP_M,
     STANDBY_ID,
+    build_node_specs,
     full_node_ids,
 )
 from models import init  # noqa: F401 — 모든 모델을 Base에 등록
@@ -40,21 +36,6 @@ C = PARKING_COLS
 
 
 # ── 시연맵(C=1) 시드 데이터 ────────────────────────────────────────────────────
-# id 1~9 row-major, 좌표는 m 단위 실측값. builder._build_demo_edges 와 매핑 일치.
-# 통로(aisle) 노드(id 2, 4, 5, 8) 는 zone=None — entry/slot/exit/standby 어디에도 속하지 않음.
-# 풀맵(C=7) 의 우측 3×3 ID 와 동일 매핑 — 프론트가 시연 DB 데이터에 가짜 노드를 합쳐 풀맵 렌더링 시 일관됨.
-DEMO_TAGS: list[tuple[int, float, float, str | None]] = [
-    # (id, x, y, zone)
-    (1, -1.575,  0.875, "slot"),     # slot1
-    (2, -0.875,  0.875, None),
-    (3,  0.0,    0.875, "entry"),
-    (4, -1.575,  0.0,   None),
-    (5, -0.875,  0.0,   None),
-    (6,  0.0,    0.0,   "standby"),
-    (7, -1.575, -0.875, "slot"),     # slot2
-    (8, -0.875, -0.875, None),
-    (9,  0.0,   -0.875, "exit"),
-]
 DEMO_STANDBY_POS: tuple[float, float] = (0.0, 0.0)
 # 시연 슬롯: 풀맵의 우측 끝 슬롯(P1-7, P2-7) 과 동일한 slot_code 사용 → 대시보드 매핑 일관.
 DEMO_SLOTS: list[tuple[str, int]] = [
@@ -67,62 +48,16 @@ DEMO_SLOTS: list[tuple[str, int]] = [
 # ── 1) apriltag ───────────────────────────────────────────────────────────────
 
 def _seed_apriltag(db) -> None:
-    """풀맵 51 노드 삽입 — m 단위 좌표, builder.full_node_ids 와 ID 체계 일치.
-
-    원점(0,0) = standby (단일, Aisle1 행 zx 컬럼).
-    통로 노드(Aisle1/Aisle2 행 전체 + cx 컬럼 전체) 는 zone=None.
-    """
+    """풀맵 51 노드 삽입 — m 단위 좌표는 builder.build_node_specs 에서 가져온다."""
     existing = db.execute(text("SELECT COUNT(*) FROM apriltag")).scalar()
     if existing > 0:
         print(f"  [SKIP] apriltag — 이미 {existing}개 존재")
         return
 
-    ids = full_node_ids(C)
-
-    # x: 슬롯 컬럼 0..C-1, cx, zx
-    x_cx = -CX_ZX_GAP_M
-    x_zx = 0.0
-    x_slot = [
-        -(C - 1 - i) * SLOT_COL_GAP_M - SLOT_CX_GAP_M - CX_ZX_GAP_M
-        for i in range(C)
+    rows = [
+        {"id": nid, "pos_x": x, "pos_y": y, "zone": zone}
+        for nid, x, y, zone in build_node_specs(C)
     ]
-
-    # y: 행별. Aisle1 = 0 (standby 기준).
-    y_p1     = P_AISLE_GAP_M
-    y_aisle1 = 0.0
-    y_p2     = -P_AISLE_GAP_M
-    y_p3     = y_p2 - P2_P3_GAP_M
-    y_aisle2 = y_p3 - P_AISLE_GAP_M
-    y_p4     = y_aisle2 - P_AISLE_GAP_M
-
-    rows: list[dict] = []
-
-    def append(nid: int, x: float, y: float, zone: str | None) -> None:
-        rows.append({"id": nid, "pos_x": x, "pos_y": y, "zone": zone})
-
-    # 슬롯 행 (P1/P2/P3/P4) — 슬롯 컬럼 노드 zone="slot"
-    for i, nid in enumerate(ids["p1"]):  append(nid, x_slot[i], y_p1, "slot")
-    for i, nid in enumerate(ids["p2"]):  append(nid, x_slot[i], y_p2, "slot")
-    for i, nid in enumerate(ids["p3"]):  append(nid, x_slot[i], y_p3, "slot")
-    for i, nid in enumerate(ids["p4"]):  append(nid, x_slot[i], y_p4, "slot")
-
-    # 통로 행 (Aisle1/Aisle2) — 모든 노드 zone=None
-    for i, nid in enumerate(ids["aisle1"]): append(nid, x_slot[i], y_aisle1, None)
-    for i, nid in enumerate(ids["aisle2"]): append(nid, x_slot[i], y_aisle2, None)
-
-    # cx 컬럼 통로 노드 — zone=None
-    append(ids["corr_p1"],  x_cx, y_p1,     None)
-    append(ids["aisle1_r"], x_cx, y_aisle1, None)
-    append(ids["corr_p2"],  x_cx, y_p2,     None)
-    append(ids["corr_p3"],  x_cx, y_p3,     None)
-    append(ids["aisle2_r"], x_cx, y_aisle2, None)
-    append(ids["corr_p4"],  x_cx, y_p4,     None)
-
-    # zx 컬럼 — entry / standby / exit (단일 standby)
-    append(ids["entry"],   x_zx, y_p1,     "entry")
-    append(ids["standby"], x_zx, y_aisle1, "standby")
-    append(ids["exit"],    x_zx, y_p2,     "exit")
-
     db.execute(
         text("INSERT INTO apriltag (id, pos_x, pos_y, zone) VALUES (:id, :pos_x, :pos_y, :zone)"),
         rows,
@@ -433,7 +368,7 @@ def _seed_demo_apriltag(db) -> None:
 
     rows = [
         {"id": nid, "pos_x": x, "pos_y": y, "zone": zone}
-        for nid, x, y, zone in DEMO_TAGS
+        for nid, x, y, zone in build_node_specs(C)
     ]
     db.execute(
         text("INSERT INTO apriltag (id, pos_x, pos_y, zone) VALUES (:id, :pos_x, :pos_y, :zone)"),
