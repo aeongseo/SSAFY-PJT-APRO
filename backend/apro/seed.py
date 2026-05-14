@@ -31,7 +31,7 @@ C  = PARKING_COLS
 cx = C * COL_GAP
 zx = (C + 1) * COL_GAP
 
-# ── 노드 ID 범위 (builder.py 와 동일)
+# ── 노드 ID 범위 (builder.py 와 동일) — 풀맵(C>=2) 경로 전용
 P1_IDS      = list(range(1,         C + 1))
 AISLE1_IDS  = list(range(C + 1,     2 * C + 1))
 AISLE1_R    = 2 * C + 1
@@ -48,6 +48,31 @@ CORR_1      = 6 * C + 7
 CORR_3      = 6 * C + 8
 CORR_4      = 6 * C + 9
 CORR_6      = 6 * C + 10
+
+
+# ── 시연맵(C=1) 시드 데이터 ────────────────────────────────────────────────────
+# id 1~9 row-major, 좌표는 m 단위 실측값. builder._build_demo_edges 와 매핑 일치.
+# 통로(aisle) 노드(id 2, 4, 5, 8) 는 zone=None — 의미상 entry/slot/exit/standby 어디에도 속하지 않음.
+DEMO_TAGS: list[tuple[int, float, float, str | None]] = [
+    # (id, x, y, zone)
+    (1, -1.575,  0.875, "slot"),     # slot1
+    (2, -0.875,  0.875, None),
+    (3,  0.0,    0.875, "entry"),
+    (4, -1.575,  0.0,   None),
+    (5, -0.875,  0.0,   None),
+    (6,  0.0,    0.0,   "standby"),
+    (7, -1.575, -0.875, "slot"),     # slot2
+    (8, -0.875, -0.875, None),
+    (9,  0.0,   -0.875, "exit"),
+]
+DEMO_STANDBY_ID: int = 6
+DEMO_STANDBY_POS: tuple[float, float] = (0.0, 0.0)
+# 시연 슬롯: slot_code 는 풀맵과 동일한 P{행}-{열} 패턴 유지 (대시보드 매핑 일관성).
+DEMO_SLOTS: list[tuple[str, int]] = [
+    # (slot_code, apriltag_id)
+    ("P1-1", 1),  # slot1
+    ("P2-1", 7),  # slot2
+]
 
 
 # ── 1) apriltag ───────────────────────────────────────────────────────────────
@@ -379,21 +404,265 @@ def _seed_robot_location_logs(db) -> None:
     print(f"  [OK]   robot_location_log — {len(rows)}건 삽입")
 
 
+# ══════════════════════════════════════════════════════════════════════════════
+# 시연맵(C=1) 전용 시드 — 풀맵과 노드 ID 체계가 달라 별도 함수로 분리한다.
+# 두 슬롯(slot1=id 1, slot2=id 7)만 존재하므로 records/tasks 도 축소 구성한다.
+# ══════════════════════════════════════════════════════════════════════════════
+
+def _seed_demo_apriltag(db) -> None:
+    existing = db.execute(text("SELECT COUNT(*) FROM apriltag")).scalar()
+    if existing > 0:
+        print(f"  [SKIP] apriltag — 이미 {existing}개 존재")
+        return
+
+    rows = [
+        {"id": nid, "pos_x": x, "pos_y": y, "zone": zone}
+        for nid, x, y, zone in DEMO_TAGS
+    ]
+    db.execute(
+        text("INSERT INTO apriltag (id, pos_x, pos_y, zone) VALUES (:id, :pos_x, :pos_y, :zone)"),
+        rows,
+    )
+    print(f"  [OK]   apriltag — {len(rows)}개 삽입 (시연맵 C=1)")
+
+
+def _seed_demo_robots(db) -> None:
+    """시연: 로봇 2대 모두 단일 standby(id 6) 에 배치."""
+    existing = db.execute(text("SELECT COUNT(*) FROM robot")).scalar()
+    if existing > 0:
+        print(f"  [SKIP] robot — 이미 {existing}개 존재")
+        return
+
+    db.execute(
+        text(
+            "INSERT INTO robot (robot_code, status, current_node_id) "
+            "VALUES (:code, :status, :node)"
+        ),
+        [
+            {"code": "robot1", "status": "idle", "node": DEMO_STANDBY_ID},
+            {"code": "robot2", "status": "idle", "node": DEMO_STANDBY_ID},
+        ],
+    )
+    db.execute(text(
+        "UPDATE robot SET pair_id = (SELECT id FROM robot WHERE robot_code = 'robot2') "
+        "WHERE robot_code = 'robot1'"
+    ))
+    db.execute(text(
+        "UPDATE robot SET pair_id = (SELECT id FROM robot WHERE robot_code = 'robot1') "
+        "WHERE robot_code = 'robot2'"
+    ))
+    print("  [OK]   robot — robot1 ↔ robot2 페어로 삽입 (둘 다 standby)")
+
+
+def _seed_demo_parking_slots(db) -> None:
+    existing = db.execute(text("SELECT COUNT(*) FROM parking_slot")).scalar()
+    if existing > 0:
+        print(f"  [SKIP] parking_slot — 이미 {existing}개 존재")
+        return
+
+    rows = [
+        {"slot_code": code, "apriltag_id": tag_id, "status": "available"}
+        for code, tag_id in DEMO_SLOTS
+    ]
+    db.execute(
+        text("INSERT INTO parking_slot (slot_code, apriltag_id, status) "
+             "VALUES (:slot_code, :apriltag_id, :status)"),
+        rows,
+    )
+    print(f"  [OK]   parking_slot — {len(rows)}개 삽입 (slot1, slot2)")
+
+
+def _seed_demo_parking_records(db) -> None:
+    """시연 슬롯 2개에 맞춰 5건 시드.
+
+    P1-1 ← retrieved(과거) → assigned(현재)  → 최종 status = reserved
+    P2-1 ← parked(현재)                       → 최종 status = occupied
+    retrieve_requested 상태는 슬롯 부족으로 시연에서 생략.
+    """
+    existing = db.execute(text("SELECT COUNT(*) FROM parking_record")).scalar()
+    if existing > 0:
+        print(f"  [SKIP] parking_record — 이미 {existing}개 존재")
+        return
+
+    slot_rows = db.execute(
+        text("SELECT id, slot_code FROM parking_slot "
+             "WHERE slot_code IN ('P1-1','P2-1') ORDER BY slot_code")
+    ).fetchall()
+    slot_by_code = {r.slot_code: r.id for r in slot_rows}
+
+    now = datetime.now(timezone.utc)
+    records = [
+        # (plate, slot_code, entry_offset_min, exit_offset_min, entry_status, parking_status)
+        ("11가1111", None,   -5,   None, "confirmed", "unassigned"),
+        ("22나2222", "P1-1", -30,  None, "confirmed", "assigned"),
+        ("33다3333", "P2-1", -60,  None, "confirmed", "parked"),
+        ("55마5555", "P1-1", -180, -10,  "confirmed", "retrieved"),
+        ("99허9999", None,   -45,  None, "rejected",  "unassigned"),
+    ]
+
+    for plate, slot_code, entry_off, exit_off, entry_st, park_st in records:
+        entry_time = now + timedelta(minutes=entry_off)
+        exit_time = (now + timedelta(minutes=exit_off)) if exit_off is not None else None
+        db.execute(
+            text(
+                "INSERT INTO parking_record "
+                "(license_plate, slot_id, entry_time, exit_time, entry_status, parking_status) "
+                "VALUES (:plate, :slot, :entry, :exit, :estatus, :pstatus)"
+            ),
+            {
+                "plate": plate,
+                "slot": slot_by_code[slot_code] if slot_code else None,
+                "entry": entry_time, "exit": exit_time,
+                "estatus": entry_st, "pstatus": park_st,
+            },
+        )
+
+    # 슬롯 상태 동기화: P1-1=reserved (현재 assigned), P2-1=occupied (현재 parked)
+    db.execute(text("UPDATE parking_slot SET status = 'reserved' WHERE id = :sid"),
+               {"sid": slot_by_code["P1-1"]})
+    db.execute(text("UPDATE parking_slot SET status = 'occupied' WHERE id = :sid"),
+               {"sid": slot_by_code["P2-1"]})
+
+    print(f"  [OK]   parking_record — {len(records)}건 + 슬롯 상태 동기화")
+
+
+def _seed_demo_robot_tasks(db) -> None:
+    """시연: 55마5555 retrieval flow(5) + 33다3333 entry flow(4) + cancelled 1건."""
+    existing = db.execute(text("SELECT COUNT(*) FROM robot_task")).scalar()
+    if existing > 0:
+        print(f"  [SKIP] robot_task — 이미 {existing}개 존재")
+        return
+
+    robot_rows = db.execute(text("SELECT id, robot_code FROM robot ORDER BY id")).fetchall()
+    robot_by_code = {r.robot_code: r.id for r in robot_rows}
+    record_rows = db.execute(text("SELECT id, license_plate FROM parking_record ORDER BY id")).fetchall()
+    record_by_plate = {r.license_plate: r.id for r in record_rows}
+
+    now = datetime.now(timezone.utc)
+    tasks = [
+        ("robot1", "55마5555", "move",  "entry",    1, "done",      -175),
+        ("robot1", "55마5555", "lift",  None,       2, "done",      -170),
+        ("robot1", "55마5555", "move",  "slot",     3, "done",      -160),
+        ("robot1", "55마5555", "lower", None,       4, "done",      -155),
+        ("robot1", "55마5555", "move",  "exit",     5, "done",       -20),
+        ("robot2", "33다3333", "move",  "entry",    1, "done",       -55),
+        ("robot2", "33다3333", "lift",  None,       2, "done",       -50),
+        ("robot2", "33다3333", "move",  "slot",     3, "done",       -45),
+        ("robot2", "33다3333", "lower", None,       4, "done",       -40),
+        ("robot2", None,        "move", "standby",  1, "cancelled",  -10),
+    ]
+
+    for code, plate, ttype, dest, seq, status, off in tasks:
+        completed_at = now + timedelta(minutes=off)
+        started_at = completed_at - timedelta(minutes=1)
+        db.execute(
+            text(
+                "INSERT INTO robot_task "
+                "(robot_id, record_id, task_type, destination, seq, status, "
+                " started_at, completed_at, order_update_id) "
+                "VALUES (:rid, :recid, :ttype, :dest, :seq, :status, "
+                ":started, :completed, 0)"
+            ),
+            {
+                "rid": robot_by_code[code],
+                "recid": record_by_plate.get(plate) if plate else None,
+                "ttype": ttype, "dest": dest, "seq": seq, "status": status,
+                "started": started_at, "completed": completed_at,
+            },
+        )
+
+    print(f"  [OK]   robot_task — {len(tasks)}건 삽입 (done/cancelled)")
+
+
+def _seed_demo_emergency_logs(db) -> None:
+    """시연: 풀맵과 동일 (슬롯/노드 의존 없음)."""
+    existing = db.execute(text("SELECT COUNT(*) FROM emergency_log")).scalar()
+    if existing > 0:
+        print(f"  [SKIP] emergency_log — 이미 {existing}개 존재")
+        return
+
+    robot_rows = db.execute(text("SELECT id, robot_code FROM robot ORDER BY id")).fetchall()
+    robot_by_code = {r.robot_code: r.id for r in robot_rows}
+
+    now = datetime.now(timezone.utc)
+    logs = [
+        ("robot1", "apriltag_timeout", -120, -110, "AprilTag 인식 타임아웃 — 자동 복구"),
+        ("robot2", "sensor_error",     -200, -195, "라이다 일시 오류 — 자동 복구"),
+        ("robot1", "manual_stop",       -15, None, "운영자 수동 E-stop (미복구)"),
+        ("robot2", "path_deviation",     -8, None, "경로 이탈 감지 (미복구)"),
+    ]
+
+    for code, reason, occ_off, res_off, desc in logs:
+        occurred_at = now + timedelta(minutes=occ_off)
+        resolved_at = (now + timedelta(minutes=res_off)) if res_off is not None else None
+        db.execute(
+            text(
+                "INSERT INTO emergency_log "
+                "(robot_id, task_id, reason, description, occurred_at, resolved_at) "
+                "VALUES (:rid, NULL, :reason, :desc, :occ, :res)"
+            ),
+            {
+                "rid": robot_by_code[code], "reason": reason,
+                "desc": desc, "occ": occurred_at, "res": resolved_at,
+            },
+        )
+
+    print(f"  [OK]   emergency_log — {len(logs)}건 삽입 (resolved 2 / 미해결 2)")
+
+
+def _seed_demo_robot_location_logs(db) -> None:
+    """시연: 두 로봇 모두 standby 좌표 (0, 0) 로 초기 배치."""
+    existing = db.execute(text("SELECT COUNT(*) FROM robot_location_log")).scalar()
+    if existing > 0:
+        print(f"  [SKIP] robot_location_log — 이미 {existing}개 존재")
+        return
+
+    now = datetime.now(timezone.utc)
+    sx, sy = DEMO_STANDBY_POS
+    rows = [
+        {"code": "robot1", "x": sx, "y": sy, "h": 0.0,
+         "time": now - timedelta(seconds=5)},
+        {"code": "robot2", "x": sx, "y": sy, "h": 0.0,
+         "time": now - timedelta(seconds=5)},
+    ]
+    for row in rows:
+        db.execute(
+            text(
+                "INSERT INTO robot_location_log (time, robot_id, pos_x, pos_y, heading) "
+                "VALUES (:time, "
+                "        (SELECT id FROM robot WHERE robot_code = :code), "
+                "        :x, :y, :h)"
+            ),
+            row,
+        )
+
+    print(f"  [OK]   robot_location_log — {len(rows)}건 삽입")
+
+
 # ── entrypoint ────────────────────────────────────────────────────────────────
 
 def seed() -> None:
-    print("=== 초기 데이터 삽입 시작 ===")
+    print(f"=== 초기 데이터 삽입 시작 (PARKING_COLS={C}) ===")
     init_db()
 
     db = SessionLocal()
     try:
-        _seed_apriltag(db)
-        _seed_robots(db)
-        _seed_parking_slots(db)
-        _seed_parking_records(db)
-        _seed_robot_tasks(db)
-        _seed_emergency_logs(db)
-        _seed_robot_location_logs(db)
+        if C == 1:
+            _seed_demo_apriltag(db)
+            _seed_demo_robots(db)
+            _seed_demo_parking_slots(db)
+            _seed_demo_parking_records(db)
+            _seed_demo_robot_tasks(db)
+            _seed_demo_emergency_logs(db)
+            _seed_demo_robot_location_logs(db)
+        else:
+            _seed_apriltag(db)
+            _seed_robots(db)
+            _seed_parking_slots(db)
+            _seed_parking_records(db)
+            _seed_robot_tasks(db)
+            _seed_emergency_logs(db)
+            _seed_robot_location_logs(db)
         db.commit()
     finally:
         db.close()
