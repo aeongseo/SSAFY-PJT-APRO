@@ -1,0 +1,27 @@
+# docker-compose.override.yml — 로컬 개발 전용 override 템플릿.
+#
+# 사용법: 본 파일을 복사해 docker-compose.override.yml 로 두면 `docker compose up`
+# 시 자동으로 base 와 머지된다 (compose 표준 동작).
+#
+#     cp docker-compose.override.yml.example docker-compose.override.yml
+#     docker compose up -d
+#
+# 운영 EC2 Jenkins 는 이 파일을 두지 않으므로 (.gitignore 됨) 호스트 포트 노출은
+# 로컬에서만 일어난다. Jenkinsfile 도 base 만 사용한다.
+#
+# 노출 정책:
+#   base (운영) : nginx 80/443, mosquitto 1883/8883 만 호스트 매핑
+#   dev override: backend 8000, postgres 5432, redis 6379 추가 매핑
+
+services:
+  postgres:
+    ports:
+      - "5432:5432"
+
+  redis:
+    ports:
+      - "6379:6379"
+
+  backend:
+    ports:
+      - "8000:8000"

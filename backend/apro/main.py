@@ -171,12 +171,22 @@ async def _mqtt_loop(app: FastAPI) -> None:
     """
     broker_host = os.getenv("MQTT_BROKER_HOST", "mosquitto")
     broker_port  = int(os.getenv("MQTT_BROKER_PORT", "1883"))
+    # 운영 mosquitto 가 password_file 인증을 도입한 환경 (INFRA-275) 대응.
+    # 둘 다 비어 있으면 익명 연결 (dev 기본). 한 쪽이라도 채워지면 aiomqtt 에 전달.
+    mqtt_username = os.getenv("MQTT_USERNAME") or None
+    mqtt_password = os.getenv("MQTT_PASSWORD") or None
 
     while True:
         try:
-            async with aiomqtt.Client(broker_host, port=broker_port) as mqtt_client:
+            async with aiomqtt.Client(
+                broker_host,
+                port=broker_port,
+                username=mqtt_username,
+                password=mqtt_password,
+            ) as mqtt_client:
                 app.state.mqtt = mqtt_client
-                print(f"✅ MQTT broker connected ({broker_host}:{broker_port})")
+                auth_label = f"as {mqtt_username}" if mqtt_username else "anonymous"
+                print(f"✅ MQTT broker connected ({broker_host}:{broker_port}) [{auth_label}]")
 
                 # state / connection 토픽 구독 등록
                 # QoS=1: 메시지가 최소 1회 전달 보장 (로봇 상태·연결 상태 유실 방지)
