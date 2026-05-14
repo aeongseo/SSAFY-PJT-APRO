@@ -13,6 +13,7 @@ if sys.platform == "win32":
 import aiomqtt
 import redis
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
 
 from database import SessionLocal, init_db
@@ -30,6 +31,7 @@ from routers.task import router as task_router
 from routers.ws import router as ws_router
 from services.broadcast import ConnectionManager
 from services.dispatcher import dispatch_loop
+from services.logging_config import CorrelationIdMiddleware, configure_logging
 from services.robot_service import log_pair_integrity_on_startup
 from services.task_queue import RobotQueueManager
 
@@ -51,6 +53,10 @@ load_dotenv()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """앱 시작/종료 시 처리"""
+    # 0. 로깅 설정 — production 은 JSON, dev 는 사람 읽기 좋은 텍스트.
+    # contextvar 기반 request_id 가 모든 로그에 자동 주입된다.
+    configure_logging()
+
     # 1. DB 초기화
     init_db()
 
@@ -115,22 +121,58 @@ async def lifespan(app: FastAPI):
 
     yield  # 앱 실행
 
-    # 앱 종료 시 두 태스크를 모두 정상 종료한다.
+    # ── Graceful shutdown ─────────────────────────────────────────────────────
+    # 두 백그라운드 태스크 (MQTT 재연결 루프, dispatcher) 를 깔끔하게 정리한다.
+    # 단순 cancel() 후 await 만 하면 dispatcher 가 진행 중인 DB 트랜잭션이나 MQTT
+    # publish 가 도중에 끊겨 메시지 손실이 발생할 수 있다. 다음 순서로 처리:
+    #
+    #   1) cancel 신호 보냄 → 태스크의 다음 await 지점에서 CancelledError 던짐
+    #   2) gather(return_exceptions=True) + 5초 timeout 으로 정리 대기
+    #   3) timeout 초과 시 경고 로그만 남기고 종료 (강제 kill 은 docker 가 처리)
+    import logging as _logging
+    _shutdown_logger = _logging.getLogger(__name__)
+    _shutdown_logger.info("Shutting down — gracefully cancelling background tasks...")
+
     mqtt_task.cancel()
     dispatcher_task.cancel()
-    for task in (mqtt_task, dispatcher_task):
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
-
-    print("🛑 Shutting down...")
+    try:
+        await asyncio.wait_for(
+            asyncio.gather(mqtt_task, dispatcher_task, return_exceptions=True),
+            timeout=5.0,
+        )
+        _shutdown_logger.info("Background tasks cleaned up.")
+    except asyncio.TimeoutError:
+        _shutdown_logger.warning(
+            "Background tasks did not finish within 5s — proceeding with shutdown."
+        )
 
 # FastAPI 앱 생성
 app = FastAPI(
     title="apro Backend",
     lifespan=lifespan
 )
+
+# ── CORS ──────────────────────────────────────────────────────────────────────
+# 운영에서는 동일 origin (nginx reverse proxy) 으로 트래픽이 들어오므로 CORS 가 무관
+# 하지만, dev 환경 (vite localhost:5173 → backend localhost:8000) / 추후 외부 도메인의
+# 어드민 SPA 통합 등을 대비해 허용 origin 을 env 로 관리한다.
+#
+# CORS_ORIGINS 환경 변수 형식: "https://k14a109.p.ssafy.io,http://localhost:5173"
+# 비워두면 빈 리스트 → 어떤 cross-origin 요청도 차단.
+_cors_origins_raw = os.getenv("CORS_ORIGINS", "")
+_cors_origins = [o.strip() for o in _cors_origins_raw.split(",") if o.strip()]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_cors_origins,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["*"],
+)
+
+# ── 요청 correlation ID ───────────────────────────────────────────────────────
+# 모든 요청에 X-Request-ID 헤더를 발급/전파하고 contextvar 에 저장해
+# 동일 요청에서 발생한 모든 로그 레코드에 같은 id 가 attach 된다.
+app.add_middleware(CorrelationIdMiddleware)
 
 # Router 등록
 app.include_router(parking_router)
