@@ -18,6 +18,7 @@ from schemas.task import (
     TaskItem,
     TaskListResponse,
 )
+from services.auth import require_admin
 
 logger = logging.getLogger(__name__)
 
@@ -110,7 +111,11 @@ def get_task(task_id: int, db: Session = Depends(get_db)):
     )
 
 
-@router.patch("/{task_id}/cancel", response_model=TaskCancelResponse)
+@router.patch(
+    "/{task_id}/cancel",
+    response_model=TaskCancelResponse,
+    dependencies=[Depends(require_admin)],
+)
 def cancel_task(task_id: int, db: Session = Depends(get_db)):
     """태스크 취소
 
