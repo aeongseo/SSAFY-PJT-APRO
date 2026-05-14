@@ -390,8 +390,8 @@ def _seed_demo_robots(db) -> None:
             "VALUES (:code, :status, :node)"
         ),
         [
-            {"code": "robot1", "status": "idle", "node": DEMO_STANDBY_ID},
-            {"code": "robot2", "status": "idle", "node": DEMO_STANDBY_ID},
+            {"code": "robot1", "status": "idle", "node": STANDBY_ID},
+            {"code": "robot2", "status": "idle", "node": STANDBY_ID},
         ],
     )
     db.execute(text(
