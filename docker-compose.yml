@@ -45,9 +45,13 @@ services:
       - "1883:1883"
       - "8883:8883"
     volumes:
+      # config 만 호스트 bind-mount (운영자가 수정 / git 추적).
       - ./infra/mosquitto/config:/mosquitto/config
-      - ./infra/mosquitto/data:/mosquitto/data
-      - ./infra/mosquitto/log:/mosquitto/log
+      # data / log 는 named volume 으로 분리 — mosquitto 가 root 권한으로 호스트
+      # 디렉토리에 파일을 만들어 Jenkins 다음 빌드 git checkout 이 unable to
+      # unlink 로 깨지던 문제를 회피한다. 디렉토리 자체는 .gitkeep 만 유지.
+      - mosquitto_data:/mosquitto/data
+      - mosquitto_log:/mosquitto/log
     restart: unless-stopped
 
   backend:
@@ -127,3 +131,5 @@ services:
 volumes:
   postgres_data:
   redis_data:
+  mosquitto_data:
+  mosquitto_log:
