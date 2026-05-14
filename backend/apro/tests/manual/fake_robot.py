@@ -211,14 +211,14 @@ def _drive_loop(
     fake: FakeRobot,
     stop: threading.Event,
     period: float,
-    center_x: float = 240.0,
-    center_y: float = 210.0,
-    radius: float = 80.0,
+    center_x: float = -2.3,
+    center_y: float = -1.3,
+    radius: float = 1.5,
 ) -> None:
     """idle → moving (1 바퀴 원 운동) → moving_done → idle 을 반복.
 
-    좌표 범위는 seed 의 apriltag 격자(0~480 in x, 60~360 in y, COL/ROW_GAP=60) 와
-    맞춰 중심·반경 인자로 제어. pair 시나리오는 robot1·robot2 의 center 를
+    좌표는 m 단위. 풀맵(C=7) 격자(x: -4.575~0, y: -3.475~0.875) 안에 들어가도록
+    중심·반경 기본값을 잡았다. pair 시나리오는 robot1·robot2 의 center 를
     다르게 줘 시각적으로 분리한다.
     """
     steps_per_lap = 40
@@ -316,12 +316,12 @@ def scenario_pair(period: float, duration: int) -> None:
     signal.signal(signal.SIGINT, _sig)
 
     # robot1: 왼쪽 영역 / robot2: 오른쪽 영역. 둘 다 같은 y 라인이라 PairLayer 가
-    # 그리는 두 마커 사이의 직선이 가로로 명확히 보인다.
-    centers = [(150.0, 210.0), (330.0, 210.0)]
+    # 그리는 두 마커 사이의 직선이 가로로 명확히 보인다. (m 단위)
+    centers = [(-3.5, -1.3), (-1.0, -1.3)]
     threads = [
         threading.Thread(
             target=_drive_loop,
-            args=(f, stop, period, cx, cy, 40.0),
+            args=(f, stop, period, cx, cy, 0.7),
             daemon=True,
         )
         for f, (cx, cy) in zip(fakes, centers)
