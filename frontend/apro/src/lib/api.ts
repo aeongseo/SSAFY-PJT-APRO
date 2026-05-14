@@ -5,6 +5,8 @@
 // prod: nginx 가 /api/* 를 백엔드로 라우팅하거나 VITE_API_BASE_URL 환경변수 사용
 import axios, { AxiosError } from 'axios';
 
+import { clearAuth, getToken } from '@/hooks/useAuth';
+
 export const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || '/api/v1',
   timeout: 10_000,
@@ -13,13 +15,31 @@ export const api = axios.create({
   },
 });
 
-// 글로벌 응답 에러 로깅. 운영 단계에서는 toast/Sentry 등으로 교체.
+// ── Request interceptor: Authorization 헤더 자동 첨부 (INFRA-281) ────────────
+// localStorage 의 어드민 JWT 토큰을 동기적으로 읽어 모든 요청에 첨부한다.
+// 키오스크 경로( /parking/entry, /exit ) 는 BE 가 인증을 요구하지 않으므로
+// 토큰이 있어도 무해 (BE 가 무시), 없어도 정상 동작.
+api.interceptors.request.use((config) => {
+  const token = getToken();
+  if (token && config.headers) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
+// ── Response interceptor: 글로벌 에러 로깅 + 401 시 토큰 폐기 ────────────────
 api.interceptors.response.use(
   (response) => response,
   (error: AxiosError) => {
     const status = error.response?.status;
     const url = `${error.config?.method?.toUpperCase()} ${error.config?.url}`;
     console.error(`[api] ${url} → ${status ?? 'network error'}`, error.response?.data);
+
+    // 만료/위변조 토큰 — 즉시 폐기해 useAuth 가 LoginPage 로 리다이렉트 트리거.
+    // 단 로그인 요청 자체의 401 은 폐기 대상 아님 (그저 비번 틀림).
+    if (status === 401 && !error.config?.url?.endsWith('/auth/login')) {
+      clearAuth();
+    }
     return Promise.reject(error);
   },
 );
