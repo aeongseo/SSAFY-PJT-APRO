@@ -67,6 +67,10 @@ export function usePathForRecord(
   const [isFallback, setIsFallback] = useState(false);
   const [taskLoading, setTaskLoading] = useState(false);
 
+  // recordQuery / apriltagsQuery / slotsQuery 의 데이터 도착에 따라 path 를 재계산한다.
+  // 외부 비동기 source(react-query 데이터, BE 응답) 를 React 내부 상태로 동기화하는
+  // 정당한 패턴이라 react-hooks/set-state-in-effect 는 블록 단위 비활성화.
+  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (!recordQuery.data || !apriltagsQuery.data || !slotsQuery.data) {
       setPath(null);
@@ -128,6 +132,7 @@ export function usePathForRecord(
       cancelled = true;
     };
   }, [recordQuery.data, apriltagsQuery.data, slotsQuery.data, destination]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   return {
     path,

@@ -22,15 +22,17 @@ export default function RobotDetailPage() {
   const liveLocation = useRobotLocation(robotId);
   const liveStatus = useRobotStatus(robotId);
 
+  const robot = robotQuery.data;
+  // 실시간 상태 우선, 없으면 fetch 결과로 fallback.
+  const currentStatus = liveStatus?.status ?? robot?.status;
+  // 모든 hook 호출은 early return 보다 위에 와야 한다 (react-hooks/rules-of-hooks).
+  const carrying = usePairCarrying(currentStatus);
+
   if (robotId == null || Number.isNaN(robotId)) {
     return <p className="text-zinc-400">잘못된 로봇 ID 입니다.</p>;
   }
 
-  const robot = robotQuery.data;
-  // 실시간 상태 우선, 없으면 fetch 결과로 fallback.
-  const currentStatus = liveStatus?.status ?? robot?.status;
   const statusInfo = currentStatus ? ROBOT_STATUS_META[currentStatus] : null;
-  const carrying = usePairCarrying(currentStatus);
 
   return (
     <div className="space-y-6">

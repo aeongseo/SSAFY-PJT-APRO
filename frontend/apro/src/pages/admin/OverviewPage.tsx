@@ -24,7 +24,7 @@ function todayStartIso(): string {
 
 export default function OverviewPage() {
   const slotsQuery = useSlots();
-  const todayIso = useMemo(todayStartIso, []);
+  const todayIso = useMemo(() => todayStartIso(), []);
   const todayEntriesQuery = useRecords({ date_from: todayIso, size: 1 });
   const robotsQuery = useRobots();
   const emergencyQuery = useEmergencyLogs({ resolved: false });
