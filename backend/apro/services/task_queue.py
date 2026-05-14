@@ -138,6 +138,20 @@ class RobotQueueManager:
 
     def __init__(self) -> None:
         self._queues: dict[str, TaskQueue] = {}
+        # 로봇 선택(select_best_robot) 과 큐 등록(enqueue) 구간을 직렬화하기 위한 락.
+        # 라우터에서 `async with rqm.assignment_lock:` 으로 select+enqueue 전체를 감싸 동시 요청 간 인터리빙을 차단한다.
+        self.assignment_lock = asyncio.Lock()
+
+    def queue_size(self, robot_code: str) -> int:
+        """
+        특정 로봇 큐에 현재 대기 중인 항목 수를 반환한다.
+        큐가 아직 생성되지 않았으면 0.
+
+        select_best_robot() 의 점수 보정에 사용되어, 이미 큐에 쌓인 작업이
+        있는 로봇이 추가 선택되는 일을 막는다.
+        """
+        q = self._queues.get(robot_code)
+        return q.size() if q else 0
 
     def _get_or_create(self, robot_code: str) -> TaskQueue:
         if robot_code not in self._queues:
