@@ -167,7 +167,7 @@ class LiftAlignNode(Node):
             return
 
         dtheta = (
-            math.atan2(cR[1] - cL[1], cR[0] - cL[0]) - math.pi / 2.0
+            math.atan2(cR[1] - cL[1], cR[0] - cL[0]) + math.pi / 2.0
         )
         # normalize to [-pi, pi]
         dtheta = math.atan2(math.sin(dtheta), math.cos(dtheta))
