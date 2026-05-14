@@ -54,6 +54,21 @@ async def lifespan(app: FastAPI):
     # 1. DB 초기화
     init_db()
 
+    # 1-1. 시드 데이터 부트스트랩.
+    # build_graph(db) 가 apriltag 행 0개면 RuntimeError 를 던지므로 운영 배포 직후
+    # 첫 부팅에서 무조건 실패하던 문제가 있었다. seed.py 는 모든 테이블에 대해
+    # `existing > 0 → SKIP` 형태로 멱등하게 짜여 있어 매 부팅마다 호출해도 안전하다.
+    # 시드 자체가 실패해도 (예: 이미 채워진 상태에서 race) 앱 기동을 막지는 않는다.
+    try:
+        from seed import seed as _seed_initial_data
+        _seed_initial_data()
+    except Exception:
+        # seed 모듈은 print 로 진행상황을 출력하므로 추가 로깅은 최소화한다.
+        # 운영자가 console 로 원인 파악할 수 있도록 traceback 만 표면화.
+        import traceback
+        print("⚠️  seed() 실패 — apriltag 가 비어 있으면 build_graph 가 실패할 수 있다")
+        traceback.print_exc()
+
     # state_handler의 run_in_executor 스레드에서 비동기 MQTT 발행을 스케줄하기 위해
     # 메인 이벤트 루프를 저장한다.
     app.state.loop = asyncio.get_event_loop()

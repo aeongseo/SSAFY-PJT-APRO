@@ -10,6 +10,15 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    # pg_isready 로 클러스터가 실제로 연결을 받을 수 있는 시점을 판정한다.
+    # 컨테이너가 "Up" 이라고 떠도 postgres 가 초기화 중이면 connection refused 가 나
+    # backend 가 init_db 에서 죽는 경우가 잦았다. depends_on: service_healthy 와 짝.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-apro} -d ${POSTGRES_DB:-apro}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
     restart: unless-stopped
 
   redis:
@@ -19,6 +28,11 @@ services:
       - "6379:6379"
     volumes:
       - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
     restart: unless-stopped
 
   mosquitto:
@@ -43,9 +57,26 @@ services:
     ports:
       - "8000:8000"
     depends_on:
-      - postgres
-      - redis
-      - mosquitto
+      # postgres 가 healthy 가 되기 전에는 backend 가 init_db 에서 connection refused
+      # 로 죽고 재시작 루프에 빠지므로 명시적으로 ready 를 기다린다.
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      # mosquitto 는 자체 healthcheck 가 없지만 backend 가 lazy 재연결 로직을 갖고
+      # 있어 service_started 만으로 충분하다.
+      mosquitto:
+        condition: service_started
+    # /health 엔드포인트가 200 OK 면 backend 가 라우팅을 받을 준비가 된 상태.
+    # nginx 가 depends_on: service_healthy 로 이 시점을 기다려 host not found 회피.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health',timeout=2).status==200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      # 첫 부팅: init_db + seed + graph build + MQTT 연결까지 30~60초 걸릴 수 있다.
+      # start_period 동안의 실패는 retry 카운트에 반영되지 않는다.
+      start_period: 60s
     restart: unless-stopped
 
   nginx:
@@ -58,7 +89,10 @@ services:
       - ./infra/nginx/conf.d:/etc/nginx/conf.d
       - ./infra/nginx/ssl:/etc/nginx/ssl
     depends_on:
-      - backend
+      # backend 가 health 되기 전에 nginx 가 뜨면 upstream resolve 실패로
+      # nginx 가 [emerg] host not found 떨어진다.
+      backend:
+        condition: service_healthy
     restart: unless-stopped
 
 volumes:
