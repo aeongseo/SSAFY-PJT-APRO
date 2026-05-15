@@ -8,6 +8,7 @@ import { useApriltags } from '@/api/apriltag';
 import { useRobots } from '@/api/robot';
 import { useSlotDetail, useSlots } from '@/api/slot';
 import ParkingMap from '@/components/map/ParkingMap';
+import { isMockSlotId } from '@/constants/fullmapMock';
 import { FALLBACK_ROBOTS } from '@/constants/robots';
 import type { RobotListItem, SlotStatus } from '@/types/api';
 
@@ -90,8 +91,10 @@ export default function SlotsPage() {
             >
               {() => (
                 <>
-                  {/* 클릭 영역 — apriltag 위에 투명 사각형. ParkingMap 의 슬롯 위에 겹쳐 클릭 받음 */}
+                  {/* 클릭 영역 — apriltag 위에 투명 사각형. ParkingMap 의 슬롯 위에 겹쳐 클릭 받음.
+                      목 슬롯(slot_id<0) 은 백엔드 detail fetch 불가라 클릭 비활성화. */}
                   {slotsQuery.data!.items.map((slot) => {
+                    if (isMockSlotId(slot.slot_id)) return null;
                     const tag = apriltagsQuery.data!.items.find(
                       (a) => a.id === slot.apriltag_id,
                     );
