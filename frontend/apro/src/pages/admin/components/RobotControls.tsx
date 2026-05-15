@@ -1,10 +1,12 @@
-// 로봇 상세 페이지의 E-stop / Resume 컨트롤.
+// 로봇 상세 페이지의 E-stop / Resume / Task Cancel 컨트롤.
 //
 // 현재 status 가 estop 이면 Resume 버튼, 그 외엔 E-stop 버튼을 표시한다.
+// 진행 중인 태스크가 있으면 별도 "현재 태스크 취소" 버튼도 노출 (INFRA-294).
 // 클릭 시 confirm 으로 의도 확인 → API 호출 → WS 로 자동 status 갱신.
 import { useState } from 'react';
 
 import { useRobotEstop, useRobotResume } from '@/api/robot';
+import { useCancelTask } from '@/api/task';
 import Button from '@/components/ui/Button';
 import { extractErrorMessage } from '@/lib/api';
 import type { RobotStatus } from '@/types/api';
@@ -13,11 +15,14 @@ interface Props {
   robotId: number;
   /** 현재 상태 (실시간 우선). estop 여부에 따라 버튼이 바뀐다. */
   currentStatus: RobotStatus | null | undefined;
+  /** 현재 진행 중인 태스크 id (실시간). null 이면 취소 버튼 미노출. */
+  currentTaskId?: number | null;
 }
 
-export default function RobotControls({ robotId, currentStatus }: Props) {
+export default function RobotControls({ robotId, currentStatus, currentTaskId }: Props) {
   const estopMutation = useRobotEstop(robotId);
   const resumeMutation = useRobotResume(robotId);
+  const cancelTaskMutation = useCancelTask();
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const isEstopped = currentStatus === 'estop';
@@ -34,6 +39,15 @@ export default function RobotControls({ robotId, currentStatus }: Props) {
     if (!window.confirm('긴급 정지를 해제합니다. 진행할까요?')) return;
     setErrorMessage(null);
     resumeMutation.mutate(undefined, {
+      onError: (err) => setErrorMessage(extractErrorMessage(err)),
+    });
+  };
+
+  const handleCancelTask = () => {
+    if (currentTaskId == null) return;
+    if (!window.confirm(`현재 태스크(#${currentTaskId})를 취소합니다. 진행할까요?`)) return;
+    setErrorMessage(null);
+    cancelTaskMutation.mutate(currentTaskId, {
       onError: (err) => setErrorMessage(extractErrorMessage(err)),
     });
   };
@@ -61,6 +75,21 @@ export default function RobotControls({ robotId, currentStatus }: Props) {
           className="w-full"
         >
           {estopMutation.isPending ? '정지 중…' : '긴급 정지 (E-stop)'}
+        </Button>
+      )}
+
+      {/* 현재 진행 중인 태스크 취소 — task_id 있을 때만 노출 */}
+      {currentTaskId != null && (
+        <Button
+          variant="secondary"
+          size="md"
+          onClick={handleCancelTask}
+          disabled={cancelTaskMutation.isPending}
+          className="w-full"
+        >
+          {cancelTaskMutation.isPending
+            ? '취소 중…'
+            : `현재 태스크 취소 (#${currentTaskId})`}
         </Button>
       )}
 

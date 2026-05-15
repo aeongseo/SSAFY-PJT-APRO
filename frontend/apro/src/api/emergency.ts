@@ -1,8 +1,11 @@
 // 긴급 로그 API. 예영 BE 명세 기반.
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api } from '@/lib/api';
-import type { EmergencyLogListResponse } from '@/types/api';
+import type {
+  EmergencyLogListResponse,
+  EmergencyResolveResponse,
+} from '@/types/api';
 
 export interface EmergencyLogsParams {
   robot_id?: number | null;
@@ -34,5 +37,27 @@ export function useEmergencyLogs(params?: EmergencyLogsParams) {
     queryKey: ['emergency-logs', params],
     queryFn: () => getEmergencyLogs(params),
     retry: 1,
+  });
+}
+
+// ── 복구 표시 (INFRA-294) ─────────────────────────────────────────────────
+
+export async function resolveEmergencyLog(
+  logId: number,
+): Promise<EmergencyResolveResponse> {
+  const { data } = await api.patch<EmergencyResolveResponse>(
+    `/emergency-logs/${logId}/resolved`,
+  );
+  return data;
+}
+
+export function useResolveEmergencyLog() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (logId: number) => resolveEmergencyLog(logId),
+    onSuccess: () => {
+      // 모든 emergency-logs 쿼리 무효화 (필터 조합 무관).
+      queryClient.invalidateQueries({ queryKey: ['emergency-logs'] });
+    },
   });
 }
