@@ -45,7 +45,7 @@ export default function LoginPage() {
         className="bg-zinc-900 border border-zinc-800 rounded-2xl p-8 w-full max-w-sm space-y-5"
       >
         <header className="space-y-1">
-          <h1 className="text-2xl font-bold">apro 어드민</h1>
+          <h1 className="text-2xl font-bold">apro 관제 시스템</h1>
           <p className="text-sm text-zinc-400">운영자 로그인</p>
         </header>
 
