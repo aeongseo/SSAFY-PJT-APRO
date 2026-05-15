@@ -60,14 +60,17 @@ def _add_edge(G: nx.Graph, u: int, v: int) -> None:
 
 
 # 시연맵(C=1) — 3×3 row-major. id 1~9 고정:
-#   1(slot1) - 2        - 3(entry)
+#   1(slot1)     2        - 3(entry)
 #       │         │
 #   4         - 5        - 6(standby)
 #       │         │
-#   7(slot2) - 8        - 9(exit)
+#   7(slot2)     8        - 9(exit)
 # entry/standby/exit (3, 6, 9) 는 zx 컬럼 내부 수직 연결 없음 — 같은 행 통로와만 연결.
+# slot 노드(1, 7) 는 같은 행 통로와의 가로 edge 를 갖지 않는다. 차를 슬롯에 넣을 때
+# 페어 로봇이 슬롯 정면에서 vertical 방향으로만 진입할 수 있다는 물리 제약 반영.
+# 결과: slot1↔2, slot2↔8 edge 제거. slot 은 vertical edge(1↔4, 4↔7)로만 도달.
 def _build_demo_edges(G: nx.Graph) -> None:
-    horizontal = [(1, 2), (2, 3), (4, 5), (5, 6), (7, 8), (8, 9)]
+    horizontal = [(2, 3), (4, 5), (5, 6), (8, 9)]
     vertical   = [(1, 4), (4, 7), (2, 5), (5, 8)]
     for u, v in horizontal + vertical:
         _add_edge(G, u, v)

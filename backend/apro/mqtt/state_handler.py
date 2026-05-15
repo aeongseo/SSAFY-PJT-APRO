@@ -1040,8 +1040,11 @@ def _mark_task_done(db, app, robot_code: str, task_id: int) -> dict | None:
         path = task.path  # JSON 컬럼 → list[dict]
 
         # ── current_node_id 갱신 ───────────────────────────────────────────────
-        # standby 복귀 이동은 다음 job 배정의 출발점으로 사용하지 않으므로 갱신에서 제외한다.
-        if task.destination != "standby" and path:
+        # standby 복귀 이동을 포함한 모든 move 완료 시 last apriltag 로 갱신한다.
+        # standby 도 실제 위치이므로, 갱신하지 않으면 다음 _mark_task_done 의
+        # pending=0 분기에서 _create_standby_task 가 "현재 노드 != STANDBY_NODE"
+        # 로 판단해 standby 복귀 태스크를 무한히 재생성한다.
+        if path:
             last_apriltag_id = path[-1]["apriltag_id"]
             robot = db.query(Robot).filter(Robot.robot_code == robot_code).first()
             if robot is not None:
