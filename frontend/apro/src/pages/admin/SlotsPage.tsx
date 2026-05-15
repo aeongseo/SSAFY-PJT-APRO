@@ -103,7 +103,7 @@ export default function SlotsPage() {
                       <rect
                         key={`click-${slot.slot_id}`}
                         x={tag.pos_x - 0.4}
-                        y={tag.pos_y - 0.4}
+                        y={-tag.pos_y - 0.4}
                         width={0.8}
                         height={0.8}
                         fill="transparent"

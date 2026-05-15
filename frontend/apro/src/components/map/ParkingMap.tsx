@@ -53,16 +53,18 @@ export default function ParkingMap({
   children,
   className,
 }: Props) {
+  // bounds 는 SVG 좌표계 기준 (y 는 world y 를 부호 반전한 값).
+  // world y 양수가 위쪽이지만 SVG y 양수는 아래쪽이라 화면 표시 전 반전한다.
   const bounds = useMemo<ParkingMapBounds>(() => {
     if (apriltags.length === 0) {
       return { minX: 0, maxX: 1, minY: 0, maxY: 1, width: 1, height: 1 };
     }
     const xs = apriltags.map((a) => a.pos_x);
-    const ys = apriltags.map((a) => a.pos_y);
+    const screenYs = apriltags.map((a) => -a.pos_y);
     const minX = Math.min(...xs) - PADDING;
     const maxX = Math.max(...xs) + PADDING;
-    const minY = Math.min(...ys) - PADDING;
-    const maxY = Math.max(...ys) + PADDING;
+    const minY = Math.min(...screenYs) - PADDING;
+    const maxY = Math.max(...screenYs) + PADDING;
     return {
       minX,
       maxX,
@@ -102,13 +104,13 @@ export default function ParkingMap({
           <g key={`zone-${a.id}`}>
             <circle
               cx={a.pos_x}
-              cy={a.pos_y}
+              cy={-a.pos_y}
               r={0.15}
               className={ZONE_COLORS[a.zone as string] ?? 'fill-zinc-600'}
             />
             <text
               x={a.pos_x}
-              y={a.pos_y - 0.3}
+              y={-a.pos_y - 0.3}
               textAnchor="middle"
               className="fill-white"
               style={{ fontSize: 0.18 }}
@@ -131,7 +133,7 @@ export default function ParkingMap({
           <g key={`slot-${slot.slot_id}`}>
             <rect
               x={tag.pos_x - SLOT_W / 2}
-              y={tag.pos_y - SLOT_H / 2}
+              y={-tag.pos_y - SLOT_H / 2}
               width={SLOT_W}
               height={SLOT_H}
               rx={0.05}
@@ -140,7 +142,7 @@ export default function ParkingMap({
             />
             <text
               x={tag.pos_x}
-              y={tag.pos_y + 0.04}
+              y={-tag.pos_y + 0.04}
               textAnchor="middle"
               className="fill-white pointer-events-none"
               style={{ fontSize: 0.13 }}
