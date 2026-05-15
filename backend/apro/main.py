@@ -10,10 +10,14 @@ from contextlib import asynccontextmanager
 if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
+import logging
+
 import aiomqtt
 import redis
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from dotenv import load_dotenv
 
 from database import SessionLocal, init_db
@@ -32,9 +36,11 @@ from routers.task import router as task_router
 from routers.ws import router as ws_router
 from services.broadcast import ConnectionManager
 from services.dispatcher import dispatch_loop
-from services.logging_config import CorrelationIdMiddleware, configure_logging
+from services.logging_config import CorrelationIdMiddleware, configure_logging, get_request_id
 from services.robot_service import log_pair_integrity_on_startup
 from services.task_queue import RobotQueueManager
+
+logger = logging.getLogger(__name__)
 
 # VDA5050 state 토픽 구독 패턴.
 # 형식: uagv/v2/apro/{robot_code}/state
@@ -70,21 +76,20 @@ async def lifespan(app: FastAPI):
         from seed import seed as _seed_initial_data
         _seed_initial_data()
     except Exception:
-        # seed 모듈은 print 로 진행상황을 출력하므로 추가 로깅은 최소화한다.
-        # 운영자가 console 로 원인 파악할 수 있도록 traceback 만 표면화.
-        import traceback
-        print("⚠️  seed() 실패 — apriltag 가 비어 있으면 build_graph 가 실패할 수 있다")
-        traceback.print_exc()
+        # logger.exception 이 traceback 까지 자동 첨부.
+        logger.exception(
+            "seed() 실패 — apriltag 가 비어 있으면 build_graph 가 실패할 수 있다"
+        )
 
     # state_handler의 run_in_executor 스레드에서 비동기 MQTT 발행을 스케줄하기 위해
-    # 메인 이벤트 루프를 저장한다.
-    app.state.loop = asyncio.get_event_loop()
+    # 메인 이벤트 루프를 저장한다. lifespan 안은 이미 루프가 실행 중이므로 get_running_loop 사용.
+    app.state.loop = asyncio.get_running_loop()
 
     # 2. 그래프 빌드 + 페어 무결성 점검
     db = SessionLocal()
     try:
         app.state.graph = build_graph(db)
-        print("✅ Graph built successfully")
+        logger.info("Graph built successfully")
 
         # 페어 무결성 점검: A.pair_id=B 인데 B.pair_id != A 인 깨진 페어가 있으면 WARNING 로그.
         # DB UNIQUE 제약은 "한 짝 이상" 만 막을 뿐 "상호 참조 여부" 까지는 강제하지 못하므로
@@ -113,12 +118,12 @@ async def lifespan(app: FastAPI):
 
     # 6. MQTT 재연결 루프와 dispatcher를 백그라운드 태스크로 시작한다.
     mqtt_task = asyncio.create_task(_mqtt_loop(app))
-    print("✅ MQTT reconnect loop started")
+    logger.info("MQTT reconnect loop started")
 
     dispatcher_task = asyncio.create_task(
         dispatch_loop(app, app.state.robot_queue_manager)
     )
-    print("✅ Dispatcher loop started")
+    logger.info("Dispatcher loop started")
 
     yield  # 앱 실행
 
@@ -162,13 +167,75 @@ app = FastAPI(
 # 비워두면 빈 리스트 → 어떤 cross-origin 요청도 차단.
 _cors_origins_raw = os.getenv("CORS_ORIGINS", "")
 _cors_origins = [o.strip() for o in _cors_origins_raw.split(",") if o.strip()]
+# allow_headers 를 ["*"] 로 두면 allow_credentials=True 조합에서 Chromium 이 와일드카드를
+# 무시하고 preflight 가 실패한다. 실제로 FE 가 사용하는 헤더만 명시 (INFRA-289).
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
-    allow_headers=["*"],
+    allow_headers=[
+        "Authorization",
+        "Content-Type",
+        "Accept",
+        "X-Request-ID",
+    ],
+    expose_headers=["X-Request-ID"],
 )
+
+
+# ── 전역 예외 핸들러 (INFRA-289) ──────────────────────────────────────────────
+# 라우터에서 raise 한 예외가 외부로 나갈 때 응답 본문에 내부 정보(스택트레이스, 파일 경로,
+# SQL 단편) 가 노출되는 일을 방지한다. 모든 응답은 다음 표준 스키마.
+#
+#   {"code": <소문자 식별자>, "message": <사용자용 메시지>, "request_id": <correlation id>}
+#
+# HTTPException 은 의도된 4xx 응답이므로 detail 을 그대로 통과시키되 스키마는 통일.
+# RequestValidationError 는 422 + Pydantic 메시지 노출 허용 (개발 편의).
+# 그 외 예외는 500 + 일반 메시지로 마스킹하고 서버 로그에만 traceback 남긴다.
+
+
+def _error_response(
+    status_code: int, code: str, message: str, headers: dict | None = None
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=status_code,
+        content={"code": code, "message": message, "request_id": get_request_id() or "-"},
+        headers=headers,
+    )
+
+
+@app.exception_handler(HTTPException)
+async def _http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
+    # detail 이 dict 면 그대로, 아니면 string 으로 단일화.
+    msg = exc.detail if isinstance(exc.detail, str) else "요청을 처리할 수 없습니다."
+    code = f"http_{exc.status_code}"
+    # WWW-Authenticate 등 라우터가 지정한 헤더(특히 401 응답) 는 그대로 전파한다.
+    return _error_response(exc.status_code, code, msg, headers=exc.headers)
+
+
+@app.exception_handler(RequestValidationError)
+async def _validation_exception_handler(
+    request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    # 422 응답 본문에 어떤 필드가 어떤 사유로 실패했는지 그대로 노출 (개발/디버깅 편의).
+    # 운영 노출 우려 있으면 향후 errors 키 제거 가능.
+    return JSONResponse(
+        status_code=422,
+        content={
+            "code": "validation_error",
+            "message": "요청 파라미터가 올바르지 않습니다.",
+            "errors": exc.errors(),
+            "request_id": get_request_id() or "-",
+        },
+    )
+
+
+@app.exception_handler(Exception)
+async def _unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    # 의도되지 않은 5xx — 외부에는 일반화된 메시지만, 서버 로그엔 full traceback.
+    logger.exception("[unhandled] %s %s: %s", request.method, request.url.path, exc)
+    return _error_response(500, "internal_error", "서버 내부 오류가 발생했습니다.")
 
 # ── 요청 correlation ID ───────────────────────────────────────────────────────
 # 모든 요청에 X-Request-ID 헤더를 발급/전파하고 contextvar 에 저장해
@@ -230,16 +297,19 @@ async def _mqtt_loop(app: FastAPI) -> None:
             ) as mqtt_client:
                 app.state.mqtt = mqtt_client
                 auth_label = f"as {mqtt_username}" if mqtt_username else "anonymous"
-                print(f"✅ MQTT broker connected ({broker_host}:{broker_port}) [{auth_label}]")
+                logger.info(
+                    "MQTT broker connected %s:%d [%s]",
+                    broker_host, broker_port, auth_label,
+                )
 
                 # state / connection 토픽 구독 등록
                 # QoS=1: 메시지가 최소 1회 전달 보장 (로봇 상태·연결 상태 유실 방지)
                 await mqtt_client.subscribe(_STATE_TOPIC, qos=1)
-                print(f"✅ Subscribed to {_STATE_TOPIC}")
+                logger.info("Subscribed to %s", _STATE_TOPIC)
 
                 # connection 토픽: 로봇 온/오프라인 판정용 LWT 메시지 수신
                 await mqtt_client.subscribe(_CONNECTION_TOPIC, qos=1)
-                print(f"✅ Subscribed to {_CONNECTION_TOPIC}")
+                logger.info("Subscribed to %s", _CONNECTION_TOPIC)
 
                 # 연결이 살아 있는 동안 구독된 모든 토픽 메시지를 처리한다.
                 # 브로커 연결이 끊기면 MqttError 가 발생해 except 블록으로 이동한다.
@@ -247,7 +317,9 @@ async def _mqtt_loop(app: FastAPI) -> None:
 
         except aiomqtt.MqttError as e:
             app.state.mqtt = None
-            print(f"⚠️  MQTT 연결 끊김: {e} — {_RECONNECT_INTERVAL}초 후 재연결...")
+            logger.warning(
+                "MQTT 연결 끊김: %s — %d초 후 재연결...", e, _RECONNECT_INTERVAL,
+            )
             await asyncio.sleep(_RECONNECT_INTERVAL)
 
         except asyncio.CancelledError:
@@ -266,7 +338,7 @@ async def _mqtt_listener(app: FastAPI, mqtt_client: aiomqtt.Client) -> None:
     토픽의 마지막 세그먼트(parts[4])로 핸들러를 분기한다.
     앱 종료 시 CancelledError 가 발생해 루프가 자동으로 멈춘다.
     """
-    loop = asyncio.get_event_loop()
+    loop = asyncio.get_running_loop()
 
     try:
         async for message in mqtt_client.messages:

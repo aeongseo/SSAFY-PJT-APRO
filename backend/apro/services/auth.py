@@ -6,14 +6,21 @@
 - 보호: 운영자 액션 엔드포인트는 `Depends(require_admin)` 으로 Bearer 토큰을 검증.
 
 환경 변수:
-  ADMIN_USERNAME      어드민 로그인 ID
-  ADMIN_PASSWORD      어드민 평문 비번 (운영에서는 강한 값 필수)
-  SECRET_KEY          JWT 서명 키 (INFRA-275 에서 이미 도입됨)
-  JWT_ALGORITHM       기본 HS256
-  JWT_EXPIRE_MINUTES  기본 1440 (24시간) — 시연 안정성 우선
+  ADMIN_USERNAME       어드민 로그인 ID
+  ADMIN_PASSWORD_HASH  bcrypt 해시 (운영 필수). 평문은 저장하지 않는다.
+  ADMIN_PASSWORD       (dev only) 평문 비번. 해시가 비어 있을 때만 fallback.
+  SECRET_KEY           JWT 서명 키 (INFRA-275 에서 이미 도입됨)
+  JWT_ALGORITHM        기본 HS256
+  JWT_EXPIRE_MINUTES   기본 1440 (24시간) — 시연 안정성 우선
+  APP_ENV              "production" 이면 SECRET_KEY 와 ADMIN_PASSWORD_HASH 누락 시 즉시 RuntimeError
 
 키오스크 / GET 류 / WS 는 공개로 둔다 (HANDOFF 참고). 본 모듈은 Depends 만 제공하고
 실제 엔드포인트 보호는 각 라우터의 dependencies 리스트에서 결정한다.
+
+INFRA-289 변경:
+  - 평문 비교 + admin/admin fallback 제거 → bcrypt 해시 검증
+  - production 환경에서 ADMIN_PASSWORD_HASH 누락 시 RuntimeError
+  - dev 한정 평문 fallback 은 경고 1회 출력 후 동작 (해시 미설정 환경 호환용)
 """
 from __future__ import annotations
 
@@ -26,8 +33,12 @@ from typing import Annotated
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
+from passlib.context import CryptContext
 
 logger = logging.getLogger(__name__)
+
+# bcrypt rounds 는 passlib 기본값(12) 사용 — 시연 환경 부하 무시 가능 수준.
+_pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 
 # ── 설정 헬퍼 ────────────────────────────────────────────────────────────────
@@ -57,19 +68,50 @@ def _admin_username() -> str:
     return os.getenv("ADMIN_USERNAME", "admin")
 
 
-def _admin_password() -> str:
-    return os.getenv("ADMIN_PASSWORD", "admin")
+def _admin_password_hash() -> str | None:
+    """bcrypt 해시 (정상). 없으면 None — 호출부에서 평문 fallback 또는 거부 결정."""
+    h = os.getenv("ADMIN_PASSWORD_HASH", "").strip()
+    return h or None
+
+
+def _is_production() -> bool:
+    return os.getenv("APP_ENV") == "production"
 
 
 # ── 토큰 발급 / 검증 ──────────────────────────────────────────────────────────
 
 
 def verify_credentials(username: str, password: str) -> bool:
-    """단일 admin 계정 매칭. 타이밍 공격 대비 hmac.compare_digest 사용."""
-    return (
-        hmac.compare_digest(username, _admin_username())
-        and hmac.compare_digest(password, _admin_password())
-    )
+    """단일 admin 계정 매칭.
+
+    1) username 은 hmac.compare_digest 로 비교 (타이밍 공격 차단).
+    2) password 는 bcrypt 해시(ADMIN_PASSWORD_HASH) 검증이 우선.
+    3) 해시가 없고 production 이면 RuntimeError — 평문 fallback 금지.
+    4) 해시가 없고 dev 면 평문 ADMIN_PASSWORD 와 비교 (경고 로그 1회).
+    """
+    if not hmac.compare_digest(username, _admin_username()):
+        return False
+
+    h = _admin_password_hash()
+    if h is not None:
+        try:
+            return _pwd_context.verify(password, h)
+        except Exception:
+            # 해시 포맷 깨졌을 때 — 운영자가 .env 잘못 채운 경우. 잠금.
+            logger.error("ADMIN_PASSWORD_HASH 검증 중 오류 — 해시 포맷 확인 필요")
+            return False
+
+    if _is_production():
+        raise RuntimeError(
+            "ADMIN_PASSWORD_HASH 가 설정되지 않았습니다. 운영에서는 bcrypt 해시 필수."
+        )
+
+    plaintext = os.getenv("ADMIN_PASSWORD", "")
+    if not plaintext:
+        logger.warning("[auth] ADMIN_PASSWORD_HASH/ADMIN_PASSWORD 둘 다 비어 있음 — 어떤 로그인도 실패합니다.")
+        return False
+    logger.warning("[auth] 평문 ADMIN_PASSWORD fallback 사용 — dev 한정. 운영 전 해시로 교체할 것.")
+    return hmac.compare_digest(password, plaintext)
 
 
 def create_access_token(username: str) -> tuple[str, datetime]:
