@@ -25,7 +25,11 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/tasks", tags=["tasks"])
 
 
-@router.get("", response_model=TaskListResponse)
+@router.get(
+    "",
+    response_model=TaskListResponse,
+    dependencies=[Depends(require_admin)],
+)
 def list_tasks(
     # 특정 로봇의 태스크만 보고 싶을 때 사용한다. 미지정 시 전체 로봇 대상.
     robot_id: Optional[int] = Query(None, description="특정 로봇의 태스크만 필터링"),
@@ -75,7 +79,11 @@ def list_tasks(
     )
 
 
-@router.get("/{task_id}", response_model=TaskDetailResponse)
+@router.get(
+    "/{task_id}",
+    response_model=TaskDetailResponse,
+    dependencies=[Depends(require_admin)],
+)
 def get_task(task_id: int, db: Session = Depends(get_db)):
     """태스크 상세 조회
 

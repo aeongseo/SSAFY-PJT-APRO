@@ -7,8 +7,14 @@ from database import get_db
 from models.apriltag import Apriltag
 from schemas.apriltag import AprilTagItem, AprilTagListResponse
 from schemas.enums import AprilTagZone
+from services.auth import require_admin
 
-router = APIRouter(prefix="/api/v1/apriltags", tags=["apriltags"])
+# AprilTag 맵 — 어드민 대시보드 초기화 1회 호출용. 키오스크는 사용 안 함 (INFRA-292).
+router = APIRouter(
+    prefix="/api/v1/apriltags",
+    tags=["apriltags"],
+    dependencies=[Depends(require_admin)],
+)
 
 
 @router.get("", response_model=AprilTagListResponse)

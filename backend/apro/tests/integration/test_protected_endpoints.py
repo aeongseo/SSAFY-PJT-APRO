@@ -58,3 +58,40 @@ async def test_public_kiosk_entry_does_not_require_auth(client):
     """
     resp = await client.post("/api/v1/parking/entry", json={})
     assert resp.status_code != 401
+
+
+# ── INFRA-292: 어드민 GET 보호 회귀 ─────────────────────────────────────────
+@pytest.mark.parametrize(
+    "path",
+    [
+        # 어드민 전용 GET — 차량 번호판 / 로봇 위치 / 긴급 로그 등 운영 정보
+        "/api/v1/parking/records",
+        "/api/v1/parking/records/1",
+        "/api/v1/slots/1",
+        "/api/v1/robots",
+        "/api/v1/robots/1",
+        "/api/v1/robots/1/history",
+        "/api/v1/robots/1/location/latest",
+        "/api/v1/robots/1/location/history",
+        "/api/v1/tasks",
+        "/api/v1/tasks/1",
+        "/api/v1/emergency-logs",
+        "/api/v1/apriltags",
+    ],
+)
+@pytest.mark.asyncio
+async def test_admin_get_without_token_returns_401(client, path):
+    resp = await client.get(path)
+    assert resp.status_code == 401, f"{path} should be admin-protected"
+    body = resp.json()
+    assert body["code"] == "http_401"
+
+
+@pytest.mark.asyncio
+async def test_kiosk_slot_list_remains_public(client):
+    """GET /slots — 키오스크 빈자리 표시용 public (INFRA-292).
+
+    DB / state mock 으로 인해 500 이 나올 수 있지만 401 만 아니면 통과.
+    """
+    resp = await client.get("/api/v1/slots")
+    assert resp.status_code != 401

@@ -12,8 +12,15 @@ from schemas.location import (
     LocationHistoryResponse,
     LocationLatestResponse,
 )
+from services.auth import require_admin
 
-router = APIRouter(prefix="/api/v1/robots", tags=["robot-location"])
+# 위치/궤적 조회 — 어드민 전용 (INFRA-292).
+# 실시간 로봇 위치는 운영 정보. WS 스트림은 별도 인증 (Bearer query token, INFRA-292 후속).
+router = APIRouter(
+    prefix="/api/v1/robots",
+    tags=["robot-location"],
+    dependencies=[Depends(require_admin)],
+)
 
 
 @router.get("/{robot_id}/location/latest", response_model=LocationLatestResponse)
