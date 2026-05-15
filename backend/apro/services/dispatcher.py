@@ -34,6 +34,11 @@ logger = logging.getLogger(__name__)
 _DEFAULT_SPEED: float = 60.0
 _POLL_INTERVAL: float = 1.0  # 순회 주기 (초)
 
+# 동일 record 재시도 한도 (INFRA-294).
+# 일시적 MQTT 단절 / 경로 충돌 등은 회복 가능하지만 무한 루프는 막아야 한다.
+# 한도 초과 시 큐에서 제거 + ERROR 로그 (운영자 grep / 모니터링으로 감지).
+MAX_DISPATCH_ATTEMPTS: int = 5
+
 
 # ── 메인 루프 ─────────────────────────────────────────────────────────────────
 
@@ -197,11 +202,38 @@ async def _assign_exit(app: FastAPI, db, robot: Robot, record_id: int) -> bool:
 
 
 async def _requeue(rqm: RobotQueueManager, robot_code: str, task: QueuedTask) -> None:
-    """배정 실패한 태스크를 동일 로봇의 큐에 다시 넣는다."""
-    if task.task_type == "entry":
-        await rqm.enqueue_entry(robot_code, task.record_id)
-    else:
-        await rqm.enqueue_exit(robot_code, task.record_id)
+    """배정 실패한 태스크를 동일 로봇의 큐에 다시 넣는다.
+
+    재시도 한도 (INFRA-294):
+      attempts 가 MAX_DISPATCH_ATTEMPTS 도달하면 큐에 다시 넣지 않고 ERROR 로그만 남긴다.
+      운영자가 grep / 모니터링으로 감지해 수동 개입 (예: 로봇 estop 해제, 슬롯 수동 정리,
+      record 직접 cancel) 한다. 무한 루프 방지가 1차 목표.
+    """
+    new_attempts = task.attempts + 1
+    if new_attempts >= MAX_DISPATCH_ATTEMPTS:
+        logger.error(
+            "[dispatcher] 재시도 한도(%d) 초과 — 큐에서 제거 | robot=%s type=%s record_id=%d",
+            MAX_DISPATCH_ATTEMPTS, robot_code, task.task_type, task.record_id,
+        )
+        return
+
+    # 재시도 횟수만 올려서 같은 큐에 다시 삽입. enqueued_at 은 원본 유지 (aging 보존).
+    requeued = QueuedTask(
+        base_priority=task.base_priority,
+        enqueued_at=task.enqueued_at,
+        task_type=task.task_type,
+        record_id=task.record_id,
+        attempts=new_attempts,
+    )
+    queue = rqm.get_queue(robot_code)
+    if queue is None:
+        # 로봇 큐가 없는 희박 케이스 — 처음 인큐와 동일하게 새로 만든다.
+        if task.task_type == "entry":
+            await rqm.enqueue_entry(robot_code, task.record_id)
+        else:
+            await rqm.enqueue_exit(robot_code, task.record_id)
+        return
+    await queue.enqueue_existing(requeued)
 
 
 # ── MQTT 발행 ─────────────────────────────────────────────────────────────────

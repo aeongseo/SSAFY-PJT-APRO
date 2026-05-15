@@ -30,11 +30,13 @@ class QueuedTask:
     enqueued_at   : 큐 삽입 시각 (Unix timestamp) — Aging 계산 기준점
     task_type     : "entry" | "exit"
     record_id     : parking_record.id
+    attempts      : dispatcher 재시도 횟수 (INFRA-294). MAX_DISPATCH_ATTEMPTS 한도 검사용.
     """
     base_priority: int
     enqueued_at:   float
     task_type:     str
     record_id:     int
+    attempts:      int = 0
 
     def current_priority(self) -> float:
         """현재 시각 기준 aging이 적용된 실효 우선순위."""
@@ -79,6 +81,14 @@ class TaskQueue:
                 task_type="exit",
                 record_id=record_id,
             ))
+
+    # ── dispatcher requeue 용 (INFRA-294) ─────────────────────────────
+    # 이미 attempts / enqueued_at 이 채워진 QueuedTask 를 그대로 다시 넣는다.
+    # 일반 enqueue_entry / enqueue_exit 는 새 QueuedTask 를 만들어 attempts=0 으로
+    # 초기화하므로 dispatcher 의 재시도 한도 계산이 깨진다.
+    async def enqueue_existing(self, task: "QueuedTask") -> None:
+        async with self._lock:
+            self._items.append(task)
 
     # ── emergency 재할당용 큐 앞단 삽입 ─────────────────────────────
     # 큐 자료구조는 그대로 list 이지만 aging-min-priority 정책상
