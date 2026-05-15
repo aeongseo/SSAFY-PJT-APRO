@@ -58,9 +58,17 @@ def test_create_access_token_payload():
 
 
 def test_decode_token_rejects_tampered():
-    token, _ = auth_module.create_access_token("admin")
-    # 마지막 글자 1개 바꿔서 서명 검증 실패
-    tampered = token[:-1] + ("A" if token[-1] != "A" else "B")
+    # 잘못된 키로 발급된 토큰 — 검증 키(test-key-only) 와 다르므로 시그니처 검증 실패가 보장된다.
+    # (이전엔 token 의 마지막 1글자만 토글했는데 base64url 마지막 문자의 하위 2비트는
+    #  패딩이라 실제 시그니처 바이트가 동일해질 수 있어 flaky 했다.)
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": "admin",
+        "role": "admin",
+        "iat": int(now.timestamp()),
+        "exp": int((now + timedelta(hours=1)).timestamp()),
+    }
+    tampered = jwt.encode(payload, "different-key", algorithm="HS256")
     with pytest.raises(jwt.PyJWTError):
         auth_module.decode_token(tampered)
 
@@ -119,8 +127,15 @@ def test_require_admin_403_when_role_not_admin():
 
 
 def test_require_admin_401_on_tampered_signature():
-    token, _ = auth_module.create_access_token("admin")
-    tampered = token[:-1] + ("A" if token[-1] != "A" else "B")
+    # 잘못된 키로 발급 → 시그니처 검증 실패 → 401 (test_decode_token_rejects_tampered 와 동일 사유).
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": "admin",
+        "role": "admin",
+        "iat": int(now.timestamp()),
+        "exp": int((now + timedelta(hours=1)).timestamp()),
+    }
+    tampered = jwt.encode(payload, "different-key", algorithm="HS256")
     with pytest.raises(HTTPException) as exc:
         asyncio.run(auth_module.require_admin(token=tampered))
     assert exc.value.status_code == 401
