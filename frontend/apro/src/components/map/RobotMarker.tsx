@@ -54,17 +54,6 @@ export default function RobotMarker({
       />
       {/* 진행 방향 화살표 — 본체 앞 가장자리(x=0.15)에서 0.25 까지 */}
       <polygon points="0.15,-0.07 0.25,0 0.15,0.07" className="fill-white" />
-      {/* 식별자 라벨 */}
-      {robotCode && (
-        <text
-          y={-0.25}
-          textAnchor="middle"
-          className="fill-white pointer-events-none"
-          style={{ fontSize: 0.13 }}
-        >
-          {robotCode}
-        </text>
-      )}
     </g>
   );
 }

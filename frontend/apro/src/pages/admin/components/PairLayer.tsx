@@ -13,7 +13,6 @@ import { useNavigate } from 'react-router-dom';
 import { useTaskDetail } from '@/api/task';
 import RobotMarker from '@/components/map/RobotMarker';
 import RobotPathOverlay from '@/components/map/RobotPathOverlay';
-import VehicleBox from '@/components/map/VehicleBox';
 import { useRobotLocation } from '@/hooks/useRobotLocation';
 import { useRobotStatus } from '@/hooks/useRobotStatus';
 import { usePairCarrying } from '@/hooks/usePairCarrying';
@@ -48,18 +47,19 @@ export default function PairLayer({ robots }: Props) {
   // 운반 중 판정 — leader status 기준 (페어는 동기화 가정)
   const carrying = usePairCarrying(leaderStatus?.status ?? leader?.status);
 
+  // 운반 중에는 로봇 마커 색을 amber 톤으로 통일해 차량을 들고 있음을 표현한다.
+  // (별도 차량 박스 시각화는 제거됨 — 페어 마커 자체로 운반 상태를 나타낸다.)
+  const leaderEffectiveStatus = carrying
+    ? 'lifting'
+    : (leaderStatus?.status ?? leader?.status);
+  const followerEffectiveStatus = carrying
+    ? 'lifting'
+    : (followerStatus?.status ?? follower?.status);
+
   return (
     <>
       {/* 경로 — 마커보다 먼저 렌더해서 마커가 위에 위치 */}
       <RobotPathOverlay path={path} location={leaderLocation} />
-
-      {/* 차량 박스 — 운반 중이고 두 로봇 모두 위치를 알 때만 */}
-      {carrying && leaderLocation && followerLocation && (
-        <VehicleBox
-          a={{ pos_x: leaderLocation.pos_x, pos_y: leaderLocation.pos_y }}
-          b={{ pos_x: followerLocation.pos_x, pos_y: followerLocation.pos_y }}
-        />
-      )}
 
       {/* 로봇 마커 — 위치 미수신이면 표시 안 함. 클릭 시 상세 페이지로 이동. */}
       {leader && leaderLocation && (
@@ -68,7 +68,7 @@ export default function PairLayer({ robots }: Props) {
           pos_y={leaderLocation.pos_y}
           heading={leaderLocation.heading}
           robotCode={leader.robot_code}
-          status={leaderStatus?.status ?? leader.status}
+          status={leaderEffectiveStatus}
           onClick={() => navigate(`/admin/robots/${leader.robot_id}`)}
         />
       )}
@@ -78,7 +78,7 @@ export default function PairLayer({ robots }: Props) {
           pos_y={followerLocation.pos_y}
           heading={followerLocation.heading}
           robotCode={follower.robot_code}
-          status={followerStatus?.status ?? follower.status}
+          status={followerEffectiveStatus}
           onClick={() => navigate(`/admin/robots/${follower.robot_id}`)}
         />
       )}
