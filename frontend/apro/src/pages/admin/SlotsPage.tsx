@@ -102,10 +102,10 @@ export default function SlotsPage() {
                     return (
                       <rect
                         key={`click-${slot.slot_id}`}
-                        x={tag.pos_x - 0.4}
-                        y={-tag.pos_y - 0.4}
-                        width={0.8}
-                        height={0.8}
+                        x={tag.pos_x - 0.25}
+                        y={-tag.pos_y - 0.425}
+                        width={0.5}
+                        height={0.85}
                         fill="transparent"
                         className="cursor-pointer"
                         onClick={() => setSelectedSlotId(slot.slot_id)}

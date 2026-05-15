@@ -28,11 +28,14 @@ interface Props {
   className?: string;
 }
 
-// SVG 좌표 단위는 BE 의 m 단위 그대로. 슬롯 컬럼 간격 0.5m 를 기준으로
-// 시각 요소 크기를 비례 책정한다 (옛 픽셀 단위 60 기준에서 환산).
-const PADDING = 0.5;    // viewBox 여백 (슬롯 한 칸)
-const SLOT_W = 0.4;     // 슬롯 너비 (컬럼 간격 0.5m 의 80%)
-const SLOT_H = 0.4;
+// SVG 좌표 단위는 BE 의 m 단위 그대로. 실제 주차 격자 치수에 맞춰 사이즈 책정.
+const PADDING = 0.5;    // viewBox 여백
+// 주차 슬롯: 가로 0.5m × 세로 0.85m
+const SLOT_W = 0.5;
+const SLOT_H = 0.85;
+// Entry/Standby/Exit: 가로 0.85m × 세로 0.5m (슬롯과 가로세로 반전)
+const ZONE_W = 0.85;
+const ZONE_H = 0.5;
 
 const ZONE_COLORS: Record<string, string> = {
   entry: 'fill-sky-500',
@@ -102,18 +105,20 @@ export default function ParkingMap({
         .filter((a) => a.zone && a.zone !== 'slot')
         .map((a) => (
           <g key={`zone-${a.id}`}>
-            <circle
-              cx={a.pos_x}
-              cy={-a.pos_y}
-              r={0.15}
+            <rect
+              x={a.pos_x - ZONE_W / 2}
+              y={-a.pos_y - ZONE_H / 2}
+              width={ZONE_W}
+              height={ZONE_H}
+              rx={0.05}
               className={ZONE_COLORS[a.zone as string] ?? 'fill-zinc-600'}
             />
             <text
               x={a.pos_x}
-              y={-a.pos_y - 0.3}
+              y={-a.pos_y + 0.05}
               textAnchor="middle"
-              className="fill-white"
-              style={{ fontSize: 0.18 }}
+              className="fill-white pointer-events-none"
+              style={{ fontSize: 0.16 }}
             >
               {a.zone}
             </text>
