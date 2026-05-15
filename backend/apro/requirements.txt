@@ -26,3 +26,5 @@ alembic==1.13.3
 python-json-logger==2.0.7
 PyJWT==2.10.1
 python-multipart==0.0.20
+passlib[bcrypt]==1.7.4
+bcrypt==4.2.1

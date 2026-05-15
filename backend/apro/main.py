@@ -10,10 +10,14 @@ from contextlib import asynccontextmanager
 if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
+import logging
+
 import aiomqtt
 import redis
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from dotenv import load_dotenv
 
 from database import SessionLocal, init_db
@@ -32,9 +36,11 @@ from routers.task import router as task_router
 from routers.ws import router as ws_router
 from services.broadcast import ConnectionManager
 from services.dispatcher import dispatch_loop
-from services.logging_config import CorrelationIdMiddleware, configure_logging
+from services.logging_config import CorrelationIdMiddleware, configure_logging, get_request_id
 from services.robot_service import log_pair_integrity_on_startup
 from services.task_queue import RobotQueueManager
+
+logger = logging.getLogger(__name__)
 
 # VDA5050 state 토픽 구독 패턴.
 # 형식: uagv/v2/apro/{robot_code}/state
@@ -77,8 +83,8 @@ async def lifespan(app: FastAPI):
         traceback.print_exc()
 
     # state_handler의 run_in_executor 스레드에서 비동기 MQTT 발행을 스케줄하기 위해
-    # 메인 이벤트 루프를 저장한다.
-    app.state.loop = asyncio.get_event_loop()
+    # 메인 이벤트 루프를 저장한다. lifespan 안은 이미 루프가 실행 중이므로 get_running_loop 사용.
+    app.state.loop = asyncio.get_running_loop()
 
     # 2. 그래프 빌드 + 페어 무결성 점검
     db = SessionLocal()
@@ -162,13 +168,71 @@ app = FastAPI(
 # 비워두면 빈 리스트 → 어떤 cross-origin 요청도 차단.
 _cors_origins_raw = os.getenv("CORS_ORIGINS", "")
 _cors_origins = [o.strip() for o in _cors_origins_raw.split(",") if o.strip()]
+# allow_headers 를 ["*"] 로 두면 allow_credentials=True 조합에서 Chromium 이 와일드카드를
+# 무시하고 preflight 가 실패한다. 실제로 FE 가 사용하는 헤더만 명시 (INFRA-289).
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
-    allow_headers=["*"],
+    allow_headers=[
+        "Authorization",
+        "Content-Type",
+        "Accept",
+        "X-Request-ID",
+    ],
+    expose_headers=["X-Request-ID"],
 )
+
+
+# ── 전역 예외 핸들러 (INFRA-289) ──────────────────────────────────────────────
+# 라우터에서 raise 한 예외가 외부로 나갈 때 응답 본문에 내부 정보(스택트레이스, 파일 경로,
+# SQL 단편) 가 노출되는 일을 방지한다. 모든 응답은 다음 표준 스키마.
+#
+#   {"code": <소문자 식별자>, "message": <사용자용 메시지>, "request_id": <correlation id>}
+#
+# HTTPException 은 의도된 4xx 응답이므로 detail 을 그대로 통과시키되 스키마는 통일.
+# RequestValidationError 는 422 + Pydantic 메시지 노출 허용 (개발 편의).
+# 그 외 예외는 500 + 일반 메시지로 마스킹하고 서버 로그에만 traceback 남긴다.
+
+
+def _error_response(status_code: int, code: str, message: str) -> JSONResponse:
+    return JSONResponse(
+        status_code=status_code,
+        content={"code": code, "message": message, "request_id": get_request_id() or "-"},
+    )
+
+
+@app.exception_handler(HTTPException)
+async def _http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
+    # detail 이 dict 면 그대로, 아니면 string 으로 단일화.
+    msg = exc.detail if isinstance(exc.detail, str) else "요청을 처리할 수 없습니다."
+    code = f"http_{exc.status_code}"
+    return _error_response(exc.status_code, code, msg)
+
+
+@app.exception_handler(RequestValidationError)
+async def _validation_exception_handler(
+    request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    # 422 응답 본문에 어떤 필드가 어떤 사유로 실패했는지 그대로 노출 (개발/디버깅 편의).
+    # 운영 노출 우려 있으면 향후 errors 키 제거 가능.
+    return JSONResponse(
+        status_code=422,
+        content={
+            "code": "validation_error",
+            "message": "요청 파라미터가 올바르지 않습니다.",
+            "errors": exc.errors(),
+            "request_id": get_request_id() or "-",
+        },
+    )
+
+
+@app.exception_handler(Exception)
+async def _unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    # 의도되지 않은 5xx — 외부에는 일반화된 메시지만, 서버 로그엔 full traceback.
+    logger.exception("[unhandled] %s %s: %s", request.method, request.url.path, exc)
+    return _error_response(500, "internal_error", "서버 내부 오류가 발생했습니다.")
 
 # ── 요청 correlation ID ───────────────────────────────────────────────────────
 # 모든 요청에 X-Request-ID 헤더를 발급/전파하고 contextvar 에 저장해

@@ -22,6 +22,13 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
 
+def _mask_username(name: str) -> str:
+    """로그용 username 마스킹. 앞 1글자 + *** 형태."""
+    if not name:
+        return "(empty)"
+    return name[0] + "***"
+
+
 # ── 응답 스키마 ──────────────────────────────────────────────────────────────
 
 
@@ -58,14 +65,15 @@ def login(form: OAuth2PasswordRequestForm = Depends()):
     if not verify_credentials(form.username, form.password):
         # 정보 노출 최소화: 어떤 필드가 틀렸는지 알려주지 않음.
         # 또 의도적으로 약간의 지연 (HMAC 비교만으로도 충분히 일정 시간) — 별도 sleep 불필요.
-        logger.info("[auth] 로그인 실패 username=%s", form.username)
+        # username 은 마스킹 (앞 1글자 + ***) 해서 로그에 남긴다 — 정상 사용자 식별 불가, 패턴 분석은 가능.
+        logger.info("[auth] 로그인 실패 username=%s", _mask_username(form.username))
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="ID 또는 비밀번호가 올바르지 않습니다.",
             headers={"WWW-Authenticate": "Bearer"},
         )
     token, expires_at = create_access_token(form.username)
-    logger.info("[auth] 로그인 성공 username=%s exp=%s", form.username, expires_at.isoformat())
+    logger.info("[auth] 로그인 성공 username=%s exp=%s", _mask_username(form.username), expires_at.isoformat())
     return LoginResponse(access_token=token, expires_at=expires_at)
 
 
