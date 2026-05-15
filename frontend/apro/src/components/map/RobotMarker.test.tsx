@@ -14,12 +14,13 @@ function renderInSvg(ui: React.ReactNode) {
 describe('RobotMarker', () => {
   it('translate / rotate 가 props 좌표·heading 으로 적용된다', () => {
     const { container } = renderInSvg(
-      <RobotMarker pos_x={240} pos_y={180} heading={Math.PI / 2} status="moving" />
+      <RobotMarker pos_x={-1.575} pos_y={0.875} heading={Math.PI / 2} status="moving" />
     );
     const g = container.querySelector('g');
     expect(g).not.toBeNull();
-    const transform = g!.getAttribute('style') ?? '';
-    expect(transform).toContain('translate(240px, 180px)');
+    // SVG transform 속성에 user-unit 으로 들어간다 (px 아님, m 단위).
+    const transform = g!.getAttribute('transform') ?? '';
+    expect(transform).toContain('translate(-1.575 0.875)');
     // 90도 회전이 90 으로 노출
     expect(transform).toMatch(/rotate\(90/);
   });
