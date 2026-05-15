@@ -14,6 +14,7 @@ from schemas.slot import (
     SlotListResponse,
     SlotRecordInfo,
 )
+from services.auth import require_admin
 
 router = APIRouter(prefix="/api/v1/slots", tags=["slots"])
 
@@ -27,10 +28,12 @@ def list_slots(
     ),
     db: Session = Depends(get_db),
 ):
-    """전체 슬롯 목록 및 상태
+    """전체 슬롯 목록 및 상태 — public (키오스크 빈자리 표시용, INFRA-292).
 
-    total_slots / total_available은 필터와 무관한 전체 통계.
-    items는 status 필터가 적용된 결과.
+    items 에는 slot_id / slot_code / apriltag_id / status 만 포함되어 차량 번호판
+    등 개인 정보는 노출되지 않는다. 차량 정보 포함된 상세 조회는 /slots/{id} (admin).
+
+    total_slots / total_available 은 필터와 무관한 전체 통계.
     """
     base_query = db.query(ParkingSlot)
     if status:
@@ -58,9 +61,13 @@ def list_slots(
     )
 
 
-@router.get("/{slot_id}", response_model=SlotDetailResponse)
+@router.get(
+    "/{slot_id}",
+    response_model=SlotDetailResponse,
+    dependencies=[Depends(require_admin)],
+)
 def get_slot(slot_id: int, db: Session = Depends(get_db)):
-    """슬롯 상세"""
+    """슬롯 상세 — 어드민 전용 (record 안의 license_plate 노출 차단, INFRA-292)."""
     slot = db.query(ParkingSlot).filter(ParkingSlot.id == slot_id).first()
     if not slot:
         raise HTTPException(status_code=404, detail="slot not found")

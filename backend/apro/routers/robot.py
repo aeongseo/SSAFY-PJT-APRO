@@ -42,7 +42,11 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/robots", tags=["robots"])
 
 
-@router.get("", response_model=RobotListResponse)
+@router.get(
+    "",
+    response_model=RobotListResponse,
+    dependencies=[Depends(require_admin)],
+)
 def list_robots(
     # status 쿼리 파라미터.
     # 타입을 RobotStatus(Literal) 로 두면 FastAPI 가 enum 검증을 자동 수행해
@@ -78,7 +82,11 @@ def list_robots(
     )
 
 
-@router.get("/{robot_id}", response_model=RobotDetailResponse)
+@router.get(
+    "/{robot_id}",
+    response_model=RobotDetailResponse,
+    dependencies=[Depends(require_admin)],
+)
 def get_robot(robot_id: int, db: Session = Depends(get_db)):
     """로봇 상세 조회
     
@@ -356,7 +364,11 @@ async def resume_robot(
 
 # ── 상태 이력 조회 ────────────────────────────────────────────────────────────
 
-@router.get("/{robot_id}/history", response_model=RobotHistoryResponse)
+@router.get(
+    "/{robot_id}/history",
+    response_model=RobotHistoryResponse,
+    dependencies=[Depends(require_admin)],
+)
 def get_robot_history(
     robot_id: int,
     from_: Optional[datetime] = Query(None, alias="from", description="시작 시각 (ISO 8601)"),

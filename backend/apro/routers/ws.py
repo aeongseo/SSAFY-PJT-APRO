@@ -11,17 +11,22 @@
   - parking:status 는 변경 이벤트 채널이므로 초기 push 하지 않는다
     (클라이언트는 GET /slots 로 초기 스냅샷을 받고 WS 는 변경만 듣는다).
 
-인증·인가 없음 (사내 대시보드 전용, 명세 미정의).
+인증 (INFRA-292):
+  핸드셰이크 query 파라미터 `?token=<JWT>` 로 어드민 토큰을 받는다 (브라우저 WS
+  API 가 Authorization 헤더를 보낼 수 없어 헤더 방식 대신 query 사용).
+  유효하지 않거나 role != admin 이면 code 4401 로 핸드셰이크 거절.
+  FE 어드민 대시보드는 인증 후 토큰을 받아 ws URL 에 자동으로 첨부한다.
 """
 import asyncio
 import logging
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 from sqlalchemy.orm import Session
 
 from database import SessionLocal
 from models.robot import Robot
 from models.robot_location_log import RobotLocationLog
+from services.auth import verify_ws_token
 from services.events import (
     CHANNEL_PARKING_STATUS,
     channel_robot_location,
@@ -74,13 +79,13 @@ def _query_latest_location(robot_id: int) -> RobotLocationLog | None:
 
 
 async def _get_robot(robot_id: int) -> Robot | None:
-    return await asyncio.get_event_loop().run_in_executor(
+    return await asyncio.get_running_loop().run_in_executor(
         None, _query_robot, robot_id
     )
 
 
 async def _get_latest_location(robot_id: int) -> RobotLocationLog | None:
-    return await asyncio.get_event_loop().run_in_executor(
+    return await asyncio.get_running_loop().run_in_executor(
         None, _query_latest_location, robot_id
     )
 
@@ -88,12 +93,20 @@ async def _get_latest_location(robot_id: int) -> RobotLocationLog | None:
 # ── 엔드포인트 ────────────────────────────────────────────────────────────────
 
 @router.websocket("/robots/{robot_id}/location")
-async def ws_robot_location(websocket: WebSocket, robot_id: int):
+async def ws_robot_location(
+    websocket: WebSocket,
+    robot_id: int,
+    token: str | None = Query(None),
+):
     """로봇 위치 실시간 스트림.
 
     연결 직후 최신 위치 1건을 초기 push 한다. 이후 state_handler 가 emit 하는
     location_update 이벤트를 그대로 전달한다.
     """
+    if verify_ws_token(token) is None:
+        await _close_with(websocket, code=4401, reason="unauthorized")
+        return
+
     robot = await _get_robot(robot_id)
     if robot is None:
         await _close_with(websocket, code=4404, reason="robot not found")
@@ -131,11 +144,19 @@ async def ws_robot_location(websocket: WebSocket, robot_id: int):
 
 
 @router.websocket("/robots/{robot_id}/status")
-async def ws_robot_status(websocket: WebSocket, robot_id: int):
+async def ws_robot_status(
+    websocket: WebSocket,
+    robot_id: int,
+    token: str | None = Query(None),
+):
     """로봇 상태 실시간 스트림.
 
     연결 직후 현재 robot.status 를 초기 push 한다.
     """
+    if verify_ws_token(token) is None:
+        await _close_with(websocket, code=4401, reason="unauthorized")
+        return
+
     robot = await _get_robot(robot_id)
     if robot is None:
         await _close_with(websocket, code=4404, reason="robot not found")
@@ -169,12 +190,19 @@ async def ws_robot_status(websocket: WebSocket, robot_id: int):
 
 
 @router.websocket("/parking/status")
-async def ws_parking_status(websocket: WebSocket):
+async def ws_parking_status(
+    websocket: WebSocket,
+    token: str | None = Query(None),
+):
     """주차 슬롯/입출차 상태 변경 스트림.
 
     변경 이벤트 채널이므로 초기 push 하지 않는다.
     클라이언트는 GET /slots 로 초기 스냅샷을 별도 조회한다.
     """
+    if verify_ws_token(token) is None:
+        await _close_with(websocket, code=4401, reason="unauthorized")
+        return
+
     manager = websocket.app.state.broadcast
     sub = await manager.connect(CHANNEL_PARKING_STATUS, websocket)
 

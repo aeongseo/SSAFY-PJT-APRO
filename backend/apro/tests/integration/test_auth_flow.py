@@ -75,8 +75,23 @@ async def test_me_with_valid_token_returns_principal(client, admin_token):
 
 @pytest.mark.asyncio
 async def test_me_with_tampered_token_returns_401(client, admin_token):
-    # 마지막 1글자 변조 → 서명 검증 실패
-    tampered = admin_token[:-1] + ("A" if admin_token[-1] != "A" else "B")
+    # 잘못된 키로 재서명 → 시그니처 검증 실패 보장.
+    # (이전엔 마지막 1글자만 토글했는데 base64url 마지막 문자의 하위 2비트는
+    #  패딩이라 실제 시그니처 바이트가 동일해질 수 있어 flaky 했다.)
+    import jwt as _jwt
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime.now(timezone.utc)
+    tampered = _jwt.encode(
+        {
+            "sub": "admin",
+            "role": "admin",
+            "iat": int(now.timestamp()),
+            "exp": int((now + timedelta(hours=1)).timestamp()),
+        },
+        "different-key",
+        algorithm="HS256",
+    )
     resp = await client.get(
         "/api/v1/auth/me",
         headers={"Authorization": f"Bearer {tampered}"},

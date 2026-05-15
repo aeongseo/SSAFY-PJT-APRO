@@ -15,8 +15,15 @@ from schemas.record import (
     RecordListResponse,
     RecordTaskItem,
 )
+from services.auth import require_admin
 
-router = APIRouter(prefix="/api/v1/parking/records", tags=["parking-records"])
+# 주차 기록 조회 — 어드민 전용 (INFRA-292).
+# 차량 번호판 / 입출차 시각 / 슬롯 배정 이력은 운영 정보라 키오스크 / 외부 노출 차단.
+router = APIRouter(
+    prefix="/api/v1/parking/records",
+    tags=["parking-records"],
+    dependencies=[Depends(require_admin)],
+)
 
 
 @router.get("", response_model=RecordListResponse)
