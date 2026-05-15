@@ -55,7 +55,10 @@ function AuthenticatedShell() {
   useParkingStatusStream();
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-white flex">
+    // h-screen + overflow-hidden: 외곽을 뷰포트 높이에 고정.
+    // 페이지 콘텐츠가 길면 main(overflow-auto) 내부에서만 스크롤되어
+    // 슬롯 맵처럼 h-full 로 뷰포트 맞춤을 원하는 페이지가 정확히 동작한다.
+    <div className="h-screen overflow-hidden bg-zinc-950 text-white flex">
       <Sidebar />
       <div className="flex-1 flex flex-col min-w-0">
         <Header />

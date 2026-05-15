@@ -28,12 +28,14 @@ interface Props {
   className?: string;
 }
 
-// 좌표 단위는 seed apriltag 격자(COL_GAP=ROW_GAP=60) 기준.
-// 슬롯 사각형·존 원·텍스트 사이즈를 격자 간격에 비례해 시각적으로 잘 보이도록 잡는다.
-// 1유닛 = 60 = 실세계 1슬롯 폭의 한 칸.
-const PADDING = 30;     // viewBox 여백 (격자 1/2 칸)
-const SLOT_W = 50;      // 슬롯 너비 (격자 칸 ≒ 60 의 80%)
-const SLOT_H = 50;
+// SVG 좌표 단위는 BE 의 m 단위 그대로. 실제 주차 격자 치수에 맞춰 사이즈 책정.
+const PADDING = 0.5;    // viewBox 여백
+// 주차 슬롯: 가로 0.5m × 세로 0.85m
+const SLOT_W = 0.5;
+const SLOT_H = 0.85;
+// Entry/Standby/Exit: 가로 0.85m × 세로 0.5m (슬롯과 가로세로 반전)
+const ZONE_W = 0.85;
+const ZONE_H = 0.5;
 
 const ZONE_COLORS: Record<string, string> = {
   entry: 'fill-sky-500',
@@ -54,16 +56,18 @@ export default function ParkingMap({
   children,
   className,
 }: Props) {
+  // bounds 는 SVG 좌표계 기준 (y 는 world y 를 부호 반전한 값).
+  // world y 양수가 위쪽이지만 SVG y 양수는 아래쪽이라 화면 표시 전 반전한다.
   const bounds = useMemo<ParkingMapBounds>(() => {
     if (apriltags.length === 0) {
       return { minX: 0, maxX: 1, minY: 0, maxY: 1, width: 1, height: 1 };
     }
     const xs = apriltags.map((a) => a.pos_x);
-    const ys = apriltags.map((a) => a.pos_y);
+    const screenYs = apriltags.map((a) => -a.pos_y);
     const minX = Math.min(...xs) - PADDING;
     const maxX = Math.max(...xs) + PADDING;
-    const minY = Math.min(...ys) - PADDING;
-    const maxY = Math.max(...ys) + PADDING;
+    const minY = Math.min(...screenYs) - PADDING;
+    const maxY = Math.max(...screenYs) + PADDING;
     return {
       minX,
       maxX,
@@ -101,18 +105,20 @@ export default function ParkingMap({
         .filter((a) => a.zone && a.zone !== 'slot')
         .map((a) => (
           <g key={`zone-${a.id}`}>
-            <circle
-              cx={a.pos_x}
-              cy={a.pos_y}
-              r={18}
+            <rect
+              x={a.pos_x - ZONE_W / 2}
+              y={-a.pos_y - ZONE_H / 2}
+              width={ZONE_W}
+              height={ZONE_H}
+              rx={0.05}
               className={ZONE_COLORS[a.zone as string] ?? 'fill-zinc-600'}
             />
             <text
               x={a.pos_x}
-              y={a.pos_y - 30}
+              y={-a.pos_y + 0.05}
               textAnchor="middle"
-              className="fill-white"
-              style={{ fontSize: 20 }}
+              className="fill-white pointer-events-none"
+              style={{ fontSize: 0.16 }}
             >
               {a.zone}
             </text>
@@ -132,19 +138,19 @@ export default function ParkingMap({
           <g key={`slot-${slot.slot_id}`}>
             <rect
               x={tag.pos_x - SLOT_W / 2}
-              y={tag.pos_y - SLOT_H / 2}
+              y={-tag.pos_y - SLOT_H / 2}
               width={SLOT_W}
               height={SLOT_H}
-              rx={6}
+              rx={0.05}
               className={`${colorClass} stroke-zinc-700`}
-              strokeWidth={1.5}
+              strokeWidth={0.012}
             />
             <text
               x={tag.pos_x}
-              y={tag.pos_y + 5}
+              y={-tag.pos_y + 0.04}
               textAnchor="middle"
               className="fill-white pointer-events-none"
-              style={{ fontSize: 15 }}
+              style={{ fontSize: 0.13 }}
             >
               {slot.slot_code}
             </text>

@@ -80,9 +80,10 @@ export default function CarMarker({ path, durationMs = 8000, onComplete }: Props
   /* eslint-enable react-hooks/set-state-in-effect */
 
   if (!pose) return null;
-  const deg = (pose.heading * 180) / Math.PI;
+  // SVG y 축 반전 보정 — pos_y 와 회전각 모두 부호 반전.
+  const deg = -(pose.heading * 180) / Math.PI;
   return (
-    <g transform={`translate(${pose.x} ${pose.y}) rotate(${deg})`}>
+    <g transform={`translate(${pose.x} ${-pose.y}) rotate(${deg})`}>
       <rect
         x={-0.4}
         y={-0.25}
