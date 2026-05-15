@@ -63,8 +63,9 @@ export default function SlotsPage() {
   const isLoading = apriltagsQuery.isLoading || slotsQuery.isLoading;
 
   return (
-    <div className="space-y-6">
-      <header className="flex items-baseline justify-between">
+    // 한 화면에 맞추기: main(overflow-auto)의 가용 높이를 다 채워 페이지 자체에 스크롤이 생기지 않게.
+    <div className="h-full flex flex-col gap-6 min-h-0">
+      <header className="flex items-baseline justify-between shrink-0">
         <h2 className="text-2xl font-bold text-white">슬롯 맵</h2>
         {slotsQuery.data && (
           <span className="text-sm text-zinc-400">
@@ -73,9 +74,9 @@ export default function SlotsPage() {
         )}
       </header>
 
-      <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4">
-        {/* 맵 영역 */}
-        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 aspect-square lg:aspect-auto lg:min-h-[600px]">
+      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4">
+        {/* 맵 영역 — 부모 셀의 높이를 그대로 받아 SVG 가 가로/세로 중 작은 쪽에 맞춰 들어간다 */}
+        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 min-h-0 overflow-hidden">
           {isLoading ? (
             <div className="h-full flex items-center justify-center text-zinc-500">
               맵 불러오는 중…
@@ -123,8 +124,8 @@ export default function SlotsPage() {
           )}
         </div>
 
-        {/* 상세 패널 */}
-        <aside className="bg-zinc-900 border border-zinc-800 rounded-xl p-5">
+        {/* 상세 패널 — 내용이 길어도 자체 스크롤로 처리, 페이지에 스크롤 안 생기게 */}
+        <aside className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 min-h-0 overflow-auto">
           {selectedSlotId == null ? (
             <p className="text-sm text-zinc-500">
               슬롯을 클릭하면 상세 정보가 표시됩니다.
