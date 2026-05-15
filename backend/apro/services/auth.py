@@ -156,6 +156,27 @@ class AdminPrincipal:
         self.role = role
 
 
+def verify_ws_token(token: str | None) -> AdminPrincipal | None:
+    """WebSocket 핸드셰이크용 토큰 검증 (INFRA-292).
+
+    브라우저 WebSocket API 는 Authorization 헤더를 보낼 수 없으므로 query
+    파라미터(`?token=<jwt>`) 로 전달받아 검증한다. require_admin 과 동일한
+    JWT 검증 로직을 재사용하되, 실패 시 예외 대신 None 을 반환해 호출부가
+    websocket.close(code=4401) 로 핸드셰이크를 거절할 수 있게 한다.
+    """
+    if not token:
+        return None
+    try:
+        payload = decode_token(token)
+    except jwt.PyJWTError:
+        return None
+    username = payload.get("sub")
+    role = payload.get("role")
+    if not username or role != "admin":
+        return None
+    return AdminPrincipal(username=username, role=role)
+
+
 async def require_admin(
     token: Annotated[str, Depends(oauth2_scheme)],
 ) -> AdminPrincipal:
