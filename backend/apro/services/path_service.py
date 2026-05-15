@@ -2,11 +2,11 @@ import networkx as nx
 import redis as redis_lib
 from sqlalchemy.orm import Session
 
-from graph.builder import PARKING_COLS
 import networkx as nx
 
 from sqlalchemy import func as sa_func
 
+from graph.builder import ENTRY_ID, EXIT_ID, STANDBY_ID
 from graph.pathfinder import find_path_without_conflict
 from models.parking_record import ParkingRecord
 from models.parking_slot import ParkingSlot
@@ -14,9 +14,11 @@ from models.robot import Robot
 from models.robot_task import RobotTask
 from services.robot_service import get_idle_robots
 
-ENTRY_NODE   = 6 * PARKING_COLS + 3
-STANDBY_NODE = 6 * PARKING_COLS + 4  # STANDBY_TOP (기본 대기 위치)
-EXIT_NODE    = 6 * PARKING_COLS + 6
+# entry/standby/exit 의 apriltag_id 는 PARKING_COLS 와 무관하게 builder 가 고정한
+# 우측 3×3(1~9) 안의 상수다. 시연맵(C=1) 풀맵(C≥2) 모두 동일하게 3/6/9.
+ENTRY_NODE   = ENTRY_ID
+STANDBY_NODE = STANDBY_ID
+EXIT_NODE    = EXIT_ID
 
 
 def _get_robot_current_node(db: Session, robot: Robot) -> int:

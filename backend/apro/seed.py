@@ -424,11 +424,14 @@ def _seed_demo_parking_slots(db) -> None:
 
 
 def _seed_demo_parking_records(db) -> None:
-    """시연 슬롯 2개에 맞춰 5건 시드.
+    """시연 슬롯 2개에 맞춰 시드.
 
-    P1-7 ← retrieved(과거) → assigned(현재)  → 최종 status = reserved
-    P2-7 ← parked(현재)                       → 최종 status = occupied
-    retrieve_requested 상태는 슬롯 부족으로 시연에서 생략.
+    P1-7 ← retrieved(과거) → available(현재)  → 최종 status = available  (입차 데모용)
+    P2-7 ← parked(현재)                        → 최종 status = occupied  (출차 데모용)
+
+    프론트 데모 시나리오:
+      - 키오스크에서 입차 → P1-7 에 배정 → 로봇 시뮬레이션
+      - 33다3333 출차 요청 → P2-7 에서 회수 → 로봇 시뮬레이션
     """
     existing = db.execute(text("SELECT COUNT(*) FROM parking_record")).scalar()
     if existing > 0:
@@ -444,8 +447,6 @@ def _seed_demo_parking_records(db) -> None:
     now = datetime.now(timezone.utc)
     records = [
         # (plate, slot_code, entry_offset_min, exit_offset_min, entry_status, parking_status)
-        ("11가1111", None,   -5,   None, "confirmed", "unassigned"),
-        ("22나2222", "P1-7", -30,  None, "confirmed", "assigned"),
         ("33다3333", "P2-7", -60,  None, "confirmed", "parked"),
         ("55마5555", "P1-7", -180, -10,  "confirmed", "retrieved"),
         ("99허9999", None,   -45,  None, "rejected",  "unassigned"),
@@ -468,9 +469,7 @@ def _seed_demo_parking_records(db) -> None:
             },
         )
 
-    # 슬롯 상태 동기화: P1-7=reserved (현재 assigned), P2-7=occupied (현재 parked)
-    db.execute(text("UPDATE parking_slot SET status = 'reserved' WHERE id = :sid"),
-               {"sid": slot_by_code["P1-7"]})
+    # 슬롯 상태 동기화: P1-7=available (기본값 유지), P2-7=occupied (현재 parked)
     db.execute(text("UPDATE parking_slot SET status = 'occupied' WHERE id = :sid"),
                {"sid": slot_by_code["P2-7"]})
 
