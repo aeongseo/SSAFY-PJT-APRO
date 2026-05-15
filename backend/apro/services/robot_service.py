@@ -37,8 +37,18 @@ UNAVAILABLE_STATUSES = {"estop"}
 
 
 def get_idle_robots(db: Session) -> list[Robot]:
-    """새 job을 배정할 수 있는 idle 로봇 목록을 반환한다."""
-    return db.query(Robot).filter(Robot.status == "idle").all()
+    """새 job을 배정할 수 있는 idle 로봇 목록을 반환한다.
+
+    페어 내 follower 로봇은 서버에서 태스크를 직접 받지 않고 리더가 보내는
+    속도값으로만 움직이므로 후보에서 제외한다. 단독 로봇은 모델 기본값이
+    leader 이므로 자연스럽게 포함된다.
+    """
+    return (
+        db.query(Robot)
+        .filter(Robot.status == "idle")
+        .filter(Robot.robot_role == "leader")
+        .all()
+    )
 
 
 def is_idle(robot: Robot) -> bool:
