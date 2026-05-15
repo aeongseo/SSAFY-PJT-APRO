@@ -27,6 +27,7 @@ from database import SessionLocal
 from graph.pathfinder import find_path_without_conflict
 from models.emergency_log import EmergencyLog
 from models.parking_record import ParkingRecord
+from models.parking_slot import ParkingSlot
 from models.robot import Robot
 from models.robot_location_log import RobotLocationLog
 from models.robot_task import RobotTask
@@ -34,6 +35,7 @@ from mqtt.publisher import publish_order
 from services.events import (
     emit_location_update_threadsafe,
     emit_robot_status_changed_threadsafe,
+    emit_slot_status_changed_threadsafe,
 )
 from services.status_log import insert_status_log
 from services.path_service import STANDBY_NODE
@@ -133,6 +135,9 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
     # 정보만 모은다. 실제 발행은 commit 성공 후에 수행한다 (rollback 시 잘못된 push 방지).
     db = SessionLocal()
     standby_info = None
+    # lower 태스크 완료 시 발생하는 슬롯 상태 전이 broadcast 정보.
+    # _mark_task_done 안의 _apply_parking_lower_transition 이 트랜잭션에서 채운다.
+    slot_emit: tuple[int, str, str, int] | None = None
     status_change: tuple[int, str] | None = None
     location_inserted: tuple[int, float, float, float] | None = None
     # 이번 메시지에서 새로 발생/해제된 emergency 정보.
@@ -166,7 +171,10 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
             if ack_type == "received":
                 _mark_task_in_progress(db, ack_task_id)
             elif ack_type == "done":
-                standby_info = _mark_task_done(db, app, robot_code, ack_task_id)
+                done_result = _mark_task_done(db, app, robot_code, ack_task_id)
+                if done_result is not None:
+                    standby_info = done_result.get("standby")
+                    slot_emit = done_result.get("slot_emit")
 
         # errors 배열을 emergency_log 테이블에 반영한다.
         # - FATAL 항목이 있으면 INSERT
@@ -198,6 +206,12 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
     if status_change is not None:
         rid, new_status = status_change
         emit_robot_status_changed_threadsafe(app, rid, new_status, current_task_id)
+
+    # lower 태스크 완료로 인한 슬롯 상태 전이 broadcast.
+    # 트랜잭션 commit 성공 후에만 발행해, 롤백 시 잘못된 push 가 나가는 것을 막는다.
+    if slot_emit is not None:
+        s_id, s_code, s_status, rec_id = slot_emit
+        emit_slot_status_changed_threadsafe(app, s_id, s_code, s_status, rec_id)
 
     # ── emergency 발생/해제 감지 로그 ───────────────────────────────────
     # 사이클 요약 로그용 카운터. 처리 끝에 한 줄로 모아 찍는다.
@@ -987,8 +1001,17 @@ def _mark_task_done(db, app, robot_code: str, task_id: int) -> dict | None:
          (다른 로봇의 경로 계획에 해당 노드들이 다시 사용 가능해진다)
       standby 목적지 move는 주차 슬롯과 무관한 대기 이동이므로 current_node_id 갱신에서 제외한다.
 
-    모든 태스크 완료 후 다음 잡이 없으면 standby 복귀 태스크를 생성해 반환한다.
-    반환값: standby 발행 정보 dict, 다음 잡이 있거나 불필요하면 None
+    lower 태스크 완료 시 parking_record / parking_slot 상태를 입출차 흐름의
+    종결에 맞춰 전이한다 (_apply_parking_lower_transition 참고).
+
+    모든 태스크 완료 후 다음 잡이 없으면 standby 복귀 태스크를 생성한다.
+
+    Returns:
+        후속 처리에 필요한 부수효과 정보를 담은 dict.
+            - "standby":   standby 복귀 발행 정보 dict 또는 None
+            - "slot_emit": (slot_id, slot_code, status, record_id) tuple 또는 None
+                           commit 후 WebSocket 으로 broadcast 할 슬롯 상태 변경.
+        중복 ACK 등으로 처리할 게 없으면 None.
     """
     task = db.query(RobotTask).filter(RobotTask.id == task_id).first()
     if task is None:
@@ -1005,6 +1028,12 @@ def _mark_task_done(db, app, robot_code: str, task_id: int) -> dict | None:
     logger.info("[state] 태스크 done 전이 | task_id=%s type=%s dest=%s", task_id, task.task_type, task.destination)
 
     robot = None  # move 태스크에서 조회한 robot 객체를 재사용한다.
+    slot_emit: tuple[int, str, str, int] | None = None
+
+    # lower 태스크 완료 = 입차(차를 슬롯에 내려놓음) 또는 출차(차를 출구에 내려놓음)의
+    # 종결 시점. record.parking_status 로 어느 흐름인지 판정해 슬롯/레코드를 전이한다.
+    if task.task_type == "lower" and task.record_id is not None:
+        slot_emit = _apply_parking_lower_transition(db, task)
 
     # move 태스크 완료 시 로봇 위치 갱신 및 경로 예약 해제
     if task.task_type == "move":
@@ -1041,12 +1070,80 @@ def _mark_task_done(db, app, robot_code: str, task_id: int) -> dict | None:
         )
         .count()
     )
+    standby_info: dict | None = None
     if pending_count == 0:
         if robot is None:
             robot = db.query(Robot).filter(Robot.robot_code == robot_code).first()
         if robot is not None:
-            return _create_standby_task(db, app, robot, robot_code)
+            standby_info = _create_standby_task(db, app, robot, robot_code)
 
+    if standby_info is None and slot_emit is None:
+        return None
+    return {"standby": standby_info, "slot_emit": slot_emit}
+
+
+def _apply_parking_lower_transition(db, task: RobotTask) -> tuple[int, str, str, int] | None:
+    """lower 태스크 완료 시 record/slot 상태를 전이한다.
+
+    입차 종결 (record.parking_status == "assigned"):
+      - record.parking_status: assigned → parked
+      - slot.status:           reserved → occupied
+
+    출차 종결 (record.parking_status == "retrieve_requested"):
+      - record.parking_status: retrieve_requested → retrieved
+      - record.exit_time:      task.completed_at
+      - slot.status:           occupied → available
+
+    멱등성:
+      이미 종결 상태(parked / retrieved) 인 record 에서 다시 lower done 이 들어와도
+      no-op. _mark_task_done 의 중복 ACK 가드가 1차 방어선이지만, race / 수동 DB
+      수정 등을 대비해 record.parking_status 도 다시 확인한다.
+
+    Returns:
+        commit 후 broadcast 할 (slot_id, slot_code, new_status, record_id) tuple.
+        전이 불필요/스킵 시 None.
+    """
+    record = db.query(ParkingRecord).filter(ParkingRecord.id == task.record_id).first()
+    if record is None:
+        logger.warning("[state] lower 전이 — record 없음 | task_id=%d record_id=%d", task.id, task.record_id)
+        return None
+
+    if record.slot_id is None:
+        # 슬롯 미배정 record 는 정상 입출차 흐름이 아니므로 전이 대상 아님.
+        logger.warning("[state] lower 전이 — slot_id 없음 | record_id=%d", record.id)
+        return None
+
+    slot = db.query(ParkingSlot).filter(ParkingSlot.id == record.slot_id).first()
+    if slot is None:
+        logger.warning("[state] lower 전이 — slot 없음 | record_id=%d slot_id=%d", record.id, record.slot_id)
+        return None
+
+    if record.parking_status == "assigned":
+        record.parking_status = "parked"
+        slot.status = "occupied"
+        logger.info(
+            "[state] 입차 종결 전이 | record_id=%d plate=%s slot=%s assigned→parked / reserved→occupied",
+            record.id, record.license_plate, slot.slot_code,
+        )
+        return (slot.id, slot.slot_code, "occupied", record.id)
+
+    if record.parking_status == "retrieve_requested":
+        record.parking_status = "retrieved"
+        # task.completed_at 은 _mark_task_done 이 막 set 한 done 시각.
+        # exit_time 을 같은 트랜잭션에서 동일 timestamp 로 채워 일관성을 맞춘다.
+        record.exit_time = task.completed_at
+        slot.status = "available"
+        logger.info(
+            "[state] 출차 종결 전이 | record_id=%d plate=%s slot=%s retrieve_requested→retrieved / occupied→available",
+            record.id, record.license_plate, slot.slot_code,
+        )
+        return (slot.id, slot.slot_code, "available", record.id)
+
+    # 그 외 상태(이미 parked/retrieved, 또는 unassigned 등) 는 전이 대상 아님 — no-op.
+    logger.debug(
+        "[state] lower 전이 스킵 (parking_status=%s) | record_id=%d",
+        record.parking_status, record.id,
+    )
     return None
 
 
