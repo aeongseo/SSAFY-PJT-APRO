@@ -12,17 +12,19 @@ function renderInSvg(ui: React.ReactNode) {
 }
 
 describe('RobotMarker', () => {
-  it('translate / rotate 가 props 좌표·heading 으로 적용된다', () => {
+  it('translate / rotate 가 props 좌표·heading 으로 적용된다 (SVG y 축 반전 보정)', () => {
     const { container } = renderInSvg(
       <RobotMarker pos_x={-1.575} pos_y={0.875} heading={Math.PI / 2} status="moving" />
     );
     const g = container.querySelector('g');
     expect(g).not.toBeNull();
-    // SVG transform 속성에 user-unit 으로 들어간다 (px 아님, m 단위).
+    // SVG transform 속성에 m 단위 user-unit 으로 들어간다.
+    // world y 양수 = 위쪽 → SVG y 양수가 아래쪽이라 pos_y 부호 반전.
+    // 회전각도 같은 이유로 반전 (CCW world → CW screen 보정).
     const transform = g!.getAttribute('transform') ?? '';
-    expect(transform).toContain('translate(-1.575 0.875)');
-    // 90도 회전이 90 으로 노출
-    expect(transform).toMatch(/rotate\(90/);
+    expect(transform).toContain('translate(-1.575 -0.875)');
+    // heading π/2 (90도) → 반전되어 -90 으로 노출
+    expect(transform).toMatch(/rotate\(-90/);
   });
 
   it('robotCode 가 주어지면 text 라벨이 렌더링된다', () => {

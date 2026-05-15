@@ -8,7 +8,8 @@ interface Props {
 /** 경로 좌표를 SVG polyline 으로 그린다. */
 export default function PathPolyline({ path, className }: Props) {
   if (path.length < 2) return null;
-  const points = path.map((p) => `${p.pos_x},${p.pos_y}`).join(' ');
+  // SVG y 축 반전 — world y 를 그대로 쓰면 위아래가 뒤집힘.
+  const points = path.map((p) => `${p.pos_x},${-p.pos_y}`).join(' ');
   return (
     <polyline
       points={points}

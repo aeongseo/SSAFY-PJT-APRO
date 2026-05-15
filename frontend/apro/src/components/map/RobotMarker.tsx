@@ -25,14 +25,15 @@ export default function RobotMarker({
   status,
   onClick,
 }: Props) {
-  const deg = (heading * 180) / Math.PI;
+  // SVG y 축은 아래쪽 양수, world y 는 위쪽 양수 → translate y 와 회전각 모두 부호 반전.
+  const deg = -(heading * 180) / Math.PI;
   const colorClass = status ? ROBOT_STATUS_META[status].fill : 'fill-zinc-400';
   const clickable = onClick != null;
 
   return (
     <g
       onClick={onClick}
-      transform={`translate(${pos_x} ${pos_y}) rotate(${deg})`}
+      transform={`translate(${pos_x} ${-pos_y}) rotate(${deg})`}
       style={{
         transition: 'transform 300ms linear',
         // 클릭 핸들러가 없으면 슬롯 클릭이 통과되도록 pointer-events 차단.

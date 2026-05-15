@@ -27,7 +27,8 @@ export default function VehicleBox({ a, b, width = 1.2 }: Props) {
   const length = Math.hypot(dx, dy);
   if (length === 0) return null;
 
-  const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
+  // SVG y 축 반전 보정 — translate y, 회전각 (dy 부호 반전) 모두 처리.
+  const angleDeg = (Math.atan2(-dy, dx) * 180) / Math.PI;
 
   // 박스 길이는 두 로봇 거리에 약간의 여유(0.3m)를 더한 값.
   const boxLength = length + 0.3;
@@ -35,7 +36,7 @@ export default function VehicleBox({ a, b, width = 1.2 }: Props) {
   return (
     <g
       style={{ pointerEvents: 'none' }}
-      transform={`translate(${cx} ${cy}) rotate(${angleDeg})`}
+      transform={`translate(${cx} ${-cy}) rotate(${angleDeg})`}
     >
       <rect
         x={-boxLength / 2}
