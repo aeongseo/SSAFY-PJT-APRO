@@ -20,7 +20,10 @@
 실제 로봇 환경에서는 apriltag 좌표를 실측값으로 교체해야 한다.
 """
 
+import logging
 from datetime import datetime, timedelta, timezone
+
+logger = logging.getLogger(__name__)
 
 from database import SessionLocal, init_db
 from graph.builder import (
@@ -51,7 +54,7 @@ def _seed_apriltag(db) -> None:
     """풀맵 51 노드 삽입 — m 단위 좌표는 builder.build_node_specs 에서 가져온다."""
     existing = db.execute(text("SELECT COUNT(*) FROM apriltag")).scalar()
     if existing > 0:
-        print(f"  [SKIP] apriltag — 이미 {existing}개 존재")
+        logger.info(f"  [SKIP] apriltag — 이미 {existing}개 존재")
         return
 
     rows = [
@@ -62,7 +65,7 @@ def _seed_apriltag(db) -> None:
         text("INSERT INTO apriltag (id, pos_x, pos_y, zone) VALUES (:id, :pos_x, :pos_y, :zone)"),
         rows,
     )
-    print(f"  [OK]   apriltag — {len(rows)}개 삽입 (PARKING_COLS={C})")
+    logger.info(f"  [OK]   apriltag — {len(rows)}개 삽입 (PARKING_COLS={C})")
 
 
 # ── 2) robot ──────────────────────────────────────────────────────────────────
@@ -75,7 +78,7 @@ def _seed_robots(db) -> None:
     """
     existing = db.execute(text("SELECT COUNT(*) FROM robot")).scalar()
     if existing > 0:
-        print(f"  [SKIP] robot — 이미 {existing}개 존재")
+        logger.info(f"  [SKIP] robot — 이미 {existing}개 존재")
         return
 
     # 2-1) 로봇 2대 INSERT. 둘 다 단일 standby(id 6) 에 초기 배치.
@@ -103,7 +106,7 @@ def _seed_robots(db) -> None:
             "WHERE robot_code = 'robot2'"
         )
     )
-    print("  [OK]   robot — robot1 ↔ robot2 페어로 삽입")
+    logger.info("  [OK]   robot — robot1 ↔ robot2 페어로 삽입")
 
 
 # ── 3) parking_slot ───────────────────────────────────────────────────────────
@@ -111,7 +114,7 @@ def _seed_robots(db) -> None:
 def _seed_parking_slots(db) -> None:
     existing = db.execute(text("SELECT COUNT(*) FROM parking_slot")).scalar()
     if existing > 0:
-        print(f"  [SKIP] parking_slot — 이미 {existing}개 존재")
+        logger.info(f"  [SKIP] parking_slot — 이미 {existing}개 존재")
         return
 
     # P1~P4 각 C칸, apriltag_id는 builder.full_node_ids 의 슬롯 ID 와 일치
@@ -137,7 +140,7 @@ def _seed_parking_slots(db) -> None:
              "VALUES (:slot_code, :apriltag_id, :status)"),
         rows,
     )
-    print(f"  [OK]   parking_slot — {len(rows)}개 삽입")
+    logger.info(f"  [OK]   parking_slot — {len(rows)}개 삽입")
 
 
 # ── 4) parking_record ─────────────────────────────────────────────────────────
@@ -153,7 +156,7 @@ def _seed_parking_records(db) -> None:
     """
     existing = db.execute(text("SELECT COUNT(*) FROM parking_record")).scalar()
     if existing > 0:
-        print(f"  [SKIP] parking_record — 이미 {existing}개 존재")
+        logger.info(f"  [SKIP] parking_record — 이미 {existing}개 존재")
         return
 
     # 슬롯 4개를 미리 확보 (P1-1 ~ P1-4 사용).
@@ -204,7 +207,7 @@ def _seed_parking_records(db) -> None:
     ), {"s1": slot_by_code["P1-2"], "s2": slot_by_code["P1-3"]})
     # P1-4 는 retrieved 이므로 available 그대로 둔다 (이미 기본값).
 
-    print(f"  [OK]   parking_record — {len(records)}건 + 슬롯 상태 동기화")
+    logger.info(f"  [OK]   parking_record — {len(records)}건 + 슬롯 상태 동기화")
 
 
 # ── 5) robot_task ─────────────────────────────────────────────────────────────
@@ -217,7 +220,7 @@ def _seed_robot_tasks(db) -> None:
     """
     existing = db.execute(text("SELECT COUNT(*) FROM robot_task")).scalar()
     if existing > 0:
-        print(f"  [SKIP] robot_task — 이미 {existing}개 존재")
+        logger.info(f"  [SKIP] robot_task — 이미 {existing}개 존재")
         return
 
     robot_rows = db.execute(
@@ -268,7 +271,7 @@ def _seed_robot_tasks(db) -> None:
             },
         )
 
-    print(f"  [OK]   robot_task — {len(tasks)}건 삽입 (done/cancelled)")
+    logger.info(f"  [OK]   robot_task — {len(tasks)}건 삽입 (done/cancelled)")
 
 
 # ── 6) emergency_log ──────────────────────────────────────────────────────────
@@ -281,7 +284,7 @@ def _seed_emergency_logs(db) -> None:
     """
     existing = db.execute(text("SELECT COUNT(*) FROM emergency_log")).scalar()
     if existing > 0:
-        print(f"  [SKIP] emergency_log — 이미 {existing}개 존재")
+        logger.info(f"  [SKIP] emergency_log — 이미 {existing}개 존재")
         return
 
     robot_rows = db.execute(
@@ -314,7 +317,7 @@ def _seed_emergency_logs(db) -> None:
             },
         )
 
-    print(f"  [OK]   emergency_log — {len(logs)}건 삽입 (resolved 2 / 미해결 2)")
+    logger.info(f"  [OK]   emergency_log — {len(logs)}건 삽입 (resolved 2 / 미해결 2)")
 
 
 # ── 7) robot_location_log ─────────────────────────────────────────────────────
@@ -328,7 +331,7 @@ def _seed_robot_location_logs(db) -> None:
     """
     existing = db.execute(text("SELECT COUNT(*) FROM robot_location_log")).scalar()
     if existing > 0:
-        print(f"  [SKIP] robot_location_log — 이미 {existing}개 존재")
+        logger.info(f"  [SKIP] robot_location_log — 이미 {existing}개 존재")
         return
 
     now = datetime.now(timezone.utc)
@@ -352,7 +355,7 @@ def _seed_robot_location_logs(db) -> None:
             row,
         )
 
-    print(f"  [OK]   robot_location_log — {len(rows)}건 삽입")
+    logger.info(f"  [OK]   robot_location_log — {len(rows)}건 삽입")
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -363,7 +366,7 @@ def _seed_robot_location_logs(db) -> None:
 def _seed_demo_apriltag(db) -> None:
     existing = db.execute(text("SELECT COUNT(*) FROM apriltag")).scalar()
     if existing > 0:
-        print(f"  [SKIP] apriltag — 이미 {existing}개 존재")
+        logger.info(f"  [SKIP] apriltag — 이미 {existing}개 존재")
         return
 
     rows = [
@@ -374,14 +377,14 @@ def _seed_demo_apriltag(db) -> None:
         text("INSERT INTO apriltag (id, pos_x, pos_y, zone) VALUES (:id, :pos_x, :pos_y, :zone)"),
         rows,
     )
-    print(f"  [OK]   apriltag — {len(rows)}개 삽입 (시연맵 C=1)")
+    logger.info(f"  [OK]   apriltag — {len(rows)}개 삽입 (시연맵 C=1)")
 
 
 def _seed_demo_robots(db) -> None:
     """시연: 로봇 2대 모두 단일 standby(id 6) 에 배치."""
     existing = db.execute(text("SELECT COUNT(*) FROM robot")).scalar()
     if existing > 0:
-        print(f"  [SKIP] robot — 이미 {existing}개 존재")
+        logger.info(f"  [SKIP] robot — 이미 {existing}개 존재")
         return
 
     db.execute(
@@ -402,13 +405,13 @@ def _seed_demo_robots(db) -> None:
         "UPDATE robot SET pair_id = (SELECT id FROM robot WHERE robot_code = 'robot1') "
         "WHERE robot_code = 'robot2'"
     ))
-    print("  [OK]   robot — robot1 ↔ robot2 페어로 삽입 (둘 다 standby)")
+    logger.info("  [OK]   robot — robot1 ↔ robot2 페어로 삽입 (둘 다 standby)")
 
 
 def _seed_demo_parking_slots(db) -> None:
     existing = db.execute(text("SELECT COUNT(*) FROM parking_slot")).scalar()
     if existing > 0:
-        print(f"  [SKIP] parking_slot — 이미 {existing}개 존재")
+        logger.info(f"  [SKIP] parking_slot — 이미 {existing}개 존재")
         return
 
     rows = [
@@ -420,7 +423,7 @@ def _seed_demo_parking_slots(db) -> None:
              "VALUES (:slot_code, :apriltag_id, :status)"),
         rows,
     )
-    print(f"  [OK]   parking_slot — {len(rows)}개 삽입 (slot1, slot2)")
+    logger.info(f"  [OK]   parking_slot — {len(rows)}개 삽입 (slot1, slot2)")
 
 
 def _seed_demo_parking_records(db) -> None:
@@ -432,7 +435,7 @@ def _seed_demo_parking_records(db) -> None:
     """
     existing = db.execute(text("SELECT COUNT(*) FROM parking_record")).scalar()
     if existing > 0:
-        print(f"  [SKIP] parking_record — 이미 {existing}개 존재")
+        logger.info(f"  [SKIP] parking_record — 이미 {existing}개 존재")
         return
 
     slot_rows = db.execute(
@@ -474,14 +477,14 @@ def _seed_demo_parking_records(db) -> None:
     db.execute(text("UPDATE parking_slot SET status = 'occupied' WHERE id = :sid"),
                {"sid": slot_by_code["P2-7"]})
 
-    print(f"  [OK]   parking_record — {len(records)}건 + 슬롯 상태 동기화")
+    logger.info(f"  [OK]   parking_record — {len(records)}건 + 슬롯 상태 동기화")
 
 
 def _seed_demo_robot_tasks(db) -> None:
     """시연: 55마5555 retrieval flow(5) + 33다3333 entry flow(4) + cancelled 1건."""
     existing = db.execute(text("SELECT COUNT(*) FROM robot_task")).scalar()
     if existing > 0:
-        print(f"  [SKIP] robot_task — 이미 {existing}개 존재")
+        logger.info(f"  [SKIP] robot_task — 이미 {existing}개 존재")
         return
 
     robot_rows = db.execute(text("SELECT id, robot_code FROM robot ORDER BY id")).fetchall()
@@ -522,14 +525,14 @@ def _seed_demo_robot_tasks(db) -> None:
             },
         )
 
-    print(f"  [OK]   robot_task — {len(tasks)}건 삽입 (done/cancelled)")
+    logger.info(f"  [OK]   robot_task — {len(tasks)}건 삽입 (done/cancelled)")
 
 
 def _seed_demo_emergency_logs(db) -> None:
     """시연: 풀맵과 동일 (슬롯/노드 의존 없음)."""
     existing = db.execute(text("SELECT COUNT(*) FROM emergency_log")).scalar()
     if existing > 0:
-        print(f"  [SKIP] emergency_log — 이미 {existing}개 존재")
+        logger.info(f"  [SKIP] emergency_log — 이미 {existing}개 존재")
         return
 
     robot_rows = db.execute(text("SELECT id, robot_code FROM robot ORDER BY id")).fetchall()
@@ -558,14 +561,14 @@ def _seed_demo_emergency_logs(db) -> None:
             },
         )
 
-    print(f"  [OK]   emergency_log — {len(logs)}건 삽입 (resolved 2 / 미해결 2)")
+    logger.info(f"  [OK]   emergency_log — {len(logs)}건 삽입 (resolved 2 / 미해결 2)")
 
 
 def _seed_demo_robot_location_logs(db) -> None:
     """시연: 두 로봇 모두 standby 좌표 (0, 0) 로 초기 배치."""
     existing = db.execute(text("SELECT COUNT(*) FROM robot_location_log")).scalar()
     if existing > 0:
-        print(f"  [SKIP] robot_location_log — 이미 {existing}개 존재")
+        logger.info(f"  [SKIP] robot_location_log — 이미 {existing}개 존재")
         return
 
     now = datetime.now(timezone.utc)
@@ -587,13 +590,13 @@ def _seed_demo_robot_location_logs(db) -> None:
             row,
         )
 
-    print(f"  [OK]   robot_location_log — {len(rows)}건 삽입")
+    logger.info(f"  [OK]   robot_location_log — {len(rows)}건 삽입")
 
 
 # ── entrypoint ────────────────────────────────────────────────────────────────
 
 def seed() -> None:
-    print(f"=== 초기 데이터 삽입 시작 (PARKING_COLS={C}) ===")
+    logger.info(f"=== 초기 데이터 삽입 시작 (PARKING_COLS={C}) ===")
     init_db()
 
     db = SessionLocal()
@@ -618,7 +621,7 @@ def seed() -> None:
     finally:
         db.close()
 
-    print("=== 완료 ===")
+    logger.info("=== 완료 ===")
 
 
 if __name__ == "__main__":

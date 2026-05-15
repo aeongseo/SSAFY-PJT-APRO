@@ -76,11 +76,10 @@ async def lifespan(app: FastAPI):
         from seed import seed as _seed_initial_data
         _seed_initial_data()
     except Exception:
-        # seed 모듈은 print 로 진행상황을 출력하므로 추가 로깅은 최소화한다.
-        # 운영자가 console 로 원인 파악할 수 있도록 traceback 만 표면화.
-        import traceback
-        print("⚠️  seed() 실패 — apriltag 가 비어 있으면 build_graph 가 실패할 수 있다")
-        traceback.print_exc()
+        # logger.exception 이 traceback 까지 자동 첨부.
+        logger.exception(
+            "seed() 실패 — apriltag 가 비어 있으면 build_graph 가 실패할 수 있다"
+        )
 
     # state_handler의 run_in_executor 스레드에서 비동기 MQTT 발행을 스케줄하기 위해
     # 메인 이벤트 루프를 저장한다. lifespan 안은 이미 루프가 실행 중이므로 get_running_loop 사용.
@@ -90,7 +89,7 @@ async def lifespan(app: FastAPI):
     db = SessionLocal()
     try:
         app.state.graph = build_graph(db)
-        print("✅ Graph built successfully")
+        logger.info("Graph built successfully")
 
         # 페어 무결성 점검: A.pair_id=B 인데 B.pair_id != A 인 깨진 페어가 있으면 WARNING 로그.
         # DB UNIQUE 제약은 "한 짝 이상" 만 막을 뿐 "상호 참조 여부" 까지는 강제하지 못하므로
@@ -119,12 +118,12 @@ async def lifespan(app: FastAPI):
 
     # 6. MQTT 재연결 루프와 dispatcher를 백그라운드 태스크로 시작한다.
     mqtt_task = asyncio.create_task(_mqtt_loop(app))
-    print("✅ MQTT reconnect loop started")
+    logger.info("MQTT reconnect loop started")
 
     dispatcher_task = asyncio.create_task(
         dispatch_loop(app, app.state.robot_queue_manager)
     )
-    print("✅ Dispatcher loop started")
+    logger.info("Dispatcher loop started")
 
     yield  # 앱 실행
 
@@ -196,10 +195,13 @@ app.add_middleware(
 # 그 외 예외는 500 + 일반 메시지로 마스킹하고 서버 로그에만 traceback 남긴다.
 
 
-def _error_response(status_code: int, code: str, message: str) -> JSONResponse:
+def _error_response(
+    status_code: int, code: str, message: str, headers: dict | None = None
+) -> JSONResponse:
     return JSONResponse(
         status_code=status_code,
         content={"code": code, "message": message, "request_id": get_request_id() or "-"},
+        headers=headers,
     )
 
 
@@ -208,7 +210,8 @@ async def _http_exception_handler(request: Request, exc: HTTPException) -> JSONR
     # detail 이 dict 면 그대로, 아니면 string 으로 단일화.
     msg = exc.detail if isinstance(exc.detail, str) else "요청을 처리할 수 없습니다."
     code = f"http_{exc.status_code}"
-    return _error_response(exc.status_code, code, msg)
+    # WWW-Authenticate 등 라우터가 지정한 헤더(특히 401 응답) 는 그대로 전파한다.
+    return _error_response(exc.status_code, code, msg, headers=exc.headers)
 
 
 @app.exception_handler(RequestValidationError)
@@ -294,16 +297,19 @@ async def _mqtt_loop(app: FastAPI) -> None:
             ) as mqtt_client:
                 app.state.mqtt = mqtt_client
                 auth_label = f"as {mqtt_username}" if mqtt_username else "anonymous"
-                print(f"✅ MQTT broker connected ({broker_host}:{broker_port}) [{auth_label}]")
+                logger.info(
+                    "MQTT broker connected %s:%d [%s]",
+                    broker_host, broker_port, auth_label,
+                )
 
                 # state / connection 토픽 구독 등록
                 # QoS=1: 메시지가 최소 1회 전달 보장 (로봇 상태·연결 상태 유실 방지)
                 await mqtt_client.subscribe(_STATE_TOPIC, qos=1)
-                print(f"✅ Subscribed to {_STATE_TOPIC}")
+                logger.info("Subscribed to %s", _STATE_TOPIC)
 
                 # connection 토픽: 로봇 온/오프라인 판정용 LWT 메시지 수신
                 await mqtt_client.subscribe(_CONNECTION_TOPIC, qos=1)
-                print(f"✅ Subscribed to {_CONNECTION_TOPIC}")
+                logger.info("Subscribed to %s", _CONNECTION_TOPIC)
 
                 # 연결이 살아 있는 동안 구독된 모든 토픽 메시지를 처리한다.
                 # 브로커 연결이 끊기면 MqttError 가 발생해 except 블록으로 이동한다.
@@ -311,7 +317,9 @@ async def _mqtt_loop(app: FastAPI) -> None:
 
         except aiomqtt.MqttError as e:
             app.state.mqtt = None
-            print(f"⚠️  MQTT 연결 끊김: {e} — {_RECONNECT_INTERVAL}초 후 재연결...")
+            logger.warning(
+                "MQTT 연결 끊김: %s — %d초 후 재연결...", e, _RECONNECT_INTERVAL,
+            )
             await asyncio.sleep(_RECONNECT_INTERVAL)
 
         except asyncio.CancelledError:
@@ -330,7 +338,7 @@ async def _mqtt_listener(app: FastAPI, mqtt_client: aiomqtt.Client) -> None:
     토픽의 마지막 세그먼트(parts[4])로 핸들러를 분기한다.
     앱 종료 시 CancelledError 가 발생해 루프가 자동으로 멈춘다.
     """
-    loop = asyncio.get_event_loop()
+    loop = asyncio.get_running_loop()
 
     try:
         async for message in mqtt_client.messages:
