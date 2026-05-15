@@ -32,10 +32,8 @@ export default function RobotMarker({
   return (
     <g
       onClick={onClick}
+      transform={`translate(${pos_x} ${pos_y}) rotate(${deg})`}
       style={{
-        transform: `translate(${pos_x}px, ${pos_y}px) rotate(${deg}deg)`,
-        transformBox: 'fill-box',
-        transformOrigin: 'center',
         transition: 'transform 300ms linear',
         // 클릭 핸들러가 없으면 슬롯 클릭이 통과되도록 pointer-events 차단.
         // 클릭 가능한 경우 cursor 도 함께 표시.
@@ -43,17 +41,17 @@ export default function RobotMarker({
         cursor: clickable ? 'pointer' : undefined,
       }}
     >
-      {/* 본체 — 좌표는 격자 60-유닛 기준 (1유닛 ≒ 1/60 칸) */}
-      <circle r={22} className={`${colorClass} stroke-white`} strokeWidth={3}/>
+      {/* 본체 — 좌표·사이즈는 m 단위 (로봇 본체 반지름 ≈ 18cm) */}
+      <circle r={0.18} className={`${colorClass} stroke-white`} strokeWidth={0.025} />
       {/* 진행 방향 화살표 */}
-      <polygon points="12,-9 25,0 12,9" className="fill-white" />
+      <polygon points="0.1,-0.075 0.21,0 0.1,0.075" className="fill-white" />
       {/* 식별자 라벨 */}
       {robotCode && (
         <text
-          y={-34}
+          y={-0.28}
           textAnchor="middle"
           className="fill-white pointer-events-none"
-          style={{ fontSize: 16 }}
+          style={{ fontSize: 0.13 }}
         >
           {robotCode}
         </text>
