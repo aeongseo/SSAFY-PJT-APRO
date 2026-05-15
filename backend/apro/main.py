@@ -262,11 +262,15 @@ app.include_router(ws_router)
 
 
 # ── Health Check (INFRA-293) ────────────────────────────────────────────────
-# 운영 모니터링 / Jenkins post-deploy / 외부 uptime 도구가 의존하는 단일 진입점.
+# 두 갈래 분리:
+#   GET /health           — nginx 정적 "healthy\n" 200 (Jenkins post-deploy / uptime).
+#                            backend 까지 안 옴. 본 핸들러는 docker compose healthcheck 처럼
+#                            backend 컨테이너 안에서 직접 호출하는 경우만 사용된다.
+#   GET /api/v1/health    — 외부 노출 (nginx /api/ catchall 경유). 의존성별 상세 상태.
 # 응답은 항상 200 (개별 의존성이 down 이어도 backend 자체는 살아 있음을 알리는 게 1차 목적).
-# 각 의존성 상태는 별도 boolean / status 필드로 노출 — 외부 도구가 필드 단위로 알람 가능.
 # status 종합값은 의존성 중 하나라도 down 이면 "degraded", 모두 OK 면 "healthy".
 @app.get("/health")
+@app.get("/api/v1/health")
 async def health(request: Request):
     state = request.app.state
 
