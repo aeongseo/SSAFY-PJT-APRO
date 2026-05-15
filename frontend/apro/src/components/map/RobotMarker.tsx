@@ -42,14 +42,22 @@ export default function RobotMarker({
         cursor: clickable ? 'pointer' : undefined,
       }}
     >
-      {/* 본체 — 좌표·사이즈는 m 단위 (로봇 본체 반지름 ≈ 18cm) */}
-      <circle r={0.18} className={`${colorClass} stroke-white`} strokeWidth={0.025} />
-      {/* 진행 방향 화살표 */}
-      <polygon points="0.1,-0.075 0.21,0 0.1,0.075" className="fill-white" />
+      {/* 본체 — 실 로봇 외형 0.3m × 0.3m 사각형 (m 단위) */}
+      <rect
+        x={-0.15}
+        y={-0.15}
+        width={0.3}
+        height={0.3}
+        rx={0.04}
+        className={`${colorClass} stroke-white`}
+        strokeWidth={0.025}
+      />
+      {/* 진행 방향 화살표 — 본체 앞 가장자리(x=0.15)에서 0.25 까지 */}
+      <polygon points="0.15,-0.07 0.25,0 0.15,0.07" className="fill-white" />
       {/* 식별자 라벨 */}
       {robotCode && (
         <text
-          y={-0.28}
+          y={-0.25}
           textAnchor="middle"
           className="fill-white pointer-events-none"
           style={{ fontSize: 0.13 }}
