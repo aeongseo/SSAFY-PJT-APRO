@@ -40,7 +40,9 @@ pipeline {
                 script {
                     // 임시 python 컨테이너에서 prod + dev 의존성을 설치 후 pytest 실행.
                     // 운영 이미지(backend) 에는 pytest 가 들어가지 않으므로 별도 단계로 분리한다.
-                    // INFRA-289: --cov 로 module 단위 커버리지 정보 출력 (게이트는 미적용 — 추후 임계값 결정).
+                    // INFRA-289: --cov 도입 (module 단위 커버리지 출력).
+                    // INFRA-295: --cov-fail-under=47 락다운 시작점 (현 실측 48.95% 의 2% 버퍼).
+                    //   INFRA-295 #1 (testcontainers E2E) 완료 후 60% → 70% 단계 상향 예정.
                     // 실패 시 stage 가 fail 하고 파이프라인이 중단된다 (fail-fast).
                     sh '''
                         cd backend/apro
@@ -51,7 +53,8 @@ pipeline {
                             sh -c "apt-get update -qq && apt-get install -y -qq --no-install-recommends gcc libpq-dev > /dev/null \
                                 && pip install --no-cache-dir -q -r requirements.txt -r requirements-dev.txt \
                                 && pytest tests/ -v --maxfail=3 --ignore=tests/manual \
-                                    --cov=. --cov-report=term --cov-report=xml:coverage.xml"
+                                    --cov=. --cov-report=term --cov-report=xml:coverage.xml \
+                                    --cov-fail-under=47"
                     '''
                 }
             }
