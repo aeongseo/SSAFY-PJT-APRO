@@ -189,6 +189,52 @@ def test_verify_credentials_dev_plaintext_fallback_with_warning(monkeypatch):
     assert auth_module.verify_credentials("admin", "wrong") is False
 
 
+# ── validate_auth_config — 부팅 시 사전 검증 (INFRA-295) ─────────────────────
+
+
+def test_validate_auth_config_dev_passes_without_hash(monkeypatch):
+    """dev 환경 + 해시 없음 → 경고만, 예외 X."""
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.delenv("ADMIN_PASSWORD_HASH", raising=False)
+    auth_module.validate_auth_config()  # 예외 없으면 통과
+
+
+def test_validate_auth_config_production_raises_when_hash_missing(monkeypatch):
+    """production 환경 + 해시 누락 → RuntimeError."""
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.delenv("ADMIN_PASSWORD_HASH", raising=False)
+    with pytest.raises(RuntimeError):
+        auth_module.validate_auth_config()
+
+
+def test_validate_auth_config_production_raises_on_invalid_hash_format(monkeypatch):
+    """해시처럼 보이지만 bcrypt 포맷 아님 → production 에서 RuntimeError."""
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("ADMIN_PASSWORD_HASH", "<1)의 $2b$12$... 통째로>")  # 자리표시자 흔한 실수
+    with pytest.raises(RuntimeError):
+        auth_module.validate_auth_config()
+
+
+def test_validate_auth_config_production_passes_with_valid_hash(monkeypatch):
+    h = _make_bcrypt_hash("real")
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("ADMIN_PASSWORD_HASH", h)
+    auth_module.validate_auth_config()  # 통과
+
+
+def test_validate_auth_config_production_warns_when_plaintext_present(monkeypatch, caplog):
+    """production + 해시 정상 + 평문도 잔존 → WARNING (정리 권장)."""
+    import logging
+
+    h = _make_bcrypt_hash("real")
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("ADMIN_PASSWORD_HASH", h)
+    monkeypatch.setenv("ADMIN_PASSWORD", "leftover-plaintext")
+    with caplog.at_level(logging.WARNING):
+        auth_module.validate_auth_config()
+    assert any("평문" in rec.message for rec in caplog.records)
+
+
 def test_require_admin_401_on_tampered_signature():
     # 잘못된 키로 발급 → 시그니처 검증 실패 → 401 (test_decode_token_rejects_tampered 와 동일 사유).
     now = datetime.now(timezone.utc)

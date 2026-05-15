@@ -2,9 +2,12 @@
 //
 // EmergencyPage 행 클릭 시 표시되어 description / 시각 / 관련 task·robot id 등을
 // 한눈에 보여준다. ESC 또는 배경 클릭으로 닫는다.
-import { useEffect } from 'react';
+// 미해결 로그일 경우 "복구 표시" 버튼으로 PATCH /emergency-logs/{id}/resolved 호출 (INFRA-294).
+import { useEffect, useState } from 'react';
 
+import { useResolveEmergencyLog } from '@/api/emergency';
 import Button from '@/components/ui/Button';
+import { extractErrorMessage } from '@/lib/api';
 import type { EmergencyLogItem, EmergencyReason } from '@/types/api';
 
 const REASON_LABEL: Record<EmergencyReason, string> = {
@@ -33,6 +36,18 @@ export default function EmergencyLogModal({ log, onClose }: Props) {
 
   const reasonLabel = REASON_LABEL[log.reason] ?? log.reason;
   const isResolved = log.resolved_at != null;
+
+  const resolveMutation = useResolveEmergencyLog();
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const handleResolve = () => {
+    if (!window.confirm('이 긴급 로그를 복구 처리합니다. 진행할까요?')) return;
+    setErrorMessage(null);
+    resolveMutation.mutate(log.id, {
+      onSuccess: () => onClose(),
+      onError: (err) => setErrorMessage(extractErrorMessage(err)),
+    });
+  };
 
   return (
     <div
@@ -95,10 +110,24 @@ export default function EmergencyLogModal({ log, onClose }: Props) {
           </Row>
         </dl>
 
-        <div className="mt-6 flex justify-end">
+        {errorMessage && (
+          <p className="mt-4 text-xs text-rose-400">{errorMessage}</p>
+        )}
+
+        <div className="mt-6 flex justify-end gap-2">
           <Button variant="secondary" size="md" onClick={onClose}>
             닫기
           </Button>
+          {!isResolved && (
+            <Button
+              variant="primary"
+              size="md"
+              onClick={handleResolve}
+              disabled={resolveMutation.isPending}
+            >
+              {resolveMutation.isPending ? '처리 중…' : '복구 표시'}
+            </Button>
+          )}
         </div>
       </div>
     </div>

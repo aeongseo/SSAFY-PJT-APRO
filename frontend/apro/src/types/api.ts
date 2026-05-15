@@ -239,6 +239,12 @@ export interface EmergencyLogListResponse {
   items: EmergencyLogItem[];
 }
 
+/** PATCH /api/v1/emergency-logs/{log_id}/resolved 응답 (INFRA-294). */
+export interface EmergencyResolveResponse {
+  id: number;
+  resolved_at: string;
+}
+
 // ── 태스크 (예영 BE 명세 기반, 본인 구현 영역 X) ─────────────────────────────
 
 export interface TaskPathPoint {
@@ -255,6 +261,12 @@ export interface TaskDetailResponse {
   path: TaskPathPoint[] | null;
   started_at: string | null;
   completed_at: string | null;
+}
+
+/** PATCH /api/v1/tasks/{task_id}/cancel 응답 (INFRA-294). */
+export interface TaskCancelResponse {
+  task_id: number;
+  status: 'cancelled';
 }
 
 // ── AprilTag ──────────────────────────────────────────────────────────────────
