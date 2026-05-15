@@ -21,7 +21,11 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/emergency-logs", tags=["emergency-logs"])
 
 
-@router.get("", response_model=EmergencyLogListResponse)
+@router.get(
+    "",
+    response_model=EmergencyLogListResponse,
+    dependencies=[Depends(require_admin)],
+)
 def list_emergency_logs(
     # 특정 로봇의 로그만 보고 싶을 때 사용. 미지정 시 전체 로봇 대상.
     robot_id: Optional[int] = Query(
