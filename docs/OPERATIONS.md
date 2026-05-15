@@ -2,7 +2,13 @@
 
 EC2 운영 중 자주 쓰는 절차 모음. 시연 / 인계 / 사고 대응 시 참고.
 
-> 향후 INFRA-295 (테스트·ALEMBIC 마감) 에서 API/MQTT/DATABASE/DEPLOYMENT/TROUBLESHOOTING 문서로 확장 예정. 본 파일은 운영 액션 위주.
+## 관련 문서
+
+- [API.md](API.md) — REST 엔드포인트 색인 + 권한 모델 + 응답 스키마
+- [DEPLOYMENT.md](DEPLOYMENT.md) — Jenkins 파이프라인 + .env + nginx + systemd
+- [DATABASE.md](DATABASE.md) — 테이블 / hypertable / 마이그레이션
+- [MQTT.md](MQTT.md) — VDA5050 토픽 + 페이로드
+- [TROUBLESHOOTING.md](TROUBLESHOOTING.md) — 자주 발생하는 문제 / 사고 대응
 
 ---
 
