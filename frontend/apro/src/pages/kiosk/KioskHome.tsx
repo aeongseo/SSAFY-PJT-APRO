@@ -1,24 +1,50 @@
 import { Link, useNavigate } from 'react-router-dom';
 
+import { useSlots } from '@/api/slot';
 import Button from '@/components/ui/Button';
 
 export default function KioskHome() {
   const navigate = useNavigate();
+  // 키오스크 lite UI — 빈자리 현황 (INFRA-294).
+  // GET /slots 는 public 이므로 키오스크가 인증 없이 호출 가능 (INFRA-292 정책 일치).
+  const { data: slots } = useSlots();
+  const available = slots?.total_available;
+  const total = slots?.total_slots;
+  const isFull = available != null && available === 0;
 
   return (
     <div className="min-h-screen bg-zinc-950 text-white flex flex-col items-center justify-center p-8 relative">
       <h1 className="text-5xl font-bold mb-4">apro 주차장</h1>
-      <p className="text-zinc-400 mb-16 text-lg">진행할 작업을 선택해주세요</p>
+      <p className="text-zinc-400 mb-8 text-lg">진행할 작업을 선택해주세요</p>
+
+      {/* 빈자리 현황 */}
+      <div className="mb-12 flex gap-12 items-end">
+        <div className="text-center">
+          <div className={`text-6xl font-bold tabular-nums ${
+            isFull ? 'text-rose-400' : 'text-emerald-400'
+          }`}>
+            {available ?? '--'}
+          </div>
+          <div className="text-sm text-zinc-500 mt-2">빈 자리</div>
+        </div>
+        <div className="text-center">
+          <div className="text-3xl font-bold text-zinc-500 tabular-nums">
+            / {total ?? '--'}
+          </div>
+          <div className="text-sm text-zinc-600 mt-2">전체</div>
+        </div>
+      </div>
 
       <div className="grid grid-cols-2 gap-8 w-full max-w-3xl">
         <Button
           size="xl"
           variant="primary"
           onClick={() => navigate('/kiosk/entry')}
+          disabled={isFull}
           className="h-48 flex-col gap-3"
         >
           <span className="text-4xl">🅿️</span>
-          <span>입차</span>
+          <span>{isFull ? '만차' : '입차'}</span>
         </Button>
         <Button
           size="xl"

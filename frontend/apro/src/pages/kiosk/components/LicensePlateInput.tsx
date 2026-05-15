@@ -2,6 +2,18 @@ import { useState, type FormEvent } from 'react';
 
 import Button from '@/components/ui/Button';
 
+// 한국 자동차 번호판 권장 형식 (INFRA-294 클라이언트 hint).
+//   12가3456            구형 (2~3자리 + 한글 + 4자리)
+//   123가4567           신형
+//   서울12가3456        지역명 포함
+// 임시번호 / 영업용 / 외교차량 등 예외 케이스는 서버에서 최종 판정한다.
+// 본 정규식은 제출을 차단하지 않고 hint 만 표시한다.
+const PLATE_HINT_REGEX = /^(?:[가-힣]{2})?\d{2,3}[가-힣]\d{4}$/;
+
+function isLikelyKoreanPlate(value: string): boolean {
+  return PLATE_HINT_REGEX.test(value.replace(/\s+/g, ''));
+}
+
 interface Props {
   title: string;
   submitLabel: string;
@@ -28,6 +40,8 @@ export default function LicensePlateInput({
   // (구형/신형/지역명 포함/임시번호 등) 형식 검증은 서버가 최종 권한.
   const trimmed = value.trim();
   const canSubmit = trimmed.length > 0 && !isSubmitting;
+  // 일정 길이 이상 입력했는데 권장 패턴과 다르면 안내 (제출은 차단하지 않음).
+  const showFormatHint = trimmed.length >= 4 && !isLikelyKoreanPlate(trimmed);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -56,7 +70,13 @@ export default function LicensePlateInput({
         />
 
         <div className="min-h-6 mt-2">
-          {errorMessage && <p className="text-rose-400 text-sm">{errorMessage}</p>}
+          {errorMessage ? (
+            <p className="text-rose-400 text-sm">{errorMessage}</p>
+          ) : showFormatHint ? (
+            <p className="text-amber-300 text-xs">
+              번호판 형식이 일반적이지 않습니다 (예: 12가3456, 서울12가3456). 그대로 진행할 수 있습니다.
+            </p>
+          ) : null}
         </div>
 
         <div className="grid grid-cols-2 gap-4 mt-8">
