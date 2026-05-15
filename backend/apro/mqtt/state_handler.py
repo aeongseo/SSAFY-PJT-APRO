@@ -1089,10 +1089,15 @@ def _apply_parking_lower_transition(db, task: RobotTask) -> tuple[int, str, str,
       - record.parking_status: assigned → parked
       - slot.status:           reserved → occupied
 
+    출차 종결 (record.parking_status == "retrieve_requested"):
+      - record.parking_status: retrieve_requested → retrieved
+      - record.exit_time:      task.completed_at
+      - slot.status:           occupied → available
+
     멱등성:
-      이미 종결 상태(parked) 인 record 에서 다시 lower done 이 들어와도 no-op.
-      _mark_task_done 의 중복 ACK 가드가 1차 방어선이지만, race / 수동 DB 수정
-      등을 대비해 record.parking_status 도 다시 확인한다.
+      이미 종결 상태(parked / retrieved) 인 record 에서 다시 lower done 이 들어와도
+      no-op. _mark_task_done 의 중복 ACK 가드가 1차 방어선이지만, race / 수동 DB
+      수정 등을 대비해 record.parking_status 도 다시 확인한다.
 
     Returns:
         commit 후 broadcast 할 (slot_id, slot_code, new_status, record_id) tuple.
@@ -1122,7 +1127,19 @@ def _apply_parking_lower_transition(db, task: RobotTask) -> tuple[int, str, str,
         )
         return (slot.id, slot.slot_code, "occupied", record.id)
 
-    # 그 외 상태(이미 parked, 또는 unassigned 등) 는 전이 대상 아님 — no-op.
+    if record.parking_status == "retrieve_requested":
+        record.parking_status = "retrieved"
+        # task.completed_at 은 _mark_task_done 이 막 set 한 done 시각.
+        # exit_time 을 같은 트랜잭션에서 동일 timestamp 로 채워 일관성을 맞춘다.
+        record.exit_time = task.completed_at
+        slot.status = "available"
+        logger.info(
+            "[state] 출차 종결 전이 | record_id=%d plate=%s slot=%s retrieve_requested→retrieved / occupied→available",
+            record.id, record.license_plate, slot.slot_code,
+        )
+        return (slot.id, slot.slot_code, "available", record.id)
+
+    # 그 외 상태(이미 parked/retrieved, 또는 unassigned 등) 는 전이 대상 아님 — no-op.
     logger.debug(
         "[state] lower 전이 스킵 (parking_status=%s) | record_id=%d",
         record.parking_status, record.id,
