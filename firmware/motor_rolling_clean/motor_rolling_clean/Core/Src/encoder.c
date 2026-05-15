@@ -41,7 +41,7 @@ static uint32_t prev_tick_ms = 0;
 #define RR_ENCODER_SIGN (-1)
 
 #define WHEEL_DIAMETER_M      0.08f
-#define ENCODER_COUNT_PER_REV 1987.0f
+#define ENCODER_COUNT_PER_REV 3875.0f
 #define METER_PER_COUNT       ((WHEEL_DIAMETER_M * 3.1415926f) / ENCODER_COUNT_PER_REV)
 /* 엔코더 count 1개가 바퀴 몇 rad 회전에 해당하는지입니다. */
 #define RAD_PER_COUNT         ((2.0f * 3.1415926f) / ENCODER_COUNT_PER_REV)
