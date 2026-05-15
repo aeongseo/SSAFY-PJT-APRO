@@ -34,6 +34,18 @@ class Robot(Base):
     # 시드/마이그레이션 단계에서 채워야 한다. (A.pair_id=B, B.pair_id=A)
     pair_id = Column(Integer, ForeignKey("robot.id"), unique=True, nullable=True)
 
+    # 페어 내 역할.
+    # leader  : 서버로부터 태스크를 직접 수신하고 follower 에게 속도값을 전달한다.
+    #           태스크 할당 후보 쿼리(get_idle_robots) 에서 이 값으로 필터링한다.
+    # follower: 리더가 보내는 속도 명령으로만 움직이므로 서버 태스크 후보에서 제외된다.
+    # 컬럼명은 SQL 예약어 ROLE 충돌을 피하기 위해 robot_role 로 둔다.
+    # 단독 로봇(pair_id=NULL) 도 기본값 leader 로 두어 자연스럽게 후보에 포함되게 한다.
+    robot_role = Column(
+        Enum("leader", "follower", name="robot_role"),
+        default="leader",
+        nullable=False,
+    )
+
     # 페어 로봇 ORM relationship.
     # robot.pair 로 짝 로봇 객체를 바로 조회할 수 있게 한다.
     # 자기참조이므로 remote_side 로 "이 관계의 반대편 쪽 컬럼"을 명시해야 한다.
