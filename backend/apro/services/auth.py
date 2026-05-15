@@ -78,6 +78,60 @@ def _is_production() -> bool:
     return os.getenv("APP_ENV") == "production"
 
 
+# ── 부팅 시 설정 사전 검증 (INFRA-295) ────────────────────────────────────────
+
+
+def validate_auth_config() -> None:
+    """앱 부팅 시 인증 관련 env 설정을 미리 검증한다.
+
+    lazy 검증은 첫 로그인 시도 시점에 실패해 운영자가 며칠 동안 알아채지 못할 수
+    있다. 부팅 시 명시적으로 검증해 즉시 인지·복구 가능하게 한다.
+
+    검증 항목:
+      1) SECRET_KEY  — 빈 값/기본값 거부 (_secret_key() 가 이미 동일 검증을 raise/warn)
+      2) APP_ENV=production 에서 ADMIN_PASSWORD_HASH 누락 시 RuntimeError
+      3) ADMIN_PASSWORD_HASH 가 설정돼 있으면 bcrypt 포맷 ($2b$ / $2a$ / $2y$ 시작) 검증
+      4) production 에서 dev fallback 평문 ADMIN_PASSWORD 잔존 시 WARNING 로그
+
+    production 에서 실패하면 RuntimeError 를 raise 해 lifespan 이 부팅을 중단시킨다.
+    dev 에서는 모든 경고를 로그로 남기고 진행한다.
+    """
+    # 1) SECRET_KEY — 호출만 해도 production 검증 raise / dev 경고가 자동 동작.
+    _secret_key()
+
+    is_prod = _is_production()
+    h = _admin_password_hash()
+
+    # 2) production 에서 해시 누락이면 즉시 실패.
+    if is_prod and h is None:
+        raise RuntimeError(
+            "ADMIN_PASSWORD_HASH 가 비어 있습니다. 운영(APP_ENV=production)에서는 "
+            "bcrypt 해시가 반드시 필요합니다. /etc/apro/.env 의 ADMIN_PASSWORD_HASH 항목을 채우세요."
+        )
+
+    # 3) 해시 포맷 검증 — passlib 가 식별 못 하면 잠금 (verify 시 항상 False).
+    if h is not None:
+        if not _pwd_context.identify(h):
+            msg = (
+                "ADMIN_PASSWORD_HASH 가 bcrypt 포맷이 아닙니다. "
+                "값은 '$2b$' 등으로 시작해야 합니다 (자리표시자 미치환 의심)."
+            )
+            if is_prod:
+                raise RuntimeError(msg)
+            logger.warning("[auth] %s — dev 라 계속 진행", msg)
+
+    # 4) production 에서 평문 ADMIN_PASSWORD 가 남아 있으면 운영 .env 정리 필요 안내.
+    if is_prod and os.getenv("ADMIN_PASSWORD"):
+        logger.warning(
+            "[auth] APP_ENV=production 인데 ADMIN_PASSWORD(평문) 가 .env 에 남아 있습니다. "
+            "해시 우선 사용되므로 동작엔 영향 없으나 정리 권장."
+        )
+
+    logger.info("[auth] 인증 설정 사전 검증 통과 (env=%s, hash=%s)",
+                "production" if is_prod else "development",
+                "set" if h else "none")
+
+
 # ── 토큰 발급 / 검증 ──────────────────────────────────────────────────────────
 
 

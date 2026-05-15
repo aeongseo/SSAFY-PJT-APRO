@@ -64,6 +64,12 @@ async def lifespan(app: FastAPI):
     # contextvar 기반 request_id 가 모든 로그에 자동 주입된다.
     configure_logging()
 
+    # 0-1. 인증 설정 사전 검증 (INFRA-295).
+    # production 에서 SECRET_KEY / ADMIN_PASSWORD_HASH 가 비어 있거나 포맷이 깨졌으면
+    # 첫 로그인까지 기다리지 않고 부팅 시점에 RuntimeError 로 즉시 인지·복구할 수 있게 한다.
+    from services.auth import validate_auth_config
+    validate_auth_config()
+
     # 1. DB 초기화
     init_db()
 
