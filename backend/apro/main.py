@@ -261,13 +261,47 @@ app.include_router(emergency_router)
 app.include_router(ws_router)
 
 
-# Health Check
+# ── Health Check (INFRA-293) ────────────────────────────────────────────────
+# 운영 모니터링 / Jenkins post-deploy / 외부 uptime 도구가 의존하는 단일 진입점.
+# 응답은 항상 200 (개별 의존성이 down 이어도 backend 자체는 살아 있음을 알리는 게 1차 목적).
+# 각 의존성 상태는 별도 boolean / status 필드로 노출 — 외부 도구가 필드 단위로 알람 가능.
+# status 종합값은 의존성 중 하나라도 down 이면 "degraded", 모두 OK 면 "healthy".
 @app.get("/health")
 async def health(request: Request):
+    state = request.app.state
+
+    # Redis — ping 한 번 호출. 실패하면 False.
+    redis_ok = False
+    try:
+        redis_ok = bool(state.redis.ping())
+    except Exception:
+        logger.warning("[health] redis ping 실패", exc_info=True)
+
+    # MQTT — connect 루프 상태. 백그라운드 재연결 중이면 None.
+    mqtt_ok = getattr(state, "mqtt", None) is not None
+
+    # Graph — lifespan 에서 build_graph 가 정상 완료됐다면 채워져 있다.
+    graph_ok = hasattr(state, "graph")
+
+    # DB — 가벼운 SELECT 1 (init_db / seed 가 통과한 뒤 이 핸들러가 실행되므로 보통 True).
+    db_ok = False
+    try:
+        from database import engine
+        from sqlalchemy import text
+
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+        db_ok = True
+    except Exception:
+        logger.warning("[health] DB SELECT 1 실패", exc_info=True)
+
+    all_ok = redis_ok and mqtt_ok and graph_ok and db_ok
     return {
-        "status": "healthy",
-        "graph_loaded": hasattr(request.app.state, "graph"),
-        "redis_connected": request.app.state.redis.ping(),
+        "status": "healthy" if all_ok else "degraded",
+        "graph_loaded": graph_ok,
+        "redis_connected": redis_ok,
+        "mqtt_connected": mqtt_ok,
+        "db_connected": db_ok,
     }
 
 @app.get("/")
