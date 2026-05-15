@@ -57,6 +57,15 @@ RUN pip install --no-cache-dir --no-index --find-links=/wheels -r requirements.t
 # 애플리케이션 코드
 COPY . .
 
+# 비root 실행 (INFRA-289).
+# uid/gid 10001 — 호스트 ubuntu(uid=1000) 와 겹치지 않으면서 표준 OCI 권장 범위.
+# /app 소유권 이전 후 USER 전환. root 권한이 필요한 모든 작업(apt, pip install)은
+# 이 시점 이전에 완료된다.
+RUN groupadd -r --gid 10001 apro \
+    && useradd -r --uid 10001 --gid 10001 --shell /usr/sbin/nologin apro \
+    && chown -R apro:apro $APP_HOME
+USER apro
+
 EXPOSE 8000
 
 # FastAPI prod 실행. --proxy-headers + --forwarded-allow-ips 로 nginx 뒤에서도

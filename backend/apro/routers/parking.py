@@ -49,7 +49,13 @@ async def entry_parking(
             )
             slot, _ = assign_best_slot(db=db, G=G, r=r, robot_code=robot.robot_code)
         except RuntimeError as e:
-            raise HTTPException(status_code=400, detail=str(e))
+            # 내부 원인은 서버 로그에만 (노드 ID / SQL 단편 외부 노출 차단).
+            # 응답은 일반화된 사용자 메시지만.
+            logger.warning("[entry] 배정 실패 license=%s reason=%s", body.license_plate, e)
+            raise HTTPException(
+                status_code=503,
+                detail="현재 배정 가능한 슬롯/로봇이 없습니다. 잠시 후 다시 시도해 주세요.",
+            )
 
         record = ParkingRecord(
             license_plate=body.license_plate,
@@ -132,7 +138,12 @@ async def exit_parking(
                 queue_size_fn=rqm.queue_size,
             )
         except RuntimeError as e:
-            raise HTTPException(status_code=400, detail=str(e))
+            # 내부 원인 노출 차단 — 서버 로그에만.
+            logger.warning("[exit] 로봇 선택 실패 license=%s reason=%s", body.license_plate, e)
+            raise HTTPException(
+                status_code=503,
+                detail="현재 배정 가능한 로봇이 없습니다. 잠시 후 다시 시도해 주세요.",
+            )
 
         record.parking_status = "retrieve_requested"
         db.commit()
