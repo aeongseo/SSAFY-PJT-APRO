@@ -1,3 +1,5 @@
+// frontend\apro\src\api\record.ts
+
 import { useQuery } from '@tanstack/react-query';
 
 import { api } from '@/lib/api';
@@ -8,11 +10,15 @@ export async function getRecord(recordId: number): Promise<RecordDetailResponse>
   return data;
 }
 
-export function useRecord(recordId: number | null | undefined) {
+export function useRecord(
+  recordId: number | null | undefined,
+  options?: { refetchInterval?: number | false },
+) {
   return useQuery({
     queryKey: ['record', recordId],
     queryFn: () => getRecord(recordId as number),
     enabled: recordId != null,
+    refetchInterval: options?.refetchInterval,
   });
 }
 

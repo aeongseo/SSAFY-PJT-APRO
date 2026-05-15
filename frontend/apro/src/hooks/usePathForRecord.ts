@@ -59,7 +59,13 @@ export function usePathForRecord(
   recordId: number | null | undefined,
   destination: Destination,
 ): UsePathResult {
-  const recordQuery = useRecord(recordId);
+  // dispatcher 는 1초 tick 으로 큐를 비우며 RobotTask 를 만든다. 키오스크가 record
+  // 받은 직후엔 tasks 가 비어 있을 수 있어, destination 매치 move task 가 채워질
+  // 때까지 1초마다 record 를 refetch 한다. 매치되는 task 가 보이면 폴링 중단.
+  const [pollNeeded, setPollNeeded] = useState(true);
+  const recordQuery = useRecord(recordId, {
+    refetchInterval: pollNeeded ? 1000 : false,
+  });
   const apriltagsQuery = useApriltags();
   const slotsQuery = useSlots();
 
@@ -87,19 +93,27 @@ export function usePathForRecord(
     const slot = slotsQuery.data.items.find((s) => s.slot_id === recordQuery.data!.slot_id);
     const slotApriltagId = slot?.apriltag_id ?? null;
 
-    // tasks 중 move + destination 매치 찾기
+    // tasks 중 move + destination 매치 찾기.
+    // 입차: tasks = [move→entry, lift, move→slot, lower] → destination='slot' 매치 = 두 번째 move
+    // 출차: tasks = [move→slot, lift, move→exit, lower] → destination='exit' 매치 = 두 번째 move
+    // 이렇게 잡아야 실제 로봇이 그래프 경로를 따라 그리는 path 와 일치한다.
+    // (이전에는 destination 무시 + 첫 move 만 잡아서 BE 응답이 entry/slot 가는 path 가
+    // 들어와도 destination 매치 실패로 항상 폴백 직선이 그려졌다.)
     const moveTask = recordQuery.data.tasks.find(
-      (t) => t.task_type === 'move',
-      // destination 정보는 RecordTaskItem 에 없어 task detail 로 확인 필요.
-      // 일단 입차/출차 모두 destination=slot/exit 인 move 가 1개라 가정하고 모두 시도.
+      (t) => t.task_type === 'move' && t.destination === destination,
     );
 
     if (!moveTask) {
-      const fb = findFallbackPath(destination, slotApriltagId, apriltagById);
-      setPath(fb);
-      setIsFallback(true);
+      // 아직 dispatcher 가 RobotTask 를 만들기 전. 결정된 경로가 없으면 직선 폴백
+      // 으로 잘못된 정보를 보여주는 대신 path 를 비워 PathPolyline 자체를 그리지
+      // 않는다. 폴링이 계속 돌아 곧 채워진다.
+      setPath(null);
+      setIsFallback(false);
       return;
     }
+
+    // destination 매치 move task 확보 — 더 이상 record 폴링 불필요.
+    setPollNeeded(false);
 
     // 실제 BE path 시도
     setTaskLoading(true);
@@ -108,10 +122,9 @@ export function usePathForRecord(
       .then((task) => {
         if (cancelled) return;
         if (task.destination !== destination || !task.path || task.path.length < 2) {
-          // destination 매치 안 됨 — 폴백
-          const fb = findFallbackPath(destination, slotApriltagId, apriltagById);
-          setPath(fb);
-          setIsFallback(true);
+          // path 가 아직 채워지지 않았거나 destination 불일치 — 폴백 직선 대신 미표시.
+          setPath(null);
+          setIsFallback(false);
         } else {
           setPath(task.path);
           setIsFallback(false);
@@ -119,10 +132,9 @@ export function usePathForRecord(
       })
       .catch(() => {
         if (cancelled) return;
-        // 예영 BE 미구현 또는 일시 실패 — 폴백
-        const fb = findFallbackPath(destination, slotApriltagId, apriltagById);
-        setPath(fb);
-        setIsFallback(true);
+        // BE 일시 실패. 잘못된 직선을 그리는 대신 path 미표시.
+        setPath(null);
+        setIsFallback(false);
       })
       .finally(() => {
         if (!cancelled) setTaskLoading(false);
