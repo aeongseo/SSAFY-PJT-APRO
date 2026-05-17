@@ -2,58 +2,71 @@
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
   <!--
-    타이어 그리퍼 — 현대위아 방식 (롤러 회전식).
+    타이어 그리퍼 — 현대위아 방식 (옆편 중앙 pivot, 단일 swing-out 팔).
 
-    한 로봇은 한 축(앞/뒤) 양쪽 타이어를 잡는다.
-    좌/우 타이어 각각에 대해 2개의 롤러(타이어 앞/뒤)가 배치된다.
-    → 한 로봇당 4개의 롤러 (좌앞, 좌뒤, 우앞, 우뒤).
+    실 로봇 구조: 상판/하판 sandwich 안에 그리퍼 + 서보. 상판이 위에서 덮음.
+    각 측 1개 그리퍼:
+      pivot 위치: 로봇 옆편 중앙 (x=0, y=±0.11)
+      Stowed (joint=0): 팔이 차체 길이방향(+x)으로 접힘 — 상판 아래 숨음
+      Extended (joint=π/2): 팔이 90도 swing-out — 옆으로 길게 뻗어 바퀴 잡음
 
-    각 롤러:
-      - continuous 조인트, x축(차체 길이 방향) 기준 회전
-      - 회전하면서 타이어를 안쪽으로 끌어옴 (실로봇 동작)
-      - 시뮬에서는 visual 회전 + DetachableJoint로 attach 처리 (Task 3에서)
-
-    위치 파라미터:
-      - x: 차량 타이어가 놓일 차체 길이 방향 위치 (앞/뒤 쌍의 중심에서 ±offset)
-      - y: 차체 측면 (좌 +, 우 -)
-      - 차체 길이 0.24m 기준, 타이어 폭 약 0.05m → 롤러 간 거리 0.06m
+    시각성 강화:
+      - 팔 크기 크게 (0.18 × 0.05 × 0.025)
+      - 밝은 색 (apro_marker = 흰색 계열 X) → 더 strong color
+      - 팔 끝에 큰 cradle 롤러 2개 (앞/뒤로 분기) — 바퀴 cradle 시각화
   -->
 
-  <xacro:property name="roller_radius" value="0.015"/>
-  <xacro:property name="roller_length" value="0.08"/>
-  <xacro:property name="roller_mass" value="0.05"/>
+  <xacro:property name="arm_length" value="0.18"/>
+  <xacro:property name="arm_width" value="0.05"/>
+  <xacro:property name="arm_height" value="0.025"/>
+  <xacro:property name="arm_mass" value="0.08"/>
+  <xacro:property name="arm_z" value="0.0"/>
 
-  <xacro:macro name="apro_gripper_roller" params="prefix side_y front_x">
-    <!--
-      prefix: front_left | front_right | back_left | back_right
-      side_y: +0.10 (좌측) | -0.10 (우측) - 차체 측면
-      front_x: +0.03 | -0.03 - 타이어 앞/뒤 롤러
-    -->
-    <link name="${prefix}_roller_link">
+  <xacro:property name="cradle_roller_radius" value="0.018"/>
+  <xacro:property name="cradle_roller_length" value="0.04"/>
+  <xacro:property name="cradle_offset_x" value="0.04"/>
+
+  <xacro:macro name="apro_gripper_arm" params="side side_y axis_z">
+    <link name="${side}_gripper_link">
+      <!-- 메인 팔 (pivot에서 +x 방향, 길고 굵게) -->
       <visual>
-        <origin xyz="0 0 0" rpy="0 ${pi/2} 0"/>
+        <origin xyz="${arm_length/2} 0 0" rpy="0 0 0"/>
         <geometry>
-          <cylinder radius="${roller_radius}" length="${roller_length}"/>
+          <box size="${arm_length} ${arm_width} ${arm_height}"/>
         </geometry>
         <material name="apro_roller"/>
       </visual>
-      <collision>
-        <origin xyz="0 0 0" rpy="0 ${pi/2} 0"/>
+
+      <!-- 팔 끝 cradle 롤러 (앞 prong) — 바퀴 앞쪽 cradle -->
+      <visual name="${side}_cradle_front">
+        <origin xyz="${arm_length - cradle_roller_radius} ${cradle_offset_x} 0"
+                rpy="1.5707963 0 0"/>
         <geometry>
-          <cylinder radius="${roller_radius}" length="${roller_length}"/>
+          <cylinder radius="${cradle_roller_radius}" length="${cradle_roller_length}"/>
         </geometry>
-      </collision>
-      <xacro:cylinder_inertia m="${roller_mass}" r="${roller_radius}" h="${roller_length}"/>
+        <material name="apro_marker"/>
+      </visual>
+      <!-- 팔 끝 cradle 롤러 (뒤 prong) -->
+      <visual name="${side}_cradle_back">
+        <origin xyz="${arm_length - cradle_roller_radius} ${-cradle_offset_x} 0"
+                rpy="1.5707963 0 0"/>
+        <geometry>
+          <cylinder radius="${cradle_roller_radius}" length="${cradle_roller_length}"/>
+        </geometry>
+        <material name="apro_marker"/>
+      </visual>
+
+      <xacro:box_inertia m="${arm_mass}" x="${arm_length}" y="${arm_width}" z="${arm_height}"/>
     </link>
 
-    <joint name="${prefix}_roller_joint" type="continuous">
+    <joint name="${side}_gripper_joint" type="revolute">
       <parent link="base_link"/>
-      <child link="${prefix}_roller_link"/>
-      <!-- 차체 윗면(z=+0.025) 보다 살짝 위에 위치, 타이어 잡는 높이 -->
-      <origin xyz="${front_x} ${side_y} 0.04" rpy="0 0 0"/>
-      <axis xyz="1 0 0"/>
-      <limit effort="2.0" velocity="20.0"/>
-      <dynamics damping="0.02" friction="0.05"/>
+      <child link="${side}_gripper_link"/>
+      <!-- pivot: 로봇 옆편 중앙 (x=0), 측면 (y=±0.11), 두 판 사이 (z=0) -->
+      <origin xyz="0 ${side_y} ${arm_z}" rpy="0 0 0"/>
+      <axis xyz="0 0 ${axis_z}"/>
+      <limit lower="0.0" upper="1.5707963" effort="40.0" velocity="3.14"/>
+      <dynamics damping="2.0" friction="1.0"/>
     </joint>
   </xacro:macro>
 

@@ -1,0 +1,58 @@
+# Pair (robot1 leader + robot2 follower) 시뮬 파라미터 — Task 5.
+# robot/src/apro_waypoint_follower 의 follower_node, apro_pair_follower 파라미터.
+
+# robot1 (leader)
+/robot1/apro_waypoint_follower:
+  ros__parameters:
+    robot_id: "robot1"
+    lookahead_distance: 0.4
+    target_linear_velocity: 0.2
+    max_angular_velocity: 1.0
+    goal_tolerance: 0.05
+    waypoint_tolerance: 0.15
+    cross_track_error_threshold: 1.0  # 시뮬용 완화 (실로봇 default=0.30). 90도 회전 path 시 pair_center 오프셋(±0.225m) + 드리프트 흡수
+    control_frequency: 20.0
+    map_frame: "map"
+    base_frame: "base_footprint"
+    pair_axis_distance: 0.225
+    rotation_omega: 0.5
+    rotation_yaw_tolerance: 0.035
+
+# robot2 (follower)
+/robot2/apro_waypoint_follower:
+  ros__parameters:
+    robot_id: "robot2"
+    lookahead_distance: 0.4
+    target_linear_velocity: 0.2
+    max_angular_velocity: 1.0
+    goal_tolerance: 0.05
+    waypoint_tolerance: 0.15
+    cross_track_error_threshold: 1.0  # 시뮬용 완화 (실로봇 default=0.30). 90도 회전 path 시 pair_center 오프셋(±0.225m) + 드리프트 흡수
+    control_frequency: 20.0
+    map_frame: "map"
+    base_frame: "base_footprint"
+    pair_axis_distance: 0.225
+    rotation_omega: 0.5
+    rotation_yaw_tolerance: 0.035
+
+# robot1 의 pair_follower 는 leader 모드라 비활성, 코드 self.is_leader 체크
+/robot1/apro_pair_follower:
+  ros__parameters:
+    robot_id: "robot1"
+    pair_follower_offset: 0.45
+    k_linear: 1.5
+    k_angular: 1.5
+    max_linear_velocity: 0.5
+    max_angular_velocity: 1.5
+    control_frequency: 20.0
+
+# robot2 의 pair_follower 가 실제 동작
+/robot2/apro_pair_follower:
+  ros__parameters:
+    robot_id: "robot2"
+    pair_follower_offset: 0.45
+    k_linear: 1.5
+    k_angular: 1.5
+    max_linear_velocity: 0.5
+    max_angular_velocity: 1.5
+    control_frequency: 20.0
