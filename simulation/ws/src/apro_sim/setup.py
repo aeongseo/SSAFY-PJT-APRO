@@ -28,9 +28,8 @@ setup(
     tests_require=['pytest'],
     entry_points={
         'console_scripts': [
-            # Task 3+ 에서 채워짐
-            # 'lift_attach_node = apro_sim.lift_attach_node:main',
-            # 'gz_pose_to_amcl = apro_sim.gz_pose_to_amcl:main',
+            'detach_node = apro_sim.detach_node:main',
+            # 'gz_pose_to_amcl = apro_sim.gz_pose_to_amcl:main',  # Task 4
         ],
     },
 )
