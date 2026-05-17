@@ -31,6 +31,10 @@ setup(
             'detach_node = apro_sim.detach_node:main',
             'gz_pose_to_amcl = apro_sim.gz_pose_to_amcl:main',
             'test_path_publisher = apro_sim.test_path_publisher:main',
+            'kinematic_attach_node = apro_sim.kinematic_attach_node:main',
+            'pair_role_publisher = apro_sim.pair_role_publisher:main',
+            'sim_pair_controller = apro_sim.sim_pair_controller:main',
+            'gripper_control_node = apro_sim.gripper_control_node:main',
         ],
     },
 )

@@ -1,21 +1,24 @@
 <?xml version="1.0" ?>
 <sdf version="1.10">
   <!--
-    시연용 sedan 차량 모델 (1:6 스케일).
-      - 본체 0.6m × 0.3m × 0.12m
-      - 휠 4개 (visual only, 단순 cylinder)
-    물리: 가벼운 질량으로 잡아 그리퍼/로봇이 운반 시 안정적.
+    실측 기반 sedan 차량 (1:5 스케일).
+      - 본체 0.80m (L) × 0.40m (W) × 0.20m (H)
+      - 휠 4개 visual only, r=0.06
+      - 휠베이스 0.50m, 트랙 0.30m
+
+    물리: static + collision 제거 (kinematic_attach 가 set_pose 로 위치 제어).
   -->
   <model name="car">
-    <pose>0 0 0.10 0 0 0</pose>
+    <static>true</static>
+    <pose>0 0 0.20 0 0 0</pose>
 
     <link name="car_link">
       <inertial>
         <mass>2.0</mass>
         <inertia>
-          <ixx>0.025</ixx>
-          <iyy>0.080</iyy>
-          <izz>0.090</izz>
+          <ixx>0.04</ixx>
+          <iyy>0.12</iyy>
+          <izz>0.14</izz>
           <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
         </inertia>
       </inertial>
@@ -23,27 +26,27 @@
       <!-- 하단 본체 -->
       <visual name="body_lower">
         <pose>0 0 0 0 0 0</pose>
-        <geometry><box><size>0.60 0.30 0.10</size></box></geometry>
+        <geometry><box><size>0.80 0.40 0.15</size></box></geometry>
         <material>
           <ambient>0.15 0.35 0.65 1</ambient>
           <diffuse>0.20 0.45 0.85 1</diffuse>
         </material>
       </visual>
 
-      <!-- 상단 루프 (cabin) -->
+      <!-- 상단 루프 -->
       <visual name="body_upper">
-        <pose>-0.02 0 0.08 0 0 0</pose>
-        <geometry><box><size>0.32 0.26 0.06</size></box></geometry>
+        <pose>-0.05 0 0.10 0 0 0</pose>
+        <geometry><box><size>0.45 0.36 0.08</size></box></geometry>
         <material>
           <ambient>0.10 0.25 0.55 1</ambient>
           <diffuse>0.15 0.35 0.75 1</diffuse>
         </material>
       </visual>
 
-      <!-- 전조등 표시 (앞 마커) -->
+      <!-- 전조등 -->
       <visual name="headlight">
-        <pose>0.295 0 0.02 0 1.5707963 0</pose>
-        <geometry><box><size>0.005 0.06 0.02</size></box></geometry>
+        <pose>0.395 0 0.02 0 1.5707963 0</pose>
+        <geometry><box><size>0.005 0.10 0.03</size></box></geometry>
         <material>
           <ambient>1 1 0.7 1</ambient>
           <diffuse>1 1 0.7 1</diffuse>
@@ -51,33 +54,29 @@
         </material>
       </visual>
 
-      <!-- 4개 휠 (visual only, 굴러가지 않음 — 운반용) -->
+      <!-- 4개 휠 visual. 휠베이스 0.50, 트랙 0.30 -->
       <visual name="wheel_fl">
-        <pose>0.20 0.15 -0.04 1.5707963 0 0</pose>
-        <geometry><cylinder><radius>0.05</radius><length>0.04</length></cylinder></geometry>
+        <pose>0.25 0.18 -0.06 1.5707963 0 0</pose>
+        <geometry><cylinder><radius>0.06</radius><length>0.05</length></cylinder></geometry>
         <material><ambient>0.05 0.05 0.05 1</ambient><diffuse>0.10 0.10 0.10 1</diffuse></material>
       </visual>
       <visual name="wheel_fr">
-        <pose>0.20 -0.15 -0.04 1.5707963 0 0</pose>
-        <geometry><cylinder><radius>0.05</radius><length>0.04</length></cylinder></geometry>
+        <pose>0.25 -0.18 -0.06 1.5707963 0 0</pose>
+        <geometry><cylinder><radius>0.06</radius><length>0.05</length></cylinder></geometry>
         <material><ambient>0.05 0.05 0.05 1</ambient><diffuse>0.10 0.10 0.10 1</diffuse></material>
       </visual>
       <visual name="wheel_rl">
-        <pose>-0.20 0.15 -0.04 1.5707963 0 0</pose>
-        <geometry><cylinder><radius>0.05</radius><length>0.04</length></cylinder></geometry>
+        <pose>-0.25 0.18 -0.06 1.5707963 0 0</pose>
+        <geometry><cylinder><radius>0.06</radius><length>0.05</length></cylinder></geometry>
         <material><ambient>0.05 0.05 0.05 1</ambient><diffuse>0.10 0.10 0.10 1</diffuse></material>
       </visual>
       <visual name="wheel_rr">
-        <pose>-0.20 -0.15 -0.04 1.5707963 0 0</pose>
-        <geometry><cylinder><radius>0.05</radius><length>0.04</length></cylinder></geometry>
+        <pose>-0.25 -0.18 -0.06 1.5707963 0 0</pose>
+        <geometry><cylinder><radius>0.06</radius><length>0.05</length></cylinder></geometry>
         <material><ambient>0.05 0.05 0.05 1</ambient><diffuse>0.10 0.10 0.10 1</diffuse></material>
       </visual>
 
-      <!-- 충돌체 — 본체 박스만 (간단). 휠은 visual only -->
-      <collision name="body_collision">
-        <pose>0 0 0 0 0 0</pose>
-        <geometry><box><size>0.60 0.30 0.10</size></box></geometry>
-      </collision>
+      <!-- collision 없음 (static + kinematic_attach 텔레포트 방식) -->
     </link>
   </model>
 </sdf>
