@@ -17,11 +17,17 @@
       enable_attach     — true 시 DetachableJoint plugin 활성화 (Task 3 차량 운반)
       attach_topic      — detach 트리거 토픽 (gz.msgs.Empty, ros bridge로 ROS Empty 매핑)
       attach_car_model  — 결합 대상 Gazebo 모델 이름 (기본: "car")
+      drive_mode        — "mecanum" | "velocity" (Task 4 추가)
+                          mecanum: Gazebo MecanumDrive plugin (휠 물리, 사선 안 됨)
+                          velocity: VelocityControl plugin (body에 직접 속도, 사선 정상)
+      cmd_vel_topic     — cmd_vel 토픽 이름 (페어/namespace 분리용, Task 5)
   -->
 
   <xacro:arg name="enable_attach" default="false"/>
   <xacro:arg name="attach_topic" default="/detach"/>
   <xacro:arg name="attach_car_model" default="car"/>
+  <xacro:arg name="drive_mode" default="mecanum"/>
+  <xacro:arg name="cmd_vel_topic" default="cmd_vel"/>
 
   <xacro:include filename="common.xacro"/>
   <xacro:include filename="wheel.xacro"/>
@@ -129,26 +135,56 @@
 
   <!--
     Gazebo 시뮬용 플러그인.
-    MecanumDrive: 4륜 메카넘 운동학을 plugin이 처리, /cmd_vel 받아 휠 회전 명령 발행.
-    JointStatePublisher: joint_states 토픽으로 휠/롤러 각도 발행 (RViz 시각화용).
-  -->
-  <gazebo>
-    <plugin filename="gz-sim-mecanum-drive-system"
-            name="gz::sim::systems::MecanumDrive">
-      <front_left_joint>front_left_wheel_joint</front_left_joint>
-      <front_right_joint>front_right_wheel_joint</front_right_joint>
-      <back_left_joint>back_left_wheel_joint</back_left_joint>
-      <back_right_joint>back_right_wheel_joint</back_right_joint>
-      <wheel_separation>${track}</wheel_separation>
-      <wheelbase>${wheelbase}</wheelbase>
-      <wheel_radius>${wheel_radius}</wheel_radius>
-      <topic>cmd_vel</topic>
-      <odom_topic>odom</odom_topic>
-      <tf_topic>tf</tf_topic>
-      <frame_id>odom</frame_id>
-      <child_frame_id>base_link</child_frame_id>
-    </plugin>
+    drive_mode 에 따라 MecanumDrive 또는 VelocityControl 사용.
 
+    MecanumDrive (Task 2/3 기본):
+      4륜 운동학 계산 → 휠 회전 명령. 사선(linear.y) 물리 동작 안 됨 (cylinder 휠 한계).
+
+    VelocityControl (Task 4+):
+      body link 에 cmd_vel 을 직접 적용. 사선 정상 작동.
+      단점: 휠은 visual 회전 안 함 (body가 통째로 움직임), 충돌 시 미끄러짐 없음.
+      이유: Gazebo 의 MecanumDrive plugin 은 진짜 메카넘(45° 롤러) 모델링 없이는
+            사선 추진력을 못 만듦. 시연 우선이므로 운동학적 제어로 우회.
+  -->
+  <xacro:if value="${'$(arg drive_mode)' == 'mecanum'}">
+    <gazebo>
+      <plugin filename="gz-sim-mecanum-drive-system"
+              name="gz::sim::systems::MecanumDrive">
+        <front_left_joint>front_left_wheel_joint</front_left_joint>
+        <front_right_joint>front_right_wheel_joint</front_right_joint>
+        <back_left_joint>back_left_wheel_joint</back_left_joint>
+        <back_right_joint>back_right_wheel_joint</back_right_joint>
+        <wheel_separation>${track}</wheel_separation>
+        <wheelbase>${wheelbase}</wheelbase>
+        <wheel_radius>${wheel_radius}</wheel_radius>
+        <topic>$(arg cmd_vel_topic)</topic>
+        <odom_topic>odom</odom_topic>
+        <tf_topic>tf</tf_topic>
+        <frame_id>odom</frame_id>
+        <child_frame_id>base_link</child_frame_id>
+      </plugin>
+    </gazebo>
+  </xacro:if>
+
+  <xacro:if value="${'$(arg drive_mode)' == 'velocity'}">
+    <gazebo>
+      <plugin filename="gz-sim-velocity-control-system"
+              name="gz::sim::systems::VelocityControl">
+        <topic>$(arg cmd_vel_topic)</topic>
+      </plugin>
+
+      <!-- VelocityControl 은 odom 자체 발행 안 함 → odometry_publisher 별도 -->
+      <plugin filename="gz-sim-odometry-publisher-system"
+              name="gz::sim::systems::OdometryPublisher">
+        <odom_frame>odom</odom_frame>
+        <robot_base_frame>base_footprint</robot_base_frame>
+        <odom_publish_frequency>30</odom_publish_frequency>
+        <odom_topic>odom</odom_topic>
+      </plugin>
+    </gazebo>
+  </xacro:if>
+
+  <gazebo>
     <plugin filename="gz-sim-joint-state-publisher-system"
             name="gz::sim::systems::JointStatePublisher">
       <topic>joint_states</topic>
@@ -161,6 +197,7 @@
       <publish_nested_model_pose>false</publish_nested_model_pose>
       <use_pose_vector_msg>false</use_pose_vector_msg>
       <static_publisher>false</static_publisher>
+      <update_frequency>30</update_frequency>
     </plugin>
   </gazebo>
 

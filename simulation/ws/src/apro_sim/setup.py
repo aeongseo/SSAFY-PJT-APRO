@@ -29,7 +29,8 @@ setup(
     entry_points={
         'console_scripts': [
             'detach_node = apro_sim.detach_node:main',
-            # 'gz_pose_to_amcl = apro_sim.gz_pose_to_amcl:main',  # Task 4
+            'gz_pose_to_amcl = apro_sim.gz_pose_to_amcl:main',
+            'test_path_publisher = apro_sim.test_path_publisher:main',
         ],
     },
 )
