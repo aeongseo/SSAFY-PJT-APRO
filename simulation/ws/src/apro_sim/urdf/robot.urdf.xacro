@@ -1,0 +1,178 @@
+<?xml version="1.0"?>
+<robot name="apro_robot" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!--
+    APro 페어 로봇 (현대위아 방식, 1:6 스케일).
+
+    명세 (실로봇 / ADR-0021):
+      - 차체 0.24 × 0.20 × 0.05m (낮은 차체, 차량 하부 통과)
+      - 메카넘 4륜 (반지름 0.08, 두께 0.04)
+      - 휠베이스 0.24, 트랙 0.20
+      - 타이어 그리퍼 4개 (좌앞/좌뒤/우앞/우뒤 롤러)
+
+    namespace 분리는 launch 단계에서 robot_id 인자로 처리 (Task 5).
+    여기서는 단일 로봇 spawn 가능한 base URDF만 정의.
+  -->
+
+  <xacro:include filename="common.xacro"/>
+  <xacro:include filename="wheel.xacro"/>
+  <xacro:include filename="gripper.xacro"/>
+
+  <!-- 차체 명세 -->
+  <xacro:property name="body_length" value="0.24"/>
+  <xacro:property name="body_width" value="0.20"/>
+  <xacro:property name="body_height" value="0.05"/>
+  <xacro:property name="body_mass" value="3.0"/>
+
+  <!-- 휠 명세 -->
+  <xacro:property name="wheel_radius" value="0.08"/>
+  <xacro:property name="wheel_width" value="0.04"/>
+  <xacro:property name="wheel_mass" value="0.2"/>
+  <xacro:property name="wheelbase" value="0.24"/>
+  <xacro:property name="track" value="0.20"/>
+
+  <!-- 그리퍼 명세 (좌우 측면 위치, 타이어 앞뒤 롤러 간격) -->
+  <xacro:property name="gripper_side_y" value="0.10"/>
+  <xacro:property name="gripper_front_x" value="0.03"/>
+
+  <!--
+    base_footprint: 바닥 z=0 기준 표준 frame
+    base_link: 차체 중심 (휠 반지름만큼 위)
+  -->
+  <link name="base_footprint"/>
+
+  <link name="base_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="${body_length} ${body_width} ${body_height}"/>
+      </geometry>
+      <material name="apro_body"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="${body_length} ${body_width} ${body_height}"/>
+      </geometry>
+    </collision>
+    <xacro:box_inertia m="${body_mass}" x="${body_length}" y="${body_width}" z="${body_height}"/>
+  </link>
+
+  <joint name="base_footprint_joint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 ${wheel_radius}" rpy="0 0 0"/>
+  </joint>
+
+  <!--
+    전방 표시 마커 (시각적 — 어느 쪽이 front인지 한눈에 보이게).
+  -->
+  <link name="front_marker_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.02 0.05 0.01"/>
+      </geometry>
+      <material name="apro_marker"/>
+    </visual>
+  </link>
+  <joint name="front_marker_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="front_marker_link"/>
+    <origin xyz="${body_length/2 - 0.01} 0 ${body_height/2 + 0.005}" rpy="0 0 0"/>
+  </joint>
+
+  <!-- 4륜 메카넘 -->
+  <xacro:apro_wheel prefix="front_left"
+                    x="${wheelbase/2}" y="${track/2}"
+                    wheel_radius="${wheel_radius}"
+                    wheel_width="${wheel_width}"
+                    wheel_mass="${wheel_mass}"/>
+  <xacro:apro_wheel prefix="front_right"
+                    x="${wheelbase/2}" y="${-track/2}"
+                    wheel_radius="${wheel_radius}"
+                    wheel_width="${wheel_width}"
+                    wheel_mass="${wheel_mass}"/>
+  <xacro:apro_wheel prefix="back_left"
+                    x="${-wheelbase/2}" y="${track/2}"
+                    wheel_radius="${wheel_radius}"
+                    wheel_width="${wheel_width}"
+                    wheel_mass="${wheel_mass}"/>
+  <xacro:apro_wheel prefix="back_right"
+                    x="${-wheelbase/2}" y="${-track/2}"
+                    wheel_radius="${wheel_radius}"
+                    wheel_width="${wheel_width}"
+                    wheel_mass="${wheel_mass}"/>
+
+  <!-- 그리퍼 롤러 4개 (좌앞/좌뒤/우앞/우뒤) -->
+  <xacro:apro_gripper_roller prefix="left_front"
+                              side_y="${gripper_side_y}"
+                              front_x="${gripper_front_x}"/>
+  <xacro:apro_gripper_roller prefix="left_back"
+                              side_y="${gripper_side_y}"
+                              front_x="${-gripper_front_x}"/>
+  <xacro:apro_gripper_roller prefix="right_front"
+                              side_y="${-gripper_side_y}"
+                              front_x="${gripper_front_x}"/>
+  <xacro:apro_gripper_roller prefix="right_back"
+                              side_y="${-gripper_side_y}"
+                              front_x="${-gripper_front_x}"/>
+
+  <!--
+    Gazebo 시뮬용 플러그인.
+    MecanumDrive: 4륜 메카넘 운동학을 plugin이 처리, /cmd_vel 받아 휠 회전 명령 발행.
+    JointStatePublisher: joint_states 토픽으로 휠/롤러 각도 발행 (RViz 시각화용).
+  -->
+  <gazebo>
+    <plugin filename="gz-sim-mecanum-drive-system"
+            name="gz::sim::systems::MecanumDrive">
+      <front_left_joint>front_left_wheel_joint</front_left_joint>
+      <front_right_joint>front_right_wheel_joint</front_right_joint>
+      <back_left_joint>back_left_wheel_joint</back_left_joint>
+      <back_right_joint>back_right_wheel_joint</back_right_joint>
+      <wheel_separation>${track}</wheel_separation>
+      <wheelbase>${wheelbase}</wheelbase>
+      <wheel_radius>${wheel_radius}</wheel_radius>
+      <topic>cmd_vel</topic>
+      <odom_topic>odom</odom_topic>
+      <tf_topic>tf</tf_topic>
+      <frame_id>odom</frame_id>
+      <child_frame_id>base_link</child_frame_id>
+    </plugin>
+
+    <plugin filename="gz-sim-joint-state-publisher-system"
+            name="gz::sim::systems::JointStatePublisher">
+      <topic>joint_states</topic>
+    </plugin>
+
+    <plugin filename="gz-sim-pose-publisher-system"
+            name="gz::sim::systems::PosePublisher">
+      <publish_link_pose>false</publish_link_pose>
+      <publish_model_pose>true</publish_model_pose>
+      <publish_nested_model_pose>false</publish_nested_model_pose>
+      <use_pose_vector_msg>false</use_pose_vector_msg>
+      <static_publisher>false</static_publisher>
+    </plugin>
+  </gazebo>
+
+  <!--
+    휠 마찰 — 메카넘은 등방 마찰 (mu1=mu2).
+    이유: Gazebo MecanumDrive plugin 이 4륜 각각의 회전 명령을 운동학적으로 계산하는데,
+          실제 메카넘 휠의 45° 롤러를 모델링하지 않고 plain cylinder 휠을 쓰므로,
+          plugin이 계산한 휠 회전이 지면에 마찰력으로 전달되려면 측방(mu2)도 잡혀있어야 한다.
+          mu2=0으로 두면 사선 명령 시 휠이 측방으로 미끄러져 추진력이 나오지 않는다.
+  -->
+  <gazebo reference="front_left_wheel_link">
+    <mu1>1.0</mu1><mu2>1.0</mu2>
+  </gazebo>
+  <gazebo reference="front_right_wheel_link">
+    <mu1>1.0</mu1><mu2>1.0</mu2>
+  </gazebo>
+  <gazebo reference="back_left_wheel_link">
+    <mu1>1.0</mu1><mu2>1.0</mu2>
+  </gazebo>
+  <gazebo reference="back_right_wheel_link">
+    <mu1>1.0</mu1><mu2>1.0</mu2>
+  </gazebo>
+
+</robot>
