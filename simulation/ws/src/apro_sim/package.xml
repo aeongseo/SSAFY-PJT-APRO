@@ -25,6 +25,7 @@
 
   <depend>xacro</depend>
   <depend>urdf</depend>
+  <depend>robot_state_publisher</depend>
 
   <exec_depend>apro_interfaces</exec_depend>
   <exec_depend>apro_waypoint_follower</exec_depend>

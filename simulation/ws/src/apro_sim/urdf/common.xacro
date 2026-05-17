@@ -1,0 +1,39 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- 공용 머티리얼 정의 -->
+  <material name="apro_body">
+    <color rgba="0.2 0.2 0.25 1.0"/>
+  </material>
+  <material name="apro_wheel">
+    <color rgba="0.1 0.1 0.1 1.0"/>
+  </material>
+  <material name="apro_roller">
+    <color rgba="0.7 0.5 0.1 1.0"/>
+  </material>
+  <material name="apro_marker">
+    <color rgba="0.9 0.9 0.9 1.0"/>
+  </material>
+
+  <!-- 공용 관성 매크로 (단순 박스/실린더 가정) -->
+  <xacro:macro name="box_inertia" params="m x y z">
+    <inertial>
+      <mass value="${m}"/>
+      <inertia
+        ixx="${m*(y*y+z*z)/12}" ixy="0" ixz="0"
+        iyy="${m*(x*x+z*z)/12}" iyz="0"
+        izz="${m*(x*x+y*y)/12}"/>
+    </inertial>
+  </xacro:macro>
+
+  <xacro:macro name="cylinder_inertia" params="m r h">
+    <inertial>
+      <mass value="${m}"/>
+      <inertia
+        ixx="${m*(3*r*r+h*h)/12}" ixy="0" ixz="0"
+        iyy="${m*(3*r*r+h*h)/12}" iyz="0"
+        izz="${m*r*r/2}"/>
+    </inertial>
+  </xacro:macro>
+
+</robot>

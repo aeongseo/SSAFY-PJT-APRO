@@ -286,3 +286,73 @@ EOF'
 | Gazebo | Harmonic (gz sim 8.x) |
 | NVIDIA driver | 591.74 |
 | CUDA | 13.1 |
+
+---
+
+## 진행 로그 (Task 단위)
+
+작업 중 발견한 막힘 / 결정사항을 시간 순으로 기록.
+시연 PC 셋업할 때 같은 함정에 빠지지 않게.
+
+### 2026-05-17 — Task 1: 워크스페이스 초기 구조
+
+- **환경 검증 결과 (작업 PC)**
+  - 디스크 955GB 여유 / 1TB
+  - RAM 15GB, CPU 20코어
+  - GPU RTX 4050 6GB, driver 591.74
+
+- **막힘 1: WSL2 인터넷 안 됨 (모바일 핫스팟 사용 중)**
+  - 증상: `ping 8.8.8.8` → "Destination Host Unreachable", `apt update` → "Network is unreachable"
+  - 원인: 핫스팟 환경에서 WSL2 기본 NAT가 호스트 라우팅과 충돌
+  - 해결: 트러블슈팅 섹션의 mirrored networking 모드 또는 일반 와이파이 전환
+  - 교훈: 시연 장소 와이파이를 미리 점검할 것. 핫스팟 시연은 위험
+
+- **막힘 2: sudo 비밀번호**
+  - WSL2 Ubuntu-24.04 사용자(`ssafy`) 비밀번호를 모르면 트러블슈팅 섹션 참조
+
+- **결정: 작업 위치**
+  - 레포 루트의 `/simulation/` top-level 디렉토리
+  - 실로봇 코드(`/robot/`)와 분리 → RPi5 배포에 시뮬 패키지 안 섞임
+  - 시뮬 ROS2 워크스페이스는 `simulation/ws/` (별도 colcon 빌드)
+
+- **결정: 시뮬에서 비활성화하는 실로봇 패키지**
+  - `apro_localization` (AprilTag 측위) → Gazebo ground-truth로 대체
+  - `apro_can_bridge` (CAN) → Gazebo plugin이 `/cmd_vel` 직접 발행
+
+- **빌드 검증**
+  - `cd simulation/ws && colcon build --symlink-install`
+  - `Summary: 1 package finished [15.1s]` 통과
+
+### 2026-05-17 — Task 2: 로봇 URDF + Gazebo spawn
+
+- **결정: 그리퍼 방식**
+  - 현대위아 실물 방식 (롤러 회전식) 채택
+  - 한 로봇당 4개 롤러 (좌앞/좌뒤/우앞/우뒤), continuous 조인트
+  - 실제 attach는 Task 3의 DetachableJoint로
+
+- **막힘 1: `robot_description` YAML 파싱 에러**
+  - 증상: `Unable to parse the value of parameter robot_description as yaml`
+  - 원인: `Command(['xacro', path])` 결과가 그대로 robot_state_publisher에 넘어가면 YAML로 파싱 시도
+  - 해결: `ParameterValue(Command(...), value_type=str)` 로 명시적 string 타입 지정
+  - 위치: `launch/spawn_robot.launch.py`
+
+- **막힘 2: cmd_vel 정지가 안 됨 (Ctrl+C로 안 멈춤)**
+  - 증상: `ros2 topic pub --rate 10 /cmd_vel ...` 종료 후에도 로봇 계속 움직임
+  - 원인: MecanumDrive plugin은 last-value-wins. publisher 종료해도 마지막 cmd_vel 유지
+  - 해결: 정지 시 `ros2 topic pub --once /cmd_vel ... "{linear: {x: 0.0}}"` 한 번 발행
+  - 비고: 실로봇에서도 동일. Task 4 이후 follower가 도착 시 0속도 자동 발행
+
+- **막힘 3 (미해결, Task 4로 이월): 메카넘 사선 물리 동작**
+  - 증상: `cmd_vel` 에 `linear.y` 보내면 odom은 변화 보고하지만 Gazebo 안에서 시각적으로 옆으로 안 움직임
+  - 원인: Gazebo MecanumDrive plugin은 운동학을 *계산*만 함. cylinder 휠은 45° 롤러가 없어 측방 추진력 없음
+  - 진단: `ros2 topic echo /odom --field twist.twist` → `linear.y: 0.199...` 정확히 출력됨
+  - 해결 계획: Task 4에서 `gz::sim::systems::VelocityControl` plugin으로 교체 또는
+              `/cmd_vel` 받아 모델 pose 직접 텔레포트하는 노드 추가
+  - 전진/회전은 정상 작동, 페어 follower의 회전 모드 시 사선 필요하므로 Task 4에 필수 해결
+
+- **빌드/실행 검증**
+  - `ros2 launch apro_sim spawn_robot.launch.py` 성공
+  - Gazebo 창에 검은 차체 + 흰 마커 + 노란 롤러 4개 + 검은 휠 4개 보임
+  - 전진 (`linear.x=0.2`) ✓, 회전 (`angular.z=0.5`) ✓, 사선 (`linear.y`) ✗ (위 막힘 3)
+
+### (다음 Task에서 채워짐)

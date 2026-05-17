@@ -1,0 +1,43 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!--
+    메카넘 휠 매크로.
+    실로봇 명세 (ADR-0021 / hardware spec):
+      - 휠 반지름 0.08m, 두께 0.04m
+      - 4륜 메카넘 (front_left, front_right, back_left, back_right)
+      - 휠베이스(전후) 0.24m, 트랙(좌우) 0.20m
+
+    회전축은 차체 y축(좌우 방향) 기준 continuous 조인트.
+    메카넘 동역학은 Gazebo MecanumDrive plugin이 처리 — URDF는 4륜 동일 형상.
+  -->
+
+  <xacro:macro name="apro_wheel" params="prefix x y wheel_radius wheel_width wheel_mass">
+    <link name="${prefix}_wheel_link">
+      <visual>
+        <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+        <geometry>
+          <cylinder radius="${wheel_radius}" length="${wheel_width}"/>
+        </geometry>
+        <material name="apro_wheel"/>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+        <geometry>
+          <cylinder radius="${wheel_radius}" length="${wheel_width}"/>
+        </geometry>
+      </collision>
+      <xacro:cylinder_inertia m="${wheel_mass}" r="${wheel_radius}" h="${wheel_width}"/>
+    </link>
+
+    <joint name="${prefix}_wheel_joint" type="continuous">
+      <parent link="base_link"/>
+      <child link="${prefix}_wheel_link"/>
+      <origin xyz="${x} ${y} 0" rpy="0 0 0"/>
+      <axis xyz="0 1 0"/>
+      <limit effort="10.0" velocity="10.0"/>
+      <dynamics damping="0.05" friction="0.1"/>
+    </joint>
+  </xacro:macro>
+
+</robot>
