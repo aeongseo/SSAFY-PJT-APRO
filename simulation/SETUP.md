@@ -394,4 +394,56 @@ EOF'
   - 전진 시 차량 + 로봇 같이 이동 ✓
   - `/lift_cmd "detach"` 발행 시 차량이 그 자리에 남고 로봇만 자유 이동 ✓
 
+### 2026-05-17 — Task 4: amcl_pose 브릿지 + VelocityControl + waypoint follower 연결
+
+- **결정: 메카넘 사선 우회 방식**
+  - Gazebo MecanumDrive plugin 은 cylinder 휠로는 사선 추진 불가 (45° 롤러 필요)
+  - VelocityControl plugin 으로 교체 — body link 에 cmd_vel 직접 적용
+  - 단점: 휠은 visual 회전 안 함, 충돌 시 미끄러짐 없음
+  - 장점: 사선 정상, follower pure pursuit + 회전 모드 모두 작동
+  - xacro arg `drive_mode=mecanum|velocity` 로 토글 (Task 2/3 spawn_robot.launch.py 회귀 보호)
+
+- **결정: 시뮬 코드 분리**
+  - `robot/src/` 의 apro_waypoint_follower, apro_interfaces 를 그대로 사용
+  - `simulation/ws/src/` 에 심볼릭 링크 (`ln -s ../../../robot/src/<pkg>`)
+  - `.gitignore` 로 링크 자체는 commit 제외 → 실로봇 코드는 단일 SoT
+  - 시연 PC 셋업 시 매번 ln -s 재실행 필요 (가이드 추가)
+
+- **막힘 1: URDF base_link 가 SDF 변환 시 base_footprint 로 흡수됨**
+  - 증상: DetachableJoint 와 마찬가지로 follower 의 base_frame='base_link' 도 못 찾음
+  - 해결: launch 에서 follower 파라미터 override — `base_frame: 'base_footprint'`
+  - 교훈: URDF fixed joint child link 는 SDF 변환 시 부모에 흡수, ROS 노드 frame 설정도 같이 바꿔야
+
+- **막힘 2 (핵심): Gazebo Harmonic 의 /clock 이 ROS 측에 안 흐름**
+  - 증상: ros2 topic hz /clock → 0Hz, follower control_loop timer 안 돔, 모든 use_sim_time 노드 멈춤
+  - 진단: `gz topic -e -t /clock` → 데이터 없음.
+          `gz topic -e -t /world/parking/clock` → 데이터 있음.
+  - 원인: Gazebo Harmonic 의 Physics plugin 은 /world/<name>/clock 으로만 발행, /clock 안 함
+  - 해결: ros_gz_bridge 의 CLI 인자 형식(`topic@ros_type@gz_type`) 은 양쪽 topic 명이 같아야 해서
+          /world/parking/clock → /clock 매핑 불가 → **YAML config 사용** (`config/bridge.yaml`)
+          `ros_topic_name`, `gz_topic_name`, `direction` 별도 지정
+  - 교훈: ros_gz_bridge YAML config 가 CLI 보다 유연하고 가독성 좋음.
+          앞으로 모든 launch 에서 YAML 우선
+
+- **막힘 3: ros2 daemon "context is invalid" 에러**
+  - 증상: 명령마다 `failed to create timer/publisher, context is not valid`
+  - 원인: /clock 안 흐를 때 use_sim_time daemon 에 영향, 또는 단순 stale 캐시
+  - 해결: `ros2 daemon stop && ros2 daemon start`
+  - 또는: `wsl.exe --shutdown` (WSL 안에선 `wsl` 명령 다른 거라 `.exe` 필수)
+
+- **막힘 4: 로봇 위치 reset 안 됨**
+  - 증상: 첫 cmd_vel 테스트로 로봇이 (-1.5, 1.0) → (0.17, 2.51) 이동.
+          그 후 test_path_publisher 가 (-1.5, 1.0) 기준 path 발행 →
+          cross_track_error 초과 → 즉시 STOPPED_DEVIATION
+  - 해결: launch 재시작 또는 `test_path_publisher --ros-args -p start_x:=... -p start_y:=...`
+  - 또는: Gazebo 안에서 Edit → Reset world (Ctrl+R)
+
+- **빌드/실행 검증**
+  - `ros2 launch apro_sim spawn_world_with_follower.launch.py enable_car:=false` 성공
+  - 4개 노드 (bridge, detach_node, gz_pose_to_amcl, apro_waypoint_follower) 정상 기동
+  - /clock 992Hz, /amcl_pose 정상, /follower/status 정상
+  - `test_path_publisher shape:=forward` → 로봇이 자동으로 ~1m 전진 ✓
+  - 직접 cmd_vel `linear.x=0.2 linear.y=0.2` → 대각선 이동 ✓ (VelocityControl 효과)
+  - 거리가 약간 짧은 건 pair_axis_distance=0.225 오프셋 + goal_tolerance=0.05 때문 (정상)
+
 ### (다음 Task에서 채워짐)

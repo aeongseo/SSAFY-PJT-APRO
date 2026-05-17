@@ -3,6 +3,18 @@ ws/build/
 ws/install/
 ws/log/
 
+# 시뮬 빌드용 심볼릭 링크 — robot/src/ 코드를 시뮬 워크스페이스로 끌어옴 (Task 4)
+# 실제 코드는 /robot/src/ 그대로 commit, 시뮬용 링크는 로컬 셋업 (각 시연 PC에서 ln -s 재생성)
+ws/src/apro_interfaces
+ws/src/apro_waypoint_follower
+ws/src/apro_mqtt_bridge
+ws/src/apro_pair_sync
+ws/src/apro_lift_align
+ws/src/apro_localization
+ws/src/apro_can_bridge
+ws/src/apro_scan_mask
+ws/src/apro_teleop
+
 # Python
 __pycache__/
 *.pyc
