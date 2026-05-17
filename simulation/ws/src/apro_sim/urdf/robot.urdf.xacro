@@ -12,7 +12,16 @@
 
     namespace 분리는 launch 단계에서 robot_id 인자로 처리 (Task 5).
     여기서는 단일 로봇 spawn 가능한 base URDF만 정의.
+
+    xacro args:
+      enable_attach     — true 시 DetachableJoint plugin 활성화 (Task 3 차량 운반)
+      attach_topic      — detach 트리거 토픽 (gz.msgs.Empty, ros bridge로 ROS Empty 매핑)
+      attach_car_model  — 결합 대상 Gazebo 모델 이름 (기본: "car")
   -->
+
+  <xacro:arg name="enable_attach" default="false"/>
+  <xacro:arg name="attach_topic" default="/detach"/>
+  <xacro:arg name="attach_car_model" default="car"/>
 
   <xacro:include filename="common.xacro"/>
   <xacro:include filename="wheel.xacro"/>
@@ -174,5 +183,27 @@
   <gazebo reference="back_right_wheel_link">
     <mu1>1.0</mu1><mu2>1.0</mu2>
   </gazebo>
+
+  <!--
+    DetachableJoint plugin — 차량 결합/분리 (Task 3).
+    시작 시 자동으로 robot.base_footprint <-> car.car_link 결합.
+    attach_topic (gz.msgs.Empty) 에 메시지가 오면 detach (1회성, 재결합 불가).
+
+    주의: URDF→SDF 변환 시 fixed joint(base_footprint_joint)가 collapse 되어
+          base_link 가 base_footprint 에 흡수된다. 따라서 parent_link 는
+          base_footprint 로 지정해야 한다 (Task 3 디버깅 결과).
+  -->
+  <xacro:if value="$(arg enable_attach)">
+    <gazebo>
+      <plugin filename="gz-sim-detachable-joint-system"
+              name="gz::sim::systems::DetachableJoint">
+        <parent_link>base_footprint</parent_link>
+        <child_model>$(arg attach_car_model)</child_model>
+        <child_link>car_link</child_link>
+        <topic>$(arg attach_topic)</topic>
+        <suppress_child_warning>true</suppress_child_warning>
+      </plugin>
+    </gazebo>
+  </xacro:if>
 
 </robot>

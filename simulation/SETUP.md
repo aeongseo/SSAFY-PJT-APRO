@@ -355,4 +355,43 @@ EOF'
   - Gazebo 창에 검은 차체 + 흰 마커 + 노란 롤러 4개 + 검은 휠 4개 보임
   - 전진 (`linear.x=0.2`) ✓, 회전 (`angular.z=0.5`) ✓, 사선 (`linear.y`) ✗ (위 막힘 3)
 
+### 2026-05-17 — Task 3: 주차장 world + 차량 + 그리퍼 attach
+
+- **결정: 시연 시나리오 단순화**
+  - 차량은 시작 시 로봇 위에 결합된 상태로 spawn
+  - 시연 동선: "들고 출발 → 슬롯 도착 → detach → 빠져나옴"
+  - "잡으러 진입 → 결합" 단계는 시각화 생략 (시연 임팩트는 운반/하차)
+  - Gazebo DetachableJoint plugin이 1회성이라 attach 재시도 불가
+
+- **결정: Task 3은 단일 로봇 PoC, 페어 운반은 Task 5에서 namespace와 함께**
+  - 현대위아 실제 방식 = 페어 2대가 차량 앞바퀴/뒷바퀴 양쪽에서 운반
+  - Task 3은 DetachableJoint 메커니즘 검증용 단일 로봇 attach
+  - Task 5에서 2대 spawn + 각자 DetachableJoint로 동시 attach
+
+- **막힘 1: car.sdf 의 SDF 파싱 에러**
+  - 증상: `Error reading element <pose>`, `Unable to read file`
+  - 원인: SDF는 xacro가 아닌데 `${1.5707963}` 같은 xacro 표현식이 들어감
+  - 해결: SDF에선 모든 값을 plain 숫자로 (`1.5707963`)
+  - 교훈: SDF와 xacro는 별개 파서. .sdf 파일에 `${...}` 절대 금지
+
+- **막힘 2: DetachableJoint 가 `base_link` 못 찾음**
+  - 증상: `[Err] Link with name base_link not found in model robot1`
+  - 진단: `gz model -m robot1` 으로 link 목록 확인 → base_link 없고 base_footprint 만 있음
+  - 원인: URDF→SDF 변환 시 fixed joint (base_footprint_joint) 가 collapse 되어
+          base_link 가 base_footprint 에 흡수됨 (Gazebo 표준 동작)
+  - 해결: DetachableJoint `<parent_link>base_footprint</parent_link>` 로 변경
+  - 교훈: URDF 의 fixed joint 는 Gazebo 에서 자동 흡수. plugin parameter 에 link 이름 쓸 때
+          base_footprint 같은 root link 를 우선 시도. `gz model -m <name>` 으로 확인 가능
+
+- **시각 함정: 차량이 로봇을 가림**
+  - 차량(높이 0.12m)이 로봇(높이 0.10m) 위에 spawn 돼서 위에서 보면 차량만 보임
+  - Gazebo Entity Tree 에서 car 우클릭 → Hide 로 로봇 확인 가능
+  - 또는 카메라 시점 회전 (마우스 드래그)
+
+- **빌드/실행 검증**
+  - `ros2 launch apro_sim spawn_world.launch.py` 성공
+  - `gz model --list` → 5개 모델 (ground, slot_lines, apriltags, car, robot1) 확인
+  - 전진 시 차량 + 로봇 같이 이동 ✓
+  - `/lift_cmd "detach"` 발행 시 차량이 그 자리에 남고 로봇만 자유 이동 ✓
+
 ### (다음 Task에서 채워짐)
