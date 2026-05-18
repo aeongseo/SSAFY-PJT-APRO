@@ -43,6 +43,11 @@ class Robot(Base):
     robot_role = Column(
         Enum("leader", "follower", name="robot_role"),
         default="leader",
+        # server_default 는 DB 레벨 DEFAULT 절을 생성한다.
+        # raw SQL INSERT(예: seed.py) 가 컬럼을 생략해도 NULL 제약을 피하기 위함.
+        # Python default 만 두면 ORM 인스턴스 생성 시에만 채워져, create_all() 로
+        # 만든 신규 환경의 raw INSERT 가 NotNullViolation 으로 실패한다.
+        server_default="leader",
         nullable=False,
     )
 
