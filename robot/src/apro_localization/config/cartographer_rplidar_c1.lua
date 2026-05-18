@@ -1,10 +1,11 @@
 -- Cartographer Configuration for APRO PoC (RPLiDAR C1).
 --
--- Phase 1 (current PoC): LiDAR-only, no encoder/IMU/landmark.
---   - use_pose_extrapolator = true → Cartographer 자체 motion 예측
---   - provide_odom_frame = true     → Cartographer가 odom TF도 발행 (외부 odom 불필요)
+-- Phase 2 (S14P31A109-299): LiDAR + 휠 엔코더 odometry (motion prior).
+--   - use_pose_extrapolator = true → Cartographer 자체 motion 예측 (보조)
+--   - use_odometry = true           → wheel_odom_node /odom 을 motion prior 로 사용
+--   - provide_odom_frame = true     → Cartographer 가 map→odom→base_link TF 책임
+--                                     (wheel_odom_node 의 publish_tf=false 와 일관)
 --
--- Phase 2 (카트 + 휠 엔코더): use_odometry = true + encoder_to_odom 노드 추가.
 -- Phase 3 (AprilTag landmark): use_landmarks = true + tag_to_landmark 노드 추가.
 --
 -- 기반: S14P11A401/slam_mapping/config/ydlidar_2d.lua (RC카 검증된 값)
@@ -28,8 +29,8 @@ options = {
   publish_frame_projected_to_2d = true,
   use_pose_extrapolator = true,
 
-  -- Sensor 사용 (Phase 1: LiDAR-only)
-  use_odometry = false,
+  -- Sensor 사용 (Phase 2: LiDAR + wheel encoder odometry)
+  use_odometry = true,
   use_nav_sat = false,
   use_landmarks = false,
 

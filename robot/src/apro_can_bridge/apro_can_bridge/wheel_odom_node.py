@@ -29,7 +29,7 @@ class WheelOdomNode(Node):
     def __init__(self):
         super().__init__('wheel_odom_node')
 
-        self.declare_parameter('wheel_radius', 0.08)
+        self.declare_parameter('wheel_radius', 0.04)
         self.declare_parameter('wheel_base', 0.24)
         self.declare_parameter('track_width', 0.20)
         self.declare_parameter('base_frame', 'base_link')
