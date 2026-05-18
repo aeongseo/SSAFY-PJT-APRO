@@ -150,15 +150,16 @@ def generate_launch_description():
     )
 
     # MQTT bridge — VDA5050 order → /follower/path / /lift_cmd Bool
-    # broker_host 는 launch arg 로 override:
-    #   ros2 launch apro_sim spawn_pair.launch.py mqtt_broker:=localhost
+    # 기본: EC2 broker (Lightsail SG 우회로 8083→1883 매핑). launch arg override 가능:
+    #   ros2 launch apro_sim spawn_pair.launch.py mqtt_broker:=localhost mqtt_port:=1883
     mqtt_broker = LaunchConfiguration('mqtt_broker')
+    mqtt_port = LaunchConfiguration('mqtt_port')
     mqtt_bridge = Node(
         package='apro_mqtt_bridge', executable='mqtt_client_node',
         name='mqtt_client_node', output='screen',
         parameters=[{
             'broker_host': mqtt_broker,
-            'broker_port': 1883,
+            'broker_port': ParameterValue(mqtt_port, value_type=int),
             'keepalive_sec': 30,
             'robot_code': 'robot1',   # 페어 대표 (leader)
             'state_publish_hz': 1.0,
@@ -201,8 +202,11 @@ def generate_launch_description():
         DeclareLaunchArgument('use_sim_time', default_value='true'),
         DeclareLaunchArgument(
             'mqtt_broker', default_value='k14a109.p.ssafy.io',
-            description='MQTT broker host. 실로봇과 동일하게 EC2 broker 기본. '
-                        'EC2 안 떠있을 때만 mqtt_broker:=localhost 로 override',
+            description='MQTT broker host. 실로봇과 동일하게 EC2 broker 기본.',
+        ),
+        DeclareLaunchArgument(
+            'mqtt_port', default_value='8083',
+            description='MQTT broker port. EC2 Lightsail SG 우회로 8083→1883 매핑.',
         ),
         gz_sim,
         bridge,
