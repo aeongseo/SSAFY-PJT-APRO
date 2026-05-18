@@ -1,7 +1,9 @@
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { useEffect } from 'react';
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 
 import { useAuth } from '@/hooks/useAuth';
 import { useParkingStatusStream } from '@/hooks/useParkingStatusStream';
+import { WS_AUTH_FAILURE_EVENT } from '@/hooks/useWebSocket';
 import { cn } from '@/lib/utils';
 
 import EmergencyPage from './EmergencyPage';
@@ -79,6 +81,19 @@ function AuthenticatedShell() {
   // 모든 하위 페이지(개요/슬롯/기록/...)가 같은 이벤트로 갱신되도록 레이아웃 레벨에 둔다.
   useParkingStatusStream();
   const location = useLocation();
+  const navigate = useNavigate();
+  const { logout } = useAuth();
+
+  // WS 가 BE 로부터 인증 거절(4401/4403) 을 받으면 토큰이 stale 한 상태.
+  // 어떤 위치에서 발생하든 한 번만 로그아웃 + 로그인 화면으로 보낸다.
+  useEffect(() => {
+    const handler = () => {
+      logout();
+      navigate('/admin/login', { replace: true, state: { from: location.pathname } });
+    };
+    window.addEventListener(WS_AUTH_FAILURE_EVENT, handler);
+    return () => window.removeEventListener(WS_AUTH_FAILURE_EVENT, handler);
+  }, [logout, navigate, location.pathname]);
 
   // 슬롯 등 "맵 인터랙티브" 라우트에서는 main 이 클릭을 가로채지 않게 해 빈 공간 클릭이
   // 배경 맵의 슬롯/로봇/배경에 도달하도록 한다. 단 이 경우 main 의 wheel 스크롤도 막히므로
