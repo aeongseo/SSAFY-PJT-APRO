@@ -1,0 +1,144 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!--
+    APro 4-그리퍼 (현대위아 사진 매칭).
+
+    배치 / 메커니즘:
+      - 4 모서리 pivot (LF, LB, RF, RB)
+      - stowed (open=0)  : 브래킷이 차체 길이방향 **안쪽** 으로 접혀, 같은 측면의
+                            앞/뒤 2 브래킷이 중앙에서 만남 → 사진 3 처럼 차체 옆구리에
+                            긴 직사각형 바 모양
+      - extended (close=π/2): 90° swing-out → 측면(±y) 으로 펼침, cradle 이 휠 옆 위치
+      - 좌측 (LF+LB) / 우측 (RF+RB) 같은 토픽 동기 → 사진 2 의 X-자 펼침
+
+    가시성:
+      - pivot_z 를 차체 바닥 아래로 내려 top plate 에 안 가려짐
+      - 브래킷 폭/두께 두툼하게 → 위에서 잘 보임
+
+    cradle:
+      - 브래킷 위에 두 cylinder 가 휠 양옆 (앞/뒤 wheel contact) 을 받치는 시각
+      - extended 시 cradle 이 휠 위치 근처에 오도록 offset 조정
+  -->
+
+  <!-- bracket length 0.09 → pivot 가 ±0.06 일 때 stowed tip 이 body 끝(±0.15) 에 닿음 -->
+  <xacro:property name="bracket_length" value="0.09"/>
+  <xacro:property name="bracket_width"  value="0.040"/>
+  <xacro:property name="bracket_height" value="0.025"/>
+  <xacro:property name="bracket_mass"   value="0.06"/>
+
+  <!-- cradle finger (휠 받침 cylinder, 브래킷 위로 솟음) -->
+  <xacro:property name="cradle_radius"   value="0.025"/>
+  <xacro:property name="cradle_height"   value="0.06"/>
+  <!-- cradle 위치 = 브래킷 tip 근처 (extended 시 휠 위치) -->
+  <xacro:property name="cradle_dist_from_pivot" value="0.075"/>
+  <!-- 같은 브래킷 위 두 cradle finger 사이 간격 -->
+  <xacro:property name="cradle_gap" value="0.030"/>
+
+  <!-- 측면 서보 박스 (cosmetic) — 실로봇 측면 중앙 서보 위치 표시 -->
+  <xacro:property name="servo_body_x" value="0.06"/>
+  <xacro:property name="servo_body_y" value="0.03"/>
+  <xacro:property name="servo_body_z" value="0.035"/>
+
+  <xacro:macro name="apro_servo_body" params="side side_y">
+    <link name="${side}_servo_body_link">
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry>
+          <box size="${servo_body_x} ${servo_body_y} ${servo_body_z}"/>
+        </geometry>
+        <material name="apro_body"/>
+      </visual>
+    </link>
+    <joint name="${side}_servo_body_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="${side}_servo_body_link"/>
+      <origin xyz="0 ${side_y} 0" rpy="0 0 0"/>
+    </joint>
+  </xacro:macro>
+
+  <!--
+    그리퍼 브래킷 매크로.
+
+    params:
+      corner_name : 'lf' | 'lb' | 'rf' | 'rb'
+      pivot_x, pivot_y, pivot_z : 모서리 pivot 좌표
+      arm_dir : stowed 시 브래킷이 뻗는 방향 (차체 안쪽으로 접히기 위해)
+                LF, RF (앞 모서리) → -1 (-x, 중앙으로)
+                LB, RB (뒤 모서리) → +1 (+x, 중앙으로)
+      axis_z  : joint=+π/2 cmd 받으면 측면(±y)으로 swing 되도록 부호 조정
+  -->
+  <xacro:macro name="apro_gripper_bracket"
+               params="corner_name pivot_x pivot_y pivot_z arm_dir axis_z">
+
+    <link name="gripper_${corner_name}_link">
+      <!-- 메인 브래킷 막대 -->
+      <visual>
+        <origin xyz="${arm_dir * bracket_length / 2} 0 0" rpy="0 0 0"/>
+        <geometry>
+          <box size="${bracket_length} ${bracket_width} ${bracket_height}"/>
+        </geometry>
+        <material name="apro_roller"/>
+      </visual>
+
+      <!-- collision (visual 동일) — 없으면 일부 Gazebo 버전에서 link 가 disabled -->
+      <collision>
+        <origin xyz="${arm_dir * bracket_length / 2} 0 0" rpy="0 0 0"/>
+        <geometry>
+          <box size="${bracket_length} ${bracket_width} ${bracket_height}"/>
+        </geometry>
+      </collision>
+
+      <!-- cradle finger 1 (휠 한쪽 받침) — 브래킷 위로 솟음 -->
+      <visual name="${corner_name}_cradle_a">
+        <origin xyz="${arm_dir * cradle_dist_from_pivot}
+                     ${cradle_gap / 2}
+                     ${bracket_height / 2 + cradle_height / 2}"
+                rpy="0 0 0"/>
+        <geometry>
+          <cylinder radius="${cradle_radius}" length="${cradle_height}"/>
+        </geometry>
+        <material name="apro_marker"/>
+      </visual>
+      <!-- cradle finger 2 (휠 반대쪽 받침) -->
+      <visual name="${corner_name}_cradle_b">
+        <origin xyz="${arm_dir * cradle_dist_from_pivot}
+                     ${-cradle_gap / 2}
+                     ${bracket_height / 2 + cradle_height / 2}"
+                rpy="0 0 0"/>
+        <geometry>
+          <cylinder radius="${cradle_radius}" length="${cradle_height}"/>
+        </geometry>
+        <material name="apro_marker"/>
+      </visual>
+
+      <!--
+        inertial: COM 을 브래킷 중심 (arm_dir * bracket_length/2) 으로 명시.
+        box_inertia 매크로는 origin 없이 생성하므로 default (0,0,0) = link pivot 이 되어
+        parallel-axis 보정 누락 → Gazebo 가 잘못된 inertia 로 simulation.
+        명시적 origin 지정 + 직접 inertia 계산.
+      -->
+      <inertial>
+        <origin xyz="${arm_dir * bracket_length / 2} 0 0" rpy="0 0 0"/>
+        <mass value="${bracket_mass}"/>
+        <inertia
+          ixx="${bracket_mass * (bracket_width * bracket_width + bracket_height * bracket_height) / 12}"
+          ixy="0" ixz="0"
+          iyy="${bracket_mass * (bracket_length * bracket_length + bracket_height * bracket_height) / 12}"
+          iyz="0"
+          izz="${bracket_mass * (bracket_length * bracket_length + bracket_width * bracket_width) / 12}"/>
+      </inertial>
+    </link>
+
+    <joint name="gripper_${corner_name}_joint" type="revolute">
+      <parent link="base_link"/>
+      <child link="gripper_${corner_name}_link"/>
+      <origin xyz="${pivot_x} ${pivot_y} ${pivot_z}" rpy="0 0 0"/>
+      <axis xyz="0 0 ${axis_z}"/>
+      <limit lower="0.0" upper="1.5707963" effort="50.0" velocity="6.28"/>
+      <!-- damping/friction 최소화 — plugin 출력이 막히지 않게 -->
+      <dynamics damping="0.01" friction="0.0"/>
+    </joint>
+  </xacro:macro>
+
+</robot>

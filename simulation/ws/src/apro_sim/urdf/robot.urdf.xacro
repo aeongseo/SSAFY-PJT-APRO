@@ -1,0 +1,382 @@
+<?xml version="1.0"?>
+<robot name="apro_robot" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!--
+    APro 페어 로봇 (현대위아 방식, 1:6 스케일).
+
+    명세 (실로봇 / ADR-0021):
+      - 차체 0.24 × 0.20 × 0.05m (낮은 차체, 차량 하부 통과)
+      - 메카넘 4륜 (반지름 0.08, 두께 0.04)
+      - 휠베이스 0.24, 트랙 0.20
+      - 타이어 그리퍼 4개 (좌앞/좌뒤/우앞/우뒤 롤러)
+
+    namespace 분리는 launch 단계에서 robot_id 인자로 처리 (Task 5).
+    여기서는 단일 로봇 spawn 가능한 base URDF만 정의.
+
+    xacro args:
+      enable_attach     — true 시 DetachableJoint plugin 활성화 (Task 3 차량 운반)
+      attach_topic      — detach 트리거 토픽 (gz.msgs.Empty, ros bridge로 ROS Empty 매핑)
+      attach_car_model  — 결합 대상 Gazebo 모델 이름 (기본: "car")
+      drive_mode        — "mecanum" | "velocity" (Task 4 추가)
+                          mecanum: Gazebo MecanumDrive plugin (휠 물리, 사선 안 됨)
+                          velocity: VelocityControl plugin (body에 직접 속도, 사선 정상)
+      cmd_vel_topic     — cmd_vel 토픽 이름 (페어/namespace 분리용, Task 5)
+  -->
+
+  <xacro:arg name="enable_attach" default="false"/>
+  <xacro:arg name="attach_topic" default="/detach"/>
+  <xacro:arg name="attach_car_model" default="car"/>
+  <xacro:arg name="drive_mode" default="mecanum"/>
+  <xacro:arg name="cmd_vel_topic" default="cmd_vel"/>
+  <xacro:arg name="odom_topic" default="odom"/>
+  <xacro:arg name="joint_states_topic" default="joint_states"/>
+  <xacro:arg name="tf_topic" default="tf"/>
+  <xacro:arg name="odom_frame" default="odom"/>
+  <xacro:arg name="base_frame" default="base_footprint"/>
+  <!-- Task 5 그리퍼 토픽 (좌/우 2개) -->
+  <xacro:arg name="left_gripper_topic"  default="left_gripper_cmd"/>
+  <xacro:arg name="right_gripper_topic" default="right_gripper_cmd"/>
+  <!-- leader robot 이 follower 와 결합 시 사용 (시뮬 시작 시 자동) -->
+  <xacro:arg name="link_to_follower" default="false"/>
+  <xacro:arg name="follower_model_name" default="robot2"/>
+
+  <xacro:include filename="common.xacro"/>
+  <xacro:include filename="wheel.xacro"/>
+  <xacro:include filename="gripper.xacro"/>
+
+  <!-- 차체 명세 — 상판/하판 sandwich 구조 (그리퍼가 gap 안에 숨음) -->
+  <xacro:property name="body_length" value="0.30"/>
+  <xacro:property name="body_width" value="0.22"/>
+  <xacro:property name="body_height" value="0.05"/>
+  <xacro:property name="body_mass" value="2.0"/>
+  <xacro:property name="plate_thickness" value="0.008"/>
+
+  <!-- 휠 명세 (작은 휠로 차량 하단 통과) -->
+  <xacro:property name="wheel_radius" value="0.04"/>
+  <xacro:property name="wheel_width" value="0.03"/>
+  <xacro:property name="wheel_mass" value="0.1"/>
+  <xacro:property name="wheelbase" value="0.24"/>
+  <xacro:property name="track" value="0.18"/>
+
+  <!--
+    그리퍼 pivot — 측면 중앙 부근, 작은 x 오프셋.
+    같은 측면의 2 브래킷이 **펼치면 같은 +y(또는 -y) 방향으로 평행** 으로 뻗어
+    작은 간격을 두고 휠을 앞/뒤 양쪽에서 핀치하는 구조.
+    pivot_y: 차체 옆구리 (body_width=0.22 → ±0.11).
+    pivot_x: 중앙에서 약간 떨어진 위치 (브래킷 사이 gap = 2 * pivot_x).
+  -->
+  <xacro:property name="gripper_side_y" value="0.10"/>
+  <xacro:property name="gripper_pivot_x" value="0.06"/>
+  <xacro:property name="gripper_pivot_y" value="0.11"/>
+  <xacro:property name="gripper_pivot_z" value="-0.018"/>
+
+  <!--
+    base_footprint: 바닥 z=0 기준 표준 frame
+    base_link: 차체 중심 (휠 반지름만큼 위)
+  -->
+  <link name="base_footprint"/>
+
+  <link name="base_link">
+    <!-- 상판 (top plate) — 그리퍼를 위에서 덮음 -->
+    <visual name="top_plate">
+      <origin xyz="0 0 ${body_height/2 - plate_thickness/2}" rpy="0 0 0"/>
+      <geometry>
+        <box size="${body_length} ${body_width} ${plate_thickness}"/>
+      </geometry>
+      <material name="apro_body"/>
+    </visual>
+    <!-- 하판 (bottom plate) — 그리퍼 + 서보 mount -->
+    <visual name="bottom_plate">
+      <origin xyz="0 0 ${-body_height/2 + plate_thickness/2}" rpy="0 0 0"/>
+      <geometry>
+        <box size="${body_length} ${body_width} ${plate_thickness}"/>
+      </geometry>
+      <material name="apro_body"/>
+    </visual>
+    <!-- 4 모서리 기둥 (상/하판 연결, 옆에서 보이는 골조) -->
+    <visual name="pillar_fl">
+      <origin xyz="${body_length/2 - 0.01} ${body_width/2 - 0.01} 0" rpy="0 0 0"/>
+      <geometry><box size="0.02 0.02 ${body_height}"/></geometry>
+      <material name="apro_body"/>
+    </visual>
+    <visual name="pillar_fr">
+      <origin xyz="${body_length/2 - 0.01} ${-body_width/2 + 0.01} 0" rpy="0 0 0"/>
+      <geometry><box size="0.02 0.02 ${body_height}"/></geometry>
+      <material name="apro_body"/>
+    </visual>
+    <visual name="pillar_bl">
+      <origin xyz="${-body_length/2 + 0.01} ${body_width/2 - 0.01} 0" rpy="0 0 0"/>
+      <geometry><box size="0.02 0.02 ${body_height}"/></geometry>
+      <material name="apro_body"/>
+    </visual>
+    <visual name="pillar_br">
+      <origin xyz="${-body_length/2 + 0.01} ${-body_width/2 + 0.01} 0" rpy="0 0 0"/>
+      <geometry><box size="0.02 0.02 ${body_height}"/></geometry>
+      <material name="apro_body"/>
+    </visual>
+    <!-- collision: 단순 박스 -->
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="${body_length} ${body_width} ${body_height}"/>
+      </geometry>
+    </collision>
+    <xacro:box_inertia m="${body_mass}" x="${body_length}" y="${body_width}" z="${body_height}"/>
+  </link>
+
+  <joint name="base_footprint_joint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 ${wheel_radius}" rpy="0 0 0"/>
+  </joint>
+
+  <!--
+    전방 표시 마커 (시각적 — 어느 쪽이 front인지 한눈에 보이게).
+  -->
+  <link name="front_marker_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.02 0.05 0.01"/>
+      </geometry>
+      <material name="apro_marker"/>
+    </visual>
+  </link>
+  <joint name="front_marker_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="front_marker_link"/>
+    <origin xyz="${body_length/2 - 0.01} 0 ${body_height/2 + 0.005}" rpy="0 0 0"/>
+  </joint>
+
+  <!-- 4륜 메카넘 -->
+  <xacro:apro_wheel prefix="front_left"
+                    x="${wheelbase/2}" y="${track/2}"
+                    wheel_radius="${wheel_radius}"
+                    wheel_width="${wheel_width}"
+                    wheel_mass="${wheel_mass}"/>
+  <xacro:apro_wheel prefix="front_right"
+                    x="${wheelbase/2}" y="${-track/2}"
+                    wheel_radius="${wheel_radius}"
+                    wheel_width="${wheel_width}"
+                    wheel_mass="${wheel_mass}"/>
+  <xacro:apro_wheel prefix="back_left"
+                    x="${-wheelbase/2}" y="${track/2}"
+                    wheel_radius="${wheel_radius}"
+                    wheel_width="${wheel_width}"
+                    wheel_mass="${wheel_mass}"/>
+  <xacro:apro_wheel prefix="back_right"
+                    x="${-wheelbase/2}" y="${-track/2}"
+                    wheel_radius="${wheel_radius}"
+                    wheel_width="${wheel_width}"
+                    wheel_mass="${wheel_mass}"/>
+
+  <!--
+    그리퍼 4개 — 4 모서리 브래킷, 각 측면 동기 swing-out (현대위아 사진 기반).
+    stowed = 차체 길이방향(±x) 으로 접힘 (차체 밖으로 돌출).
+    closed  = 측면(±y) 90° swing-out, cradle 이 휠 옆 위치.
+  -->
+  <!-- 좌측 서보 (cosmetic, 측면 중앙) — 실제 구동은 모서리 brackets -->
+  <xacro:apro_servo_body side="left"  side_y="${gripper_side_y}"/>
+  <xacro:apro_servo_body side="right" side_y="${-gripper_side_y}"/>
+
+  <!--
+    LF (좌-앞) : 중앙 부근 +x 오프셋 pivot, stowed +x (앞쪽으로 펼침),
+                 extended +y 방향으로 swing.
+    LB (좌-뒤) : 중앙 부근 -x 오프셋 pivot, stowed -x (뒤쪽으로 펼침),
+                 extended +y 방향. → LF 와 평행, 작은 gap 으로 휠 핀치
+    RF / RB    : 우측 대칭, extended -y 방향
+  -->
+  <xacro:apro_gripper_bracket corner_name="lf"
+                              pivot_x="${gripper_pivot_x}"  pivot_y="${gripper_pivot_y}"
+                              pivot_z="${gripper_pivot_z}"
+                              arm_dir="1" axis_z="1"/>
+  <xacro:apro_gripper_bracket corner_name="lb"
+                              pivot_x="${-gripper_pivot_x}" pivot_y="${gripper_pivot_y}"
+                              pivot_z="${gripper_pivot_z}"
+                              arm_dir="-1" axis_z="-1"/>
+  <xacro:apro_gripper_bracket corner_name="rf"
+                              pivot_x="${gripper_pivot_x}"  pivot_y="${-gripper_pivot_y}"
+                              pivot_z="${gripper_pivot_z}"
+                              arm_dir="1" axis_z="-1"/>
+  <xacro:apro_gripper_bracket corner_name="rb"
+                              pivot_x="${-gripper_pivot_x}" pivot_y="${-gripper_pivot_y}"
+                              pivot_z="${gripper_pivot_z}"
+                              arm_dir="-1" axis_z="1"/>
+
+  <!--
+    Gazebo 시뮬용 플러그인.
+    drive_mode 에 따라 MecanumDrive 또는 VelocityControl 사용.
+
+    MecanumDrive (Task 2/3 기본):
+      4륜 운동학 계산 → 휠 회전 명령. 사선(linear.y) 물리 동작 안 됨 (cylinder 휠 한계).
+
+    VelocityControl (Task 4+):
+      body link 에 cmd_vel 을 직접 적용. 사선 정상 작동.
+      단점: 휠은 visual 회전 안 함 (body가 통째로 움직임), 충돌 시 미끄러짐 없음.
+      이유: Gazebo 의 MecanumDrive plugin 은 진짜 메카넘(45° 롤러) 모델링 없이는
+            사선 추진력을 못 만듦. 시연 우선이므로 운동학적 제어로 우회.
+  -->
+  <xacro:if value="${'$(arg drive_mode)' == 'mecanum'}">
+    <gazebo>
+      <plugin filename="gz-sim-mecanum-drive-system"
+              name="gz::sim::systems::MecanumDrive">
+        <front_left_joint>front_left_wheel_joint</front_left_joint>
+        <front_right_joint>front_right_wheel_joint</front_right_joint>
+        <back_left_joint>back_left_wheel_joint</back_left_joint>
+        <back_right_joint>back_right_wheel_joint</back_right_joint>
+        <wheel_separation>${track}</wheel_separation>
+        <wheelbase>${wheelbase}</wheelbase>
+        <wheel_radius>${wheel_radius}</wheel_radius>
+        <topic>$(arg cmd_vel_topic)</topic>
+        <odom_topic>$(arg odom_topic)</odom_topic>
+        <tf_topic>$(arg tf_topic)</tf_topic>
+        <frame_id>$(arg odom_frame)</frame_id>
+        <child_frame_id>$(arg base_frame)</child_frame_id>
+      </plugin>
+    </gazebo>
+  </xacro:if>
+
+  <xacro:if value="${'$(arg drive_mode)' == 'velocity'}">
+    <gazebo>
+      <plugin filename="gz-sim-velocity-control-system"
+              name="gz::sim::systems::VelocityControl">
+        <topic>$(arg cmd_vel_topic)</topic>
+      </plugin>
+
+      <!-- VelocityControl 은 odom 자체 발행 안 함 → odometry_publisher 별도 -->
+      <plugin filename="gz-sim-odometry-publisher-system"
+              name="gz::sim::systems::OdometryPublisher">
+        <odom_frame>$(arg odom_frame)</odom_frame>
+        <robot_base_frame>$(arg base_frame)</robot_base_frame>
+        <odom_publish_frequency>30</odom_publish_frequency>
+        <odom_topic>$(arg odom_topic)</odom_topic>
+      </plugin>
+    </gazebo>
+  </xacro:if>
+
+  <gazebo>
+    <plugin filename="gz-sim-joint-state-publisher-system"
+            name="gz::sim::systems::JointStatePublisher">
+      <topic>$(arg joint_states_topic)</topic>
+    </plugin>
+
+    <plugin filename="gz-sim-pose-publisher-system"
+            name="gz::sim::systems::PosePublisher">
+      <publish_link_pose>false</publish_link_pose>
+      <publish_model_pose>true</publish_model_pose>
+      <publish_nested_model_pose>false</publish_nested_model_pose>
+      <use_pose_vector_msg>false</use_pose_vector_msg>
+      <static_publisher>false</static_publisher>
+      <update_frequency>30</update_frequency>
+    </plugin>
+  </gazebo>
+
+  <!--
+    휠 마찰 — 메카넘은 등방 마찰 (mu1=mu2).
+    이유: Gazebo MecanumDrive plugin 이 4륜 각각의 회전 명령을 운동학적으로 계산하는데,
+          실제 메카넘 휠의 45° 롤러를 모델링하지 않고 plain cylinder 휠을 쓰므로,
+          plugin이 계산한 휠 회전이 지면에 마찰력으로 전달되려면 측방(mu2)도 잡혀있어야 한다.
+          mu2=0으로 두면 사선 명령 시 휠이 측방으로 미끄러져 추진력이 나오지 않는다.
+  -->
+  <gazebo reference="front_left_wheel_link">
+    <mu1>1.0</mu1><mu2>1.0</mu2>
+  </gazebo>
+  <gazebo reference="front_right_wheel_link">
+    <mu1>1.0</mu1><mu2>1.0</mu2>
+  </gazebo>
+  <gazebo reference="back_left_wheel_link">
+    <mu1>1.0</mu1><mu2>1.0</mu2>
+  </gazebo>
+  <gazebo reference="back_right_wheel_link">
+    <mu1>1.0</mu1><mu2>1.0</mu2>
+  </gazebo>
+
+  <!--
+    그리퍼 4-bracket 위치 제어 — 측면 서보 (cosmetic) 가 모서리 브래킷 2개 동시 구동.
+    좌측 (lf+lb): left_gripper_topic 동시 listen
+    우측 (rf+rb): right_gripper_topic 동시 listen
+    Float64 target position (open=0, close=π/2) 한 값으로 4 브래킷 모두 일괄 swing.
+  -->
+  <gazebo>
+    <!-- 좌측 서보 동기 — LF + LB -->
+    <plugin filename="gz-sim-joint-position-controller-system"
+            name="gz::sim::systems::JointPositionController">
+      <joint_name>gripper_lf_joint</joint_name>
+      <topic>$(arg left_gripper_topic)</topic>
+      <p_gain>500.0</p_gain><i_gain>0.0</i_gain><d_gain>5.0</d_gain>
+      <i_min>-2.0</i_min><i_max>2.0</i_max>
+      <cmd_min>-50.0</cmd_min><cmd_max>50.0</cmd_max>
+      <initial_position>0.0</initial_position>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system"
+            name="gz::sim::systems::JointPositionController">
+      <joint_name>gripper_lb_joint</joint_name>
+      <topic>$(arg left_gripper_topic)</topic>
+      <p_gain>500.0</p_gain><i_gain>0.0</i_gain><d_gain>5.0</d_gain>
+      <i_min>-2.0</i_min><i_max>2.0</i_max>
+      <cmd_min>-50.0</cmd_min><cmd_max>50.0</cmd_max>
+      <initial_position>0.0</initial_position>
+    </plugin>
+    <!-- 우측 서보 동기 — RF + RB -->
+    <plugin filename="gz-sim-joint-position-controller-system"
+            name="gz::sim::systems::JointPositionController">
+      <joint_name>gripper_rf_joint</joint_name>
+      <topic>$(arg right_gripper_topic)</topic>
+      <p_gain>500.0</p_gain><i_gain>0.0</i_gain><d_gain>5.0</d_gain>
+      <i_min>-2.0</i_min><i_max>2.0</i_max>
+      <cmd_min>-50.0</cmd_min><cmd_max>50.0</cmd_max>
+      <initial_position>0.0</initial_position>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system"
+            name="gz::sim::systems::JointPositionController">
+      <joint_name>gripper_rb_joint</joint_name>
+      <topic>$(arg right_gripper_topic)</topic>
+      <p_gain>500.0</p_gain><i_gain>0.0</i_gain><d_gain>5.0</d_gain>
+      <i_min>-2.0</i_min><i_max>2.0</i_max>
+      <cmd_min>-50.0</cmd_min><cmd_max>50.0</cmd_max>
+      <initial_position>0.0</initial_position>
+    </plugin>
+  </gazebo>
+
+  <!--
+    Leader → Follower 결합 DetachableJoint (Task 5).
+    시뮬 시작 시 robot1.base_footprint <-> robot2.base_footprint 영구 결합.
+    /__never_detach 토픽은 발행 안 함 → 항상 결합 유지 → 페어가 한 덩어리처럼 움직임.
+    leader robot 의 URDF 에서만 활성화 (link_to_follower=true).
+  -->
+  <xacro:if value="$(arg link_to_follower)">
+    <gazebo>
+      <plugin filename="gz-sim-detachable-joint-system"
+              name="gz::sim::systems::DetachableJoint">
+        <parent_link>base_footprint</parent_link>
+        <child_model>$(arg follower_model_name)</child_model>
+        <child_link>base_footprint</child_link>
+        <topic>/__never_detach</topic>
+        <suppress_child_warning>true</suppress_child_warning>
+      </plugin>
+    </gazebo>
+  </xacro:if>
+
+  <!--
+    DetachableJoint plugin — 차량 결합/분리 (Task 3).
+    시작 시 자동으로 robot.base_footprint <-> car.car_link 결합.
+    attach_topic (gz.msgs.Empty) 에 메시지가 오면 detach (1회성, 재결합 불가).
+
+    주의: URDF→SDF 변환 시 fixed joint(base_footprint_joint)가 collapse 되어
+          base_link 가 base_footprint 에 흡수된다. 따라서 parent_link 는
+          base_footprint 로 지정해야 한다 (Task 3 디버깅 결과).
+  -->
+  <xacro:if value="$(arg enable_attach)">
+    <gazebo>
+      <plugin filename="gz-sim-detachable-joint-system"
+              name="gz::sim::systems::DetachableJoint">
+        <parent_link>base_footprint</parent_link>
+        <child_model>$(arg attach_car_model)</child_model>
+        <child_link>car_link</child_link>
+        <topic>$(arg attach_topic)</topic>
+        <suppress_child_warning>true</suppress_child_warning>
+      </plugin>
+    </gazebo>
+  </xacro:if>
+
+</robot>
