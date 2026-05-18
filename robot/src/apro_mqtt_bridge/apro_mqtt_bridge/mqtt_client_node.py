@@ -1,14 +1,12 @@
-"""APRO MQTT bridge — ROS2 ↔ VDA5050 MQTT broker (S14P31A109-118).
+"""APRO MQTT bridge — ROS2 ↔ VDA5050 MQTT broker.
 
-Scope (3차 commit, state_aggregator 통합):
+Scope:
   - MQTT connect + LWT 등록 + connection topic (8-4) ONLINE/OFFLINE/LWT
-  - state topic (8-1) 1Hz publish — state_aggregator로 ROS topic 통합 (실 데이터)
-  - order topic (8-2) → order_translator → /follower/path or /lift_cmd 분기
-  - instantAction topic (8-3) 구독 (수신 로그만 — 다음 commit에서 estop handler)
-
-다음 commit 예정:
-  - instantAction handler: estop → /estop_cmd
-  - error_collector: 6종 errorType 발생 시 state.errors 추가
+  - state topic (8-1) 1Hz publish — state_aggregator로 ROS topic 통합
+  - order topic (8-2) → OrderQueue → _dispatch_next → /follower/path or /lift_cmd
+    (Task 287: 4-task batch 직렬 처리 + lastAck=done)
+  - instantAction topic (8-3) → /estop_cmd Bool publish
+    (Task 288: startPause=E-stop / stopPause=Resume)
 """
 import json
 from typing import Optional
@@ -92,9 +90,10 @@ class MqttClientNode(Node):
         # ── Error collector (6종 errorType 수집) ──
         self._error_collector = ErrorCollector(self, self._aggregator)
 
-        # ── ROS publishers (order → follower/lift) ──
+        # ── ROS publishers (order → follower/lift, instantAction → estop) ──
         self.pub_path = self.create_publisher(WaypointPath, '/follower/path', 10)
         self.pub_lift = self.create_publisher(Bool, '/lift_cmd', 10)
+        self.pub_estop = self.create_publisher(Bool, '/estop_cmd', 10)
 
         # ── Order queue (Task 287) — 4-task batch 직렬 처리 ──
         self._queue = OrderQueue()
@@ -287,10 +286,15 @@ class MqttClientNode(Node):
     # ─────────────── InstantAction handler (8-3) ───────────────
 
     def _handle_instant_action(self, data: dict):
-        """instantAction 수신 처리.
+        """instantAction 수신 처리 (Task 288).
 
-        Q6 결정사항: estop / resume / startPause / stopPause 등 실제 처리는
-        추후 구현 예정. 본 commit은 parsing + 로그만 (framework 골격).
+        서버 명세 (backend/apro/vda5050/instant_action.py):
+          - startPause = E-stop  → /estop_cmd Bool(True)
+          - stopPause  = Resume  → /estop_cmd Bool(False)
+
+        큐 정책: pause/resume 사이에도 OrderQueue in-flight·pending 을 유지한다
+        (VDA5050 spec — pause 는 일시정지). resume 이후 follower/lift 노드가
+        이어서 동작을 재개하는 로직은 본 Task 범위 밖.
         """
         actions = data.get('instantActions', [])
         for action_data in actions:
@@ -302,11 +306,22 @@ class MqttClientNode(Node):
                 )
                 continue
 
-            self.get_logger().warning(
-                f'instantAction {action.actionType.value} '
-                f'(blocking={action.blockingType}, id={action.actionId[:8]}...) '
-                '— TODO 추후 구현 (Q6)'
-            )
+            if action.actionType == ActionType.START_PAUSE:
+                self.pub_estop.publish(Bool(data=True))
+                self.get_logger().warning(
+                    f'instantAction startPause (E-stop) → /estop_cmd=True '
+                    f'(actionId={action.actionId[:8]}, blocking={action.blockingType})'
+                )
+            elif action.actionType == ActionType.STOP_PAUSE:
+                self.pub_estop.publish(Bool(data=False))
+                self.get_logger().warning(
+                    f'instantAction stopPause (Resume) → /estop_cmd=False '
+                    f'(actionId={action.actionId[:8]}, blocking={action.blockingType})'
+                )
+            else:
+                self.get_logger().warning(
+                    f'instantAction {action.actionType.value} 미지원 (drop)'
+                )
 
     # ─────────────── State publish (1Hz, aggregator 기반) ───────────────
 
