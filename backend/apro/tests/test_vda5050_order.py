@@ -201,6 +201,41 @@ class TestBuildEdges:
         # 두 번째 엣지: 액션 없음
         assert edges[1]["actions"] == []
 
+    def test_forward_start_inserts_forward_on_first_edge(self, path_three):
+        """start_motion_mode='forward' 일 때 첫 엣지 액션은 forward 가 된다."""
+        edges = build_edges(path_three, start_motion_mode="forward")
+
+        assert edges[0]["actions"][0]["actionParameters"] == [{"key": "mode", "value": "forward"}]
+
+    def test_forward_start_has_no_action_after_turn(self, path_three):
+        """
+        start_motion_mode='forward' + 회전 있는 경로 →
+        이미 forward 이므로 회전 직후에도 추가 액션을 삽입하지 않는다 (forward 유지).
+        """
+        edges = build_edges(path_three, start_motion_mode="forward")
+
+        # 첫 엣지만 forward, 회전 직후 엣지는 액션 없음
+        assert edges[0]["actions"][0]["actionParameters"] == [{"key": "mode", "value": "forward"}]
+        assert edges[1]["actions"] == []
+
+    def test_forward_start_on_straight_path_has_no_extra_action(self, path_straight):
+        """forward 시작 + 직선만 → 첫 엣지 forward, 나머지 액션 없음."""
+        edges = build_edges(path_straight, start_motion_mode="forward")
+
+        assert edges[0]["actions"][0]["actionParameters"] == [{"key": "mode", "value": "forward"}]
+        assert edges[1]["actions"] == []
+
+    def test_default_start_motion_mode_is_reverse(self, path_three):
+        """start_motion_mode 인자를 생략하면 기존 동작(reverse)이 유지된다."""
+        edges_default = build_edges(path_three)
+        edges_explicit = build_edges(path_three, start_motion_mode="reverse")
+
+        assert (
+            edges_default[0]["actions"][0]["actionParameters"]
+            == edges_explicit[0]["actions"][0]["actionParameters"]
+            == [{"key": "mode", "value": "reverse"}]
+        )
+
     def test_middle_edges_have_no_actions(self, path_three):
         """회전이 있는 경로에서 첫/forward 삽입 엣지를 제외한 나머지는 actions가 비어 있다."""
         # path_three는 엣지가 2개뿐이므로 첫 번째=reverse, 두 번째=forward
