@@ -26,7 +26,6 @@ import math
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import (
-    QoSDurabilityPolicy,
     QoSHistoryPolicy,
     QoSProfile,
     QoSReliabilityPolicy,
@@ -104,11 +103,13 @@ class SimPairController(Node):
             history=QoSHistoryPolicy.KEEP_LAST,
             depth=10,
         )
+        # path: RELIABLE + VOLATILE — apro_mqtt_bridge default publisher 와 매칭.
+        # (이전 TRANSIENT_LOCAL 은 test_path_publisher --once late-join 대응이었지만
+        #  MQTT bridge 가 publisher 라 mqtt 가 재전송 보장)
         path_qos = QoSProfile(
             reliability=QoSReliabilityPolicy.RELIABLE,
-            durability=QoSDurabilityPolicy.TRANSIENT_LOCAL,
             history=QoSHistoryPolicy.KEEP_LAST,
-            depth=1,
+            depth=10,
         )
 
         self.create_subscription(
