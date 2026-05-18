@@ -13,10 +13,49 @@ from models.parking_slot import ParkingSlot
 from models.robot import Robot
 from models.robot_task import RobotTask
 from services.robot_service import get_idle_robots
+from vda5050.order_builder import find_first_turn_index
 
 ENTRY_NODE   = 6 * PARKING_COLS + 3
 STANDBY_NODE = 6 * PARKING_COLS + 4  # STANDBY_TOP (기본 대기 위치)
 EXIT_NODE    = 6 * PARKING_COLS + 6
+
+
+def determine_start_motion_mode(db: Session, robot_id: int) -> str:
+    """
+    다음 태스크의 setMotionMode 시작 값(reverse | forward)을 결정한다.
+
+    배경:
+      리더/팔로워 페어는 "리더가 앞에 있는 상태에서 reverse로 출발" 한다는
+      static 가정 하에 운용된다. 회전이 있는 태스크는 회전 자체가 리더를 다시
+      앞으로 보내므로 invariant가 복원되지만, 회전 없는 직선 태스크는 리더 위치를
+      바꾸지 않아 다음 태스크의 시작 모드를 반대로 해야 한다.
+
+    규칙:
+      최신 done move 태스크부터 거꾸로 보며, 회전이 없는 태스크 수(N)를 센다.
+      회전을 포함한 태스크를 만나면 멈춘다 (그 시점 상태 = reverse 로 리셋).
+      N 이 홀수면 forward, 짝수(0 포함)면 reverse 를 반환한다.
+
+    이력이 없으면 기본값 "reverse".
+    """
+    tasks = (
+        db.query(RobotTask)
+        .filter(
+            RobotTask.robot_id == robot_id,
+            RobotTask.task_type == "move",
+            RobotTask.status == "done",
+            RobotTask.path.isnot(None),
+        )
+        .order_by(RobotTask.id.desc())
+        .all()
+    )
+
+    straight_count = 0
+    for t in tasks:
+        if find_first_turn_index(t.path) != -1:
+            break
+        straight_count += 1
+
+    return "forward" if straight_count % 2 == 1 else "reverse"
 
 
 def _get_robot_current_node(db: Session, robot: Robot) -> int:
