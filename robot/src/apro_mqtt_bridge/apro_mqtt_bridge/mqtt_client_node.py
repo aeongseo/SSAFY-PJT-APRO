@@ -1,14 +1,12 @@
-"""APRO MQTT bridge — ROS2 ↔ VDA5050 MQTT broker (S14P31A109-118).
+"""APRO MQTT bridge — ROS2 ↔ VDA5050 MQTT broker.
 
-Scope (3차 commit, state_aggregator 통합):
+Scope:
   - MQTT connect + LWT 등록 + connection topic (8-4) ONLINE/OFFLINE/LWT
-  - state topic (8-1) 1Hz publish — state_aggregator로 ROS topic 통합 (실 데이터)
-  - order topic (8-2) → order_translator → /follower/path or /lift_cmd 분기
-  - instantAction topic (8-3) 구독 (수신 로그만 — 다음 commit에서 estop handler)
-
-다음 commit 예정:
-  - instantAction handler: estop → /estop_cmd
-  - error_collector: 6종 errorType 발생 시 state.errors 추가
+  - state topic (8-1) 1Hz publish — state_aggregator로 ROS topic 통합
+  - order topic (8-2) → OrderQueue → _dispatch_next → /follower/path or /lift_cmd
+    (Task 287: 4-task batch 직렬 처리 + lastAck=done)
+  - instantAction topic (8-3) → /estop_cmd Bool publish
+    (Task 288: startPause=E-stop / stopPause=Resume)
 """
 import json
 from typing import Optional
@@ -18,9 +16,10 @@ import rclpy
 from rclpy.node import Node
 from std_msgs.msg import Bool
 
-from apro_interfaces.msg import WaypointPath
+from apro_interfaces.msg import FollowerStatus, WaypointPath
 
 from apro_mqtt_bridge.error_collector import ErrorCollector
+from apro_mqtt_bridge.order_queue import OrderQueue
 from apro_mqtt_bridge.order_translator import translate_order_to_waypoint_path
 from apro_mqtt_bridge.state_aggregator import StateAggregator
 from apro_mqtt_bridge.vda5050_schemas import (
@@ -91,9 +90,20 @@ class MqttClientNode(Node):
         # ── Error collector (6종 errorType 수집) ──
         self._error_collector = ErrorCollector(self, self._aggregator)
 
-        # ── ROS publishers (order → follower/lift) ──
+        # ── ROS publishers (order → follower/lift, instantAction → estop) ──
         self.pub_path = self.create_publisher(WaypointPath, '/follower/path', 10)
         self.pub_lift = self.create_publisher(Bool, '/lift_cmd', 10)
+        self.pub_estop = self.create_publisher(Bool, '/estop_cmd', 10)
+
+        # ── Order queue (Task 287) — 4-task batch 직렬 처리 ──
+        self._queue = OrderQueue()
+        self._lift_done_timer = None
+
+        # follower 완료 신호 (move 완료 → done 전환)
+        self.create_subscription(
+            FollowerStatus, '/follower/status',
+            self._on_follower_status, 10,
+        )
 
         # ── MQTT client ──
         self.client = mqtt.Client(client_id=f"apro-{self.robot_code}",
@@ -174,7 +184,7 @@ class MqttClientNode(Node):
         elif msg.topic == topic_instant_action(self.robot_code):
             self._handle_instant_action(data)
 
-    # ─────────────── Order handler (8-2) ───────────────
+    # ─────────────── Order handler (8-2) — 큐 적재 only ───────────────
 
     def _handle_order(self, data: dict):
         try:
@@ -191,6 +201,27 @@ class MqttClientNode(Node):
             if map_id:
                 self._aggregator.set_map_id(map_id)
 
+        pushed = self._queue.push(order)
+        if not pushed:
+            self.get_logger().info(
+                f'Duplicate orderId {order.orderId} dropped (QoS=1 redelivery)'
+            )
+            return
+
+        self.get_logger().info(
+            f'Order queued: orderId={order.orderId}, taskId={order.taskId}, '
+            f'taskType={order.taskType.value}, seq={order.seq}, '
+            f'pending={self._queue.pending_count}'
+        )
+        self._dispatch_next()
+
+    # ─────────────── Dispatch / done 전환 ───────────────
+
+    def _dispatch_next(self):
+        order = self._queue.pop_next()
+        if order is None:
+            return
+
         self._current_task_id = order.taskId
         self._error_collector.set_current_task_id(order.taskId)
         self._last_ack = LastAck(
@@ -206,7 +237,7 @@ class MqttClientNode(Node):
         if is_move:
             self.pub_path.publish(path)
             self.get_logger().info(
-                f'Order → /follower/path: orderId={order.orderId}, '
+                f'Dispatch → /follower/path: orderId={order.orderId}, '
                 f'{len(path.waypoints)} waypoints, reverse={path.reverse}'
             )
         else:
@@ -214,16 +245,56 @@ class MqttClientNode(Node):
             lift_msg.data = (order.taskType == TaskType.LIFT)
             self.pub_lift.publish(lift_msg)
             self.get_logger().info(
-                f'Order {order.taskType.value} → /lift_cmd={lift_msg.data}'
+                f'Dispatch {order.taskType.value} → /lift_cmd={lift_msg.data}'
             )
+            # 펌웨어가 lift 완료 신호를 발행하지 않으므로 (can.c 0x210 data[2]=0 고정)
+            # ramp 시간(90°×5ms=450ms) + 마진 150ms = 600ms 타이머로 done 전환.
+            self._lift_done_timer = self.create_timer(
+                0.6, self._on_lift_done_timeout,
+            )
+
+    def _on_follower_status(self, msg: FollowerStatus):
+        in_flight = self._queue.in_flight
+        if in_flight is None or in_flight.taskType != TaskType.MOVE:
+            return
+        if msg.order_id != in_flight.orderId:
+            return
+        if msg.state == FollowerStatus.STATE_ARRIVED:
+            self._mark_done_and_advance()
+
+    def _on_lift_done_timeout(self):
+        if self._lift_done_timer is not None:
+            self._lift_done_timer.cancel()
+            self.destroy_timer(self._lift_done_timer)
+            self._lift_done_timer = None
+        self._mark_done_and_advance()
+
+    def _mark_done_and_advance(self):
+        completed = self._queue.mark_done()
+        if completed is not None:
+            self._last_ack = LastAck(
+                taskId=completed.taskId,
+                ackType=AckType.DONE,
+                timestamp=utc_iso_now(),
+            )
+            self.get_logger().info(
+                f'Task done: orderId={completed.orderId}, '
+                f'taskId={completed.taskId}, pending={self._queue.pending_count}'
+            )
+        self._dispatch_next()
 
     # ─────────────── InstantAction handler (8-3) ───────────────
 
     def _handle_instant_action(self, data: dict):
-        """instantAction 수신 처리.
+        """instantAction 수신 처리 (Task 288).
 
-        Q6 결정사항: estop / resume / startPause / stopPause 등 실제 처리는
-        추후 구현 예정. 본 commit은 parsing + 로그만 (framework 골격).
+        서버 명세 (backend/apro/vda5050/instant_action.py):
+          - startPause = E-stop  → /estop_cmd Bool(True)
+          - stopPause  = Resume  → /estop_cmd Bool(False)
+
+        큐 정책: pause/resume 사이에도 OrderQueue in-flight·pending 을 유지한다
+        (VDA5050 spec — pause 는 일시정지). resume 이후 follower/lift 노드가
+        이어서 동작을 재개하는 로직은 본 Task 범위 밖.
         """
         actions = data.get('instantActions', [])
         for action_data in actions:
@@ -235,11 +306,22 @@ class MqttClientNode(Node):
                 )
                 continue
 
-            self.get_logger().warning(
-                f'instantAction {action.actionType.value} '
-                f'(blocking={action.blockingType}, id={action.actionId[:8]}...) '
-                '— TODO 추후 구현 (Q6)'
-            )
+            if action.actionType == ActionType.START_PAUSE:
+                self.pub_estop.publish(Bool(data=True))
+                self.get_logger().warning(
+                    f'instantAction startPause (E-stop) → /estop_cmd=True '
+                    f'(actionId={action.actionId[:8]}, blocking={action.blockingType})'
+                )
+            elif action.actionType == ActionType.STOP_PAUSE:
+                self.pub_estop.publish(Bool(data=False))
+                self.get_logger().warning(
+                    f'instantAction stopPause (Resume) → /estop_cmd=False '
+                    f'(actionId={action.actionId[:8]}, blocking={action.blockingType})'
+                )
+            else:
+                self.get_logger().warning(
+                    f'instantAction {action.actionType.value} 미지원 (drop)'
+                )
 
     # ─────────────── State publish (1Hz, aggregator 기반) ───────────────
 
