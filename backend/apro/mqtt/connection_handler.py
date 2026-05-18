@@ -99,6 +99,16 @@ def handle_connection_message(app, robot_code: str, raw_payload: bytes) -> None:
         rid, new_status = status_change
         emit_robot_status_changed_threadsafe(app, rid, new_status, None)
 
+        # ── ONLINE 복구 시 재발행 + 조건부 stopPause ──────────────────────────
+        # _apply_connection_status 가 offline→idle 전이를 반환했을 때만 트리거.
+        # 미완(pending/in_progress) order 를 같은 (orderId, orderUpdateId) 로
+        # 재발행해 로봇이 끊김 없이 이어서 처리하도록 한다. 자체 pause 해제용
+        # stopPause 도 함께 발행하되, 운영자 의도 estop 인 경우는 생략한다.
+        if new_status == "idle":
+            # 순환 import 방지 위해 함수 내부에서 지연 import.
+            from services.reconnect_recovery import schedule_recovery_threadsafe
+            schedule_recovery_threadsafe(app, rid)
+
 
 def _parse_connected(robot_code: str, raw_payload: bytes) -> bool | None:
     """
