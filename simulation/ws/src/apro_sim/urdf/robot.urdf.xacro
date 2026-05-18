@@ -58,9 +58,9 @@
   <xacro:property name="wheelbase" value="0.24"/>
   <xacro:property name="track" value="0.18"/>
 
-  <!-- 그리퍼: 차체 측면 (y=±0.10) 에 위치, LIFT 시 외부로 5cm 확장 -->
+  <!-- 그리퍼: 좌/우 측면 (y=±0.10), 앞/뒤 prong pivot x=±0.10 — 차량 휠베이스 0.5m 에 매칭 -->
   <xacro:property name="gripper_side_y" value="0.10"/>
-  <xacro:property name="gripper_front_x" value="0.03"/>
+  <xacro:property name="gripper_pivot_offset_x" value="0.10"/>
 
   <!--
     base_footprint: 바닥 z=0 기준 표준 frame
@@ -163,11 +163,22 @@
                     wheel_mass="${wheel_mass}"/>
 
   <!--
-    그리퍼 2개 (좌/우) — 옆편 중앙 pivot, 단일 swing-out 팔.
-    팔 끝에 2개 cradle 롤러 (앞/뒤로 분기) — 바퀴 감싸는 시각화.
+    그리퍼 4개 — 좌/우 측면 중앙 서보 1개씩 × 앞/뒤 prong 2개 동시 구동.
+    같은 토픽 (좌_gripper_cmd / 우_gripper_cmd) 으로 prong 2개 동시 swing.
+    프롱 끝 cradle 롤러가 차량 휠을 감쌈.
   -->
-  <xacro:apro_gripper_arm side="left"  side_y="${gripper_side_y}"  axis_z="1"/>
-  <xacro:apro_gripper_arm side="right" side_y="${-gripper_side_y}" axis_z="-1"/>
+  <!-- 좌측: 서보 박스 + 앞/뒤 prong -->
+  <xacro:apro_servo_body side="left"  side_y="${gripper_side_y}"/>
+  <xacro:apro_gripper_arm side="left"  prefix="front" pivot_x="${gripper_pivot_offset_x}"
+                          arm_dir="1"  side_y="${gripper_side_y}"  axis_z="1"/>
+  <xacro:apro_gripper_arm side="left"  prefix="back"  pivot_x="${-gripper_pivot_offset_x}"
+                          arm_dir="-1" side_y="${gripper_side_y}"  axis_z="-1"/>
+  <!-- 우측: 서보 박스 + 앞/뒤 prong -->
+  <xacro:apro_servo_body side="right" side_y="${-gripper_side_y}"/>
+  <xacro:apro_gripper_arm side="right" prefix="front" pivot_x="${gripper_pivot_offset_x}"
+                          arm_dir="1"  side_y="${-gripper_side_y}" axis_z="-1"/>
+  <xacro:apro_gripper_arm side="right" prefix="back"  pivot_x="${-gripper_pivot_offset_x}"
+                          arm_dir="-1" side_y="${-gripper_side_y}" axis_z="1"/>
 
   <!--
     Gazebo 시뮬용 플러그인.
@@ -258,13 +269,15 @@
   </gazebo>
 
   <!--
-    그리퍼 4-fork 위치 제어 (Task 5).
-    각 fork 별 JointPositionController plugin, Float64 target position 발행.
+    그리퍼 4-prong 위치 제어 — 좌/우 각 측면 서보 1개가 prong 2개 동시 구동.
+    같은 토픽 (left_gripper_topic / right_gripper_topic) 에 2 plugin 이 동시 listen.
+    Float64 target position (open=0, close=π/2) 한 값으로 4 prong 모두 일괄 swing.
   -->
   <gazebo>
+    <!-- 좌측 서보 — 좌-앞, 좌-뒤 prong 동시 -->
     <plugin filename="gz-sim-joint-position-controller-system"
             name="gz::sim::systems::JointPositionController">
-      <joint_name>left_gripper_joint</joint_name>
+      <joint_name>left_front_gripper_joint</joint_name>
       <topic>$(arg left_gripper_topic)</topic>
       <p_gain>100.0</p_gain><i_gain>0.5</i_gain><d_gain>2.0</d_gain>
       <i_min>-1.0</i_min><i_max>1.0</i_max>
@@ -272,7 +285,24 @@
     </plugin>
     <plugin filename="gz-sim-joint-position-controller-system"
             name="gz::sim::systems::JointPositionController">
-      <joint_name>right_gripper_joint</joint_name>
+      <joint_name>left_back_gripper_joint</joint_name>
+      <topic>$(arg left_gripper_topic)</topic>
+      <p_gain>100.0</p_gain><i_gain>0.5</i_gain><d_gain>2.0</d_gain>
+      <i_min>-1.0</i_min><i_max>1.0</i_max>
+      <cmd_min>-10.0</cmd_min><cmd_max>10.0</cmd_max>
+    </plugin>
+    <!-- 우측 서보 — 우-앞, 우-뒤 prong 동시 -->
+    <plugin filename="gz-sim-joint-position-controller-system"
+            name="gz::sim::systems::JointPositionController">
+      <joint_name>right_front_gripper_joint</joint_name>
+      <topic>$(arg right_gripper_topic)</topic>
+      <p_gain>100.0</p_gain><i_gain>0.5</i_gain><d_gain>2.0</d_gain>
+      <i_min>-1.0</i_min><i_max>1.0</i_max>
+      <cmd_min>-10.0</cmd_min><cmd_max>10.0</cmd_max>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system"
+            name="gz::sim::systems::JointPositionController">
+      <joint_name>right_back_gripper_joint</joint_name>
       <topic>$(arg right_gripper_topic)</topic>
       <p_gain>100.0</p_gain><i_gain>0.5</i_gain><d_gain>2.0</d_gain>
       <i_min>-1.0</i_min><i_max>1.0</i_max>
