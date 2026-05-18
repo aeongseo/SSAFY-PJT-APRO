@@ -22,11 +22,16 @@ from models.parking_record import ParkingRecord
 from models.parking_slot import ParkingSlot
 from models.robot import Robot
 from mqtt.publisher import publish_order
-from services.path_service import ENTRY_NODE, plan_entry_tasks, plan_exit_tasks
+from services.path_service import (
+    ENTRY_NODE,
+    determine_start_motion_mode,
+    plan_entry_tasks,
+    plan_exit_tasks,
+)
 from services.reservation import reserve_path
 from services.robot_service import is_unavailable
 from services.task_queue import RobotQueueManager, QueuedTask
-from vda5050.order_builder import new_order_id, next_header_id
+from vda5050.order_builder import find_first_turn_index, new_order_id, next_header_id
 from vda5050.schemas import build_order
 
 logger = logging.getLogger(__name__)
@@ -246,6 +251,16 @@ async def _publish_tasks(app: FastAPI, robot: Robot, task_snapshots: list) -> No
     header_ids  = app.state.header_ids
     r           = app.state.redis
 
+    # 사이클 시작 시점에 직전 done 이력으로 초기 모드를 결정한다.
+    # 사이클 내 여러 move 태스크가 발행되는 경우(예: 입차의 move→entry / move→slot),
+    # 같은 사이클의 앞선 move는 아직 done 이 아니므로 DB 조회만으로는 토글이 반영되지 않는다.
+    # 따라서 사이클 내에서는 메모리상 토글/리셋으로 추적한다.
+    db = SessionLocal()
+    try:
+        current_motion_mode = determine_start_motion_mode(db, robot.id)
+    finally:
+        db.close()
+
     prev_path = None
     for task_id, task_type, seq, task_path, destination, order_id, order_update_id in task_snapshots:
         if task_path:
@@ -273,7 +288,17 @@ async def _publish_tasks(app: FastAPI, robot: Robot, task_snapshots: list) -> No
             seq=seq,
             serialized_path=path_for_order,
             destination=destination,
+            start_motion_mode=current_motion_mode,
         )
+
+        # 같은 사이클 내 다음 move 를 위해 모드 갱신.
+        # 회전 포함 move → reverse 로 리셋, 직선 move → 반대로 토글.
+        # lift/lower 는 모션 모드에 영향 없음.
+        if task_type == "move" and task_path:
+            if find_first_turn_index(task_path) != -1:
+                current_motion_mode = "reverse"
+            else:
+                current_motion_mode = "forward" if current_motion_mode == "reverse" else "reverse"
 
         if task_type == "move" and task_path:
             reserve_path(

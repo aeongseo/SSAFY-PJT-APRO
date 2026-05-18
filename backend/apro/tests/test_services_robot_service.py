@@ -55,6 +55,27 @@ def test_get_idle_robots_filters_idle_status():
     assert result == [idle_a, idle_b]
 
 
+def test_get_idle_robots_excludes_followers():
+    """follower 로봇은 태스크 배정 후보에서 빠진다.
+
+    SQLAlchemy 필터식(BinaryExpression) 은 동등 비교가 어려우므로
+    filter() 호출 횟수와 식의 문자열 표현으로 검증한다.
+    페어 follower 가 리더 명령으로만 움직이는 운영 정책을 회귀로 방어한다.
+    """
+    db = MagicMock()
+    q = MagicMock()
+    q.filter.return_value = q
+    q.all.return_value = []
+    db.query.return_value = q
+
+    robot_service.get_idle_robots(db)
+
+    assert q.filter.call_count == 2
+    filter_exprs = [str(call.args[0]) for call in q.filter.call_args_list]
+    assert any("status" in expr for expr in filter_exprs)
+    assert any("robot_role" in expr for expr in filter_exprs)
+
+
 # ── 페어 무결성 ─────────────────────────────────────────────────────────────
 
 
