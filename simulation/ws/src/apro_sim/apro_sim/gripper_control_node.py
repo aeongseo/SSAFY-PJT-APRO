@@ -19,7 +19,7 @@ Float64 target position 을 받아 PID 제어.
 import rclpy
 from rclpy.node import Node
 
-from std_msgs.msg import Float64, String
+from std_msgs.msg import Bool, Float64
 
 
 class GripperControlNode(Node):
@@ -49,7 +49,7 @@ class GripperControlNode(Node):
                     Float64, f'/{rid}/{side}_cmd', 10,
                 )
 
-        self.create_subscription(String, cmd_topic, self._on_cmd, 10)
+        self.create_subscription(Bool, cmd_topic, self._on_cmd, 10)
 
         # 시작 시 열린 상태로 초기화 (1회만 발행, plugin 이 latch 함)
         self.create_timer(1.0, self._init_open_once)
@@ -67,16 +67,14 @@ class GripperControlNode(Node):
         self._init_done = True
         self.get_logger().info('초기 그리퍼 위치 = OPEN')
 
-    def _on_cmd(self, msg: String):
-        cmd = msg.data.strip().lower()
-        if cmd in ('lift', 'close', 'attach'):
+    def _on_cmd(self, msg: Bool):
+        # VDA5050 호환: True=lift(close), False=lower(open)
+        if msg.data:
             self._publish_all(self.close_pos)
-            self.get_logger().info('LIFT → 그리퍼 CLOSE')
-        elif cmd in ('lower', 'open', 'release', 'detach', 'drop'):
-            self._publish_all(self.open_pos)
-            self.get_logger().info('LOWER → 그리퍼 OPEN')
+            self.get_logger().info('LIFT (True) → 그리퍼 CLOSE')
         else:
-            self.get_logger().warn(f'알 수 없는 lift_cmd: "{cmd}"')
+            self._publish_all(self.open_pos)
+            self.get_logger().info('LOWER (False) → 그리퍼 OPEN')
 
     def _publish_all(self, position):
         m = Float64()

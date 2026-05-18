@@ -18,7 +18,7 @@ from rclpy.qos import (
 )
 
 from apro_interfaces.msg import PairRole
-from std_msgs.msg import String
+from std_msgs.msg import Bool
 
 
 class PairRolePublisher(Node):
@@ -47,16 +47,16 @@ class PairRolePublisher(Node):
         )
 
         self.pub = self.create_publisher(PairRole, topic, role_qos)
-        self.create_subscription(String, cmd_topic, self._on_cmd, 10)
+        self.create_subscription(Bool, cmd_topic, self._on_cmd, 10)
 
         self.get_logger().info(
             f'pair_role_publisher ready '
             f'(대기 중 — /lift_cmd "lift" 받으면 PairRole 발행)'
         )
 
-    def _on_cmd(self, msg: String):
-        cmd = msg.data.strip().lower()
-        if cmd in ('lift', 'attach', 'raise') and not self.published:
+    def _on_cmd(self, msg: Bool):
+        # VDA5050 호환: True=lift trigger
+        if msg.data and not self.published:
             m = PairRole()
             m.header.stamp = self.get_clock().now().to_msg()
             m.pair_id = self.pair_id
