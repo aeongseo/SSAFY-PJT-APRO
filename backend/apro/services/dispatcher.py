@@ -168,7 +168,7 @@ async def _assign_entry(app: FastAPI, db, robot: Robot, record_id: int) -> bool:
     task_snapshots = [(t.id, t.task_type, t.seq, t.path, t.destination, t.order_id, t.order_update_id) for t in tasks]
     db.commit()
 
-    await _publish_tasks(app, robot, task_snapshots)
+    await publish_tasks(app, robot, task_snapshots)
     logger.info(
         "[dispatcher] 입차 배정 완료 | robot=%s record_id=%d slot=%s",
         robot.robot_code, record_id, slot.slot_code,
@@ -198,7 +198,7 @@ async def _assign_exit(app: FastAPI, db, robot: Robot, record_id: int) -> bool:
     task_snapshots = [(t.id, t.task_type, t.seq, t.path, t.destination, t.order_id, t.order_update_id) for t in tasks]
     db.commit()
 
-    await _publish_tasks(app, robot, task_snapshots)
+    await publish_tasks(app, robot, task_snapshots)
     logger.info(
         "[dispatcher] 출차 배정 완료 | robot=%s record_id=%d",
         robot.robot_code, record_id,
@@ -243,8 +243,12 @@ async def _requeue(rqm: RobotQueueManager, robot_code: str, task: QueuedTask) ->
 
 # ── MQTT 발행 ─────────────────────────────────────────────────────────────────
 
-async def _publish_tasks(app: FastAPI, robot: Robot, task_snapshots: list) -> None:
-    """태스크 목록을 VDA5050 Order로 변환해 MQTT로 발행한다."""
+async def publish_tasks(app: FastAPI, robot: Robot, task_snapshots: list) -> None:
+    """태스크 목록을 VDA5050 Order로 변환해 MQTT로 발행한다.
+
+    재발행 시(예: MQTT 재연결 복구) 동일 (order_id, order_update_id) 로 호출하면
+    로봇 측 dedup 이 중복 노드 실행을 방지한다. reconnect_recovery 모듈에서도 재사용한다.
+    """
     mqtt_client = app.state.mqtt
     if mqtt_client is None:
         raise aiomqtt.MqttError("MQTT 연결 없음 — 재연결 대기 중")
