@@ -20,7 +20,9 @@ export default function Header() {
   };
 
   return (
-    <header className="h-16 bg-zinc-900 border-b border-zinc-800 px-6 flex items-center justify-between">
+    // 플로팅 바 — 외부 위치/사이즈는 AdminLayout 의 absolute positioning 으로 결정.
+    // h-full / w-full 로 부모를 채우고, 카드 자체 스타일(둥근 모서리·테두리·그림자)만 책임진다.
+    <header className="h-full w-full bg-zinc-900/90 backdrop-blur-md border border-zinc-800 rounded-2xl shadow-2xl px-6 flex items-center justify-between">
       <div className="flex items-center gap-4">
         {/* 키오스크 단말에서 어드민 모드로 들어온 경우 빠르게 복귀할 수 있도록 (INFRA-294). */}
         <Link
