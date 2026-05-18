@@ -77,31 +77,34 @@ class VDA5050Edge(TypedDict):
 
 # ── 헬퍼 함수 ────────────────────────────────────────────────────────────────
 
-def _direction_vector(p1: dict, p2: dict) -> tuple[float, float]:
+def direction_vector(p1: dict, p2: dict) -> tuple[float, float]:
     """두 웨이포인트 사이의 방향 벡터를 반환한다."""
     return (p2["pos_x"] - p1["pos_x"], p2["pos_y"] - p1["pos_y"])
 
 
-def _is_same_direction(v1: tuple[float, float], v2: tuple[float, float]) -> bool:
+def is_same_direction(v1: tuple[float, float], v2: tuple[float, float]) -> bool:
     """외적이 0에 가까우면 두 벡터가 같은 방향(직진)으로 판단한다."""
     cross = v1[0] * v2[1] - v1[1] * v2[0]
     return abs(cross) < 1e-6
 
 
-def _find_first_turn_index(serialized_path: list[dict]) -> int:
+def find_first_turn_index(serialized_path: list[dict]) -> int:
     """
     경로에서 첫 번째 회전이 발생하는 edge 인덱스를 반환한다.
 
     node[i] → node[i+1] 방향과 node[i+1] → node[i+2] 방향을 비교해
     꺾이는 지점을 찾는다. 반환값 i는 '회전이 끝나는 edge'의 인덱스이며,
-    forward 액션은 edge[i+1]에 삽입한다.
+    forward(또는 그 반대) 모드 전환 액션은 edge[i+1]에 삽입한다.
 
-    직선 경로처럼 회전이 없으면 -1을 반환한다 (forward 액션 삽입 안 함).
+    직선 경로처럼 회전이 없으면 -1을 반환한다 (시작 모드 외 추가 액션 없음).
+
+    외부 호출처: services/path_service.determine_start_motion_mode() —
+    직전 done 태스크 경로의 회전 유무 판정에 재사용한다.
     """
     for i in range(len(serialized_path) - 2):
-        v1 = _direction_vector(serialized_path[i],     serialized_path[i + 1])
-        v2 = _direction_vector(serialized_path[i + 1], serialized_path[i + 2])
-        if not _is_same_direction(v1, v2):
+        v1 = direction_vector(serialized_path[i],     serialized_path[i + 1])
+        v2 = direction_vector(serialized_path[i + 1], serialized_path[i + 2])
+        if not is_same_direction(v1, v2):
             return i
     return -1
 
@@ -155,7 +158,10 @@ def build_nodes(serialized_path: list[dict]) -> list[VDA5050Node]:
     return nodes
 
 
-def build_edges(serialized_path: list[dict]) -> list[VDA5050Edge]:
+def build_edges(
+    serialized_path: list[dict],
+    start_motion_mode: str = "reverse",
+) -> list[VDA5050Edge]:
     """
     serialize_path() 결과를 VDA5050 edges[] 로 변환한다.
 
@@ -166,21 +172,27 @@ def build_edges(serialized_path: list[dict]) -> list[VDA5050Edge]:
     i번째 엣지 (node[i] → node[i+1]) → sequenceId = 2*(i+1)
 
     setMotionMode 액션 삽입 규칙:
-      - edge[0]               : reverse (경로 시작 시 후진 모드 진입)
-      - edge[first_turn + 1]  : forward (첫 회전 이후 전진 모드로 복원)
-      - 회전이 없는 직선 경로  : reverse만 삽입, forward 생략
+      - edge[0]               : start_motion_mode (시작 모드 진입)
+      - edge[first_turn + 1]  : start_motion_mode 의 반대 모드 (회전 직후 전환)
+      - 회전이 없는 직선 경로  : 시작 모드만 삽입
       - 나머지 모든 edge      : actions: []
 
+    리더 위치 invariant: 회전은 항상 리더가 앞으로 오도록 도는 동작이므로,
+    회전 한 번이 있을 때마다 다음 모드는 직전의 반대가 되어야 한다.
+
     Args:
-        serialized_path: [{"apriltag_id": int, "pos_x": float, "pos_y": float}, ...]
+        serialized_path  : [{"apriltag_id": int, "pos_x": float, "pos_y": float}, ...]
+        start_motion_mode: "reverse" | "forward". 첫 edge에 삽입할 setMotionMode 값.
+                           기본값은 "reverse" (운영 시작 시 가정).
 
     Returns:
         VDA5050 Edge 딕셔너리 리스트. 노드가 1개 이하이면 빈 리스트.
     """
     edges: list[VDA5050Edge] = []
 
-    # 첫 번째 회전 edge 인덱스 — forward 액션을 삽입할 위치(+1) 계산에 사용
-    first_turn_idx = _find_first_turn_index(serialized_path)
+    # 첫 번째 회전 edge 인덱스 — 모드 전환 액션을 삽입할 위치(+1) 계산에 사용
+    first_turn_idx = find_first_turn_index(serialized_path)
+    opposite_mode = "forward" if start_motion_mode == "reverse" else "reverse"
 
     for i in range(len(serialized_path) - 1):
         start_id = str(serialized_path[i]["apriltag_id"])
@@ -189,12 +201,12 @@ def build_edges(serialized_path: list[dict]) -> list[VDA5050Edge]:
         actions: list[VDA5050Action] = []
 
         if i == 0:
-            # 첫 번째 edge: 후진 모드로 전환 (리더/팔로워 쌍 구성을 위해 후진 출발)
-            actions.append(_make_motion_mode_action("reverse"))
+            # 첫 번째 edge: 시작 모드 진입
+            actions.append(_make_motion_mode_action(start_motion_mode))
         elif first_turn_idx != -1 and i == first_turn_idx + 1:
-            # 첫 회전 직후 edge: 전진 모드로 복원
-            # 직선 경로(first_turn_idx == -1)에서는 forward를 삽입하지 않는다
-            actions.append(_make_motion_mode_action("forward"))
+            # 첫 회전 직후 edge: 반대 모드로 전환
+            # 직선 경로(first_turn_idx == -1)에서는 추가 액션을 삽입하지 않는다
+            actions.append(_make_motion_mode_action(opposite_mode))
 
         edge: VDA5050Edge = {
             "edgeId": f"{start_id}_{end_id}",
@@ -213,6 +225,7 @@ def build_edges(serialized_path: list[dict]) -> list[VDA5050Edge]:
 
 def build_nodes_and_edges(
     serialized_path: list[dict],
+    start_motion_mode: str = "reverse",
 ) -> tuple[list[VDA5050Node], list[VDA5050Edge]]:
     """
     serialize_path() 결과를 VDA5050 nodes[], edges[] 쌍으로 한 번에 변환한다.
@@ -221,12 +234,13 @@ def build_nodes_and_edges(
       node(seq=1) → edge(seq=2) → node(seq=3) → edge(seq=4) → node(seq=5)
 
     Args:
-        serialized_path: serialize_path() 반환값
+        serialized_path  : serialize_path() 반환값
+        start_motion_mode: edges 첫 액션에 삽입할 setMotionMode 값. build_edges 참고.
 
     Returns:
         (nodes, edges) 튜플
     """
-    return build_nodes(serialized_path), build_edges(serialized_path)
+    return build_nodes(serialized_path), build_edges(serialized_path, start_motion_mode)
 
 
 # ── ID 생성 함수 ─────────────────────────────────────────────────────────────
