@@ -1,6 +1,7 @@
 // 어드민 로봇 목록 페이지.
 //
 // 예영 BE (GET /robots) 명세 기반 Contract-first. 행 클릭 시 상세 페이지로 이동.
+import { Truck } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
 import { useRobots } from '@/api/robot';
@@ -66,8 +67,9 @@ function RobotCard({ robot, onClick }: { robot: RobotListItem; onClick: () => vo
       <div className="flex items-center justify-between">
         <span className={`text-sm font-semibold ${status.text}`}>{status.label}</span>
         {carrying && (
-          <span className="text-xs text-amber-300 bg-amber-400/10 px-2 py-0.5 rounded-full">
-            🚗 운반중
+          <span className="inline-flex items-center gap-1 text-xs text-amber-300 bg-amber-400/10 px-2 py-0.5 rounded-full">
+            <Truck className="w-3 h-3" aria-hidden="true" />
+            운반중
           </span>
         )}
       </div>

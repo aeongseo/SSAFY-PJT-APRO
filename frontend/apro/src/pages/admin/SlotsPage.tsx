@@ -25,6 +25,8 @@ export default function SlotsPage() {
   const slotsQuery = useSlots();
   const robotsQuery = useRobots();
   const [selectedSlotId, setSelectedSlotId] = useState<number | null>(null);
+  // 로봇 팝오버 — 마커 클릭 시 활성화, 배경/X 클릭 시 해제.
+  const [selectedRobotId, setSelectedRobotId] = useState<number | null>(null);
   const slotDetailQuery = useSlotDetail(selectedSlotId);
 
   // 추적할 로봇 목록 — BE 가 응답하면 그 결과, 아니면 폴백.
@@ -76,8 +78,13 @@ export default function SlotsPage() {
       </header>
 
       <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4">
-        {/* 맵 영역 — 부모 셀의 높이를 그대로 받아 SVG 가 가로/세로 중 작은 쪽에 맞춰 들어간다 */}
-        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 min-h-0 overflow-hidden">
+        {/* 맵 영역 — 부모 셀의 높이를 그대로 받아 SVG 가 가로/세로 중 작은 쪽에 맞춰 들어간다.
+            팝오버가 열려 있을 때 빈 공간 클릭으로 닫히도록 컨테이너에 onClick 부착.
+            슬롯/로봇 마커는 자체적으로 stopPropagation 한다. */}
+        <div
+          className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 min-h-0 overflow-hidden"
+          onClick={() => setSelectedRobotId(null)}
+        >
           {isLoading ? (
             <div className="h-full flex items-center justify-center text-zinc-500">
               맵 불러오는 중…
@@ -89,7 +96,7 @@ export default function SlotsPage() {
               highlightedSlotId={selectedSlotId}
               className="w-full h-full"
             >
-              {() => (
+              {(bounds) => (
                 <>
                   {/* 클릭 영역 — apriltag 위에 투명 사각형. ParkingMap 의 슬롯 위에 겹쳐 클릭 받음.
                       목 슬롯(slot_id<0) 은 백엔드 detail fetch 불가라 클릭 비활성화. */}
@@ -108,15 +115,34 @@ export default function SlotsPage() {
                         height={0.85}
                         fill="transparent"
                         className="cursor-pointer"
-                        onClick={() => setSelectedSlotId(slot.slot_id)}
+                        onClick={(e) => {
+                          // 슬롯 클릭은 로봇 팝오버 닫기 핸들러로 버블링되지 않게 한다.
+                          e.stopPropagation();
+                          setSelectedSlotId(slot.slot_id);
+                        }}
                       />
                     );
                   })}
 
-                  {/* 페어별 오버레이(경로 + 마커 + 차량 박스) */}
-                  {pairs.map((p) => (
-                    <PairLayer key={p.key} robots={p.group} />
-                  ))}
+                  {/* 페어별 오버레이(경로 + 마커 + 팝오버).
+                      선택된 로봇이 포함된 페어를 맨 뒤에 렌더 → SVG 페인팅 순서상 다른
+                      페어의 마커보다 위에 그려져 팝오버가 가려지지 않는다. */}
+                  {[...pairs]
+                    .sort((a, b) => {
+                      const aHas = a.group.some((r) => r.robot_id === selectedRobotId);
+                      const bHas = b.group.some((r) => r.robot_id === selectedRobotId);
+                      return (aHas ? 1 : 0) - (bHas ? 1 : 0);
+                    })
+                    .map((p) => (
+                      <PairLayer
+                        key={p.key}
+                        robots={p.group}
+                        bounds={bounds}
+                        selectedRobotId={selectedRobotId}
+                        onSelectRobot={setSelectedRobotId}
+                        onClosePopover={() => setSelectedRobotId(null)}
+                      />
+                    ))}
                 </>
               )}
             </ParkingMap>
