@@ -34,8 +34,9 @@ def test_is_busy_covers_busy_and_step_done():
     assert robot_service.is_busy(_stub_robot(1, "r1", "estop")) is False
 
 
-def test_is_unavailable_only_for_estop():
+def test_is_unavailable_covers_estop_and_offline():
     assert robot_service.is_unavailable(_stub_robot(1, "r1", "estop")) is True
+    assert robot_service.is_unavailable(_stub_robot(1, "r1", "offline")) is True
     assert robot_service.is_unavailable(_stub_robot(1, "r1", "idle")) is False
 
 
