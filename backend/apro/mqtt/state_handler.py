@@ -114,6 +114,11 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
     last_ack    = payload.get("lastAck") or {}
     ack_task_id = last_ack.get("taskId")
     ack_type    = last_ack.get("ackType")  # "received" | "done"
+    # orderId/orderUpdateId 는 forward-compatible 필드.
+    # 현재 로봇 페이로드(vda5050_schemas.py:173) 에는 미포함이라 None 으로 들어온다.
+    # 로봇 측 확장 시 자동으로 검증이 활성화된다 (_mark_task_* 내부에서 None 가드).
+    ack_order_id         = last_ack.get("orderId")
+    ack_order_update_id  = last_ack.get("orderUpdateId")
 
     # ── 장애 정보 파싱 ────────────────────────────────────────────────────────
     errors = payload.get("errors") or []
@@ -167,11 +172,18 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
         )
 
         # ackType 에 따라 태스크 상태를 전이한다.
+        # ack_order_id / ack_order_update_id 가 None 이 아니면 task 의 저장값과 비교해
+        # 불일치 시 갱신을 skip 한다 (forward-compat: 로봇 미구현 시 None → 검증 통과).
         if ack_task_id is not None:
             if ack_type == "received":
-                _mark_task_in_progress(db, ack_task_id)
+                _mark_task_in_progress(
+                    db, ack_task_id, ack_order_id, ack_order_update_id,
+                )
             elif ack_type == "done":
-                done_result = _mark_task_done(db, app, robot_code, ack_task_id)
+                done_result = _mark_task_done(
+                    db, app, robot_code, ack_task_id,
+                    ack_order_id, ack_order_update_id,
+                )
                 if done_result is not None:
                     standby_info = done_result.get("standby")
                     slot_emit = done_result.get("slot_emit")
@@ -968,16 +980,27 @@ def _cancel_active_tasks_on_emergency(
     return snapshots
 
 
-def _mark_task_in_progress(db, task_id: int) -> None:
+def _mark_task_in_progress(
+    db,
+    task_id: int,
+    ack_order_id: str | None = None,
+    ack_order_update_id: int | None = None,
+) -> None:
     """
     로봇이 태스크를 수신했음을 확인(ackType="received")하면 해당 태스크를 in_progress로 전이한다.
-    
+
     - pending → in_progress 만 허용한다. 이미 in_progress 이면 중복 ACK이므로 무시.
     - started_at 을 현재 시각으로 기록해 소요 시간 추적에 활용한다.
+    - ack_order_id / ack_order_update_id 가 모두 제공되면 task 의 저장값과 비교해
+      불일치 시 갱신을 skip 한다 (재발행 시 stale ack 방어).
+      None 이면 (로봇 미구현 시) 기존 동작대로 task_id 만으로 진행한다.
     """
     task = db.query(RobotTask).filter(RobotTask.id == task_id).first()
     if task is None:
         logger.warning("[state] 태스크 없음 | task_id=%s (received ACK)", task_id)
+        return
+
+    if not _ack_order_matches(task, ack_order_id, ack_order_update_id, ack_kind="received"):
         return
 
     if task.status != "pending":
@@ -987,10 +1010,46 @@ def _mark_task_in_progress(db, task_id: int) -> None:
 
     task.status = "in_progress"
     task.started_at = datetime.now(timezone.utc)
-    logger.info("[state] 태스크 in_progress 전이 | task_id=%s", task_id)
+    logger.info(
+        "[state] 태스크 in_progress 전이 | task_id=%s order=(%s,%s)",
+        task_id, task.order_id, task.order_update_id,
+    )
 
 
-def _mark_task_done(db, app, robot_code: str, task_id: int) -> dict | None:
+def _ack_order_matches(
+    task,
+    ack_order_id: str | None,
+    ack_order_update_id: int | None,
+    ack_kind: str,
+) -> bool:
+    """
+    ack 페이로드의 (orderId, orderUpdateId) 가 task 저장값과 일치하는지 검증한다.
+
+    forward-compat: 둘 중 하나라도 None 이면 (로봇 미구현) 검증 생략하고 True 반환.
+    둘 다 제공됐는데 불일치하면 경고 로그 + False (호출자가 갱신 skip).
+    """
+    if ack_order_id is None or ack_order_update_id is None:
+        return True
+    if task.order_id == ack_order_id and task.order_update_id == ack_order_update_id:
+        return True
+    logger.warning(
+        "[state] order 매칭 불일치 — %s ACK 갱신 skip | task_id=%s "
+        "expected=(%s,%s) got=(%s,%s)",
+        ack_kind, task.id,
+        task.order_id, task.order_update_id,
+        ack_order_id, ack_order_update_id,
+    )
+    return False
+
+
+def _mark_task_done(
+    db,
+    app,
+    robot_code: str,
+    task_id: int,
+    ack_order_id: str | None = None,
+    ack_order_update_id: int | None = None,
+) -> dict | None:
     """
     로봇이 태스크를 완료했음을 확인(ackType="done")하면 해당 태스크를 done으로 전이한다.
 
@@ -1018,6 +1077,9 @@ def _mark_task_done(db, app, robot_code: str, task_id: int) -> dict | None:
         logger.warning("[state] 태스크 없음 | task_id=%s (done ACK)", task_id)
         return None
 
+    if not _ack_order_matches(task, ack_order_id, ack_order_update_id, ack_kind="done"):
+        return None
+
     if task.status == "done":
         # 중복 ACK 방어: 이미 완료된 태스크는 재처리하지 않는다.
         logger.debug("[state] done ACK 무시 (이미 done) | task_id=%s", task_id)
@@ -1025,7 +1087,11 @@ def _mark_task_done(db, app, robot_code: str, task_id: int) -> dict | None:
 
     task.status = "done"
     task.completed_at = datetime.now(timezone.utc)
-    logger.info("[state] 태스크 done 전이 | task_id=%s type=%s dest=%s", task_id, task.task_type, task.destination)
+    logger.info(
+        "[state] 태스크 done 전이 | task_id=%s type=%s dest=%s order=(%s,%s)",
+        task_id, task.task_type, task.destination,
+        task.order_id, task.order_update_id,
+    )
 
     robot = None  # move 태스크에서 조회한 robot 객체를 재사용한다.
     slot_emit: tuple[int, str, str, int] | None = None
