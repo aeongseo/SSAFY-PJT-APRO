@@ -1,22 +1,24 @@
-"""APRO mapping launch — RPLiDAR C1 + Cartographer (RC카 검증된 패턴).
+"""APRO mapping launch — RPLiDAR C1 + Cartographer + wheel encoder odometry.
 
-이전 시도들(slam_toolbox + fake_odom + rf2o 등)에서 매핑 누적 실패. 원인은
-slam_toolbox가 외부 odom prior 의존도가 높은데 PoC 환경엔 신뢰할 prior 없음.
-RC카 프로젝트(S14P11A401/slam_mapping)는 같은 환경에서 Cartographer로 잘 동작.
+Phase 2 (S14P31A109-299): 휠 엔코더 odometry 를 Cartographer motion prior 로 통합.
+이전 Phase 1 의 LiDAR-only Cartographer 가 작은 환경(2.25×2.6m)에서 motion 추적
+실패하던 문제 보강.
 
-Cartographer 강점:
-- provide_odom_frame = true → 자체 odom 발행 (외부 odom 노드 불필요)
-- use_pose_extrapolator = true → motion 자체 예측
-- 큰 scan-matcher search window (50cm + 60°) → motion 추적 강함
-- 추후 운영 단계 senor fusion native 지원:
-    use_odometry = true   (엔코더)
-    use_landmarks = true  (AprilTag)
+데이터 흐름:
+  STM32 0x200 (4륜 omega rad/s × 100)
+    → CAN
+    → can_bridge_node (별도 실행) → /wheel_omega
+    → wheel_odom_node → /odom (Odometry, twist+pose)
+    → Cartographer (motion prior) + LiDAR scan-matching
 
-TF 트리:
-  map (Cartographer)
-    └── odom (Cartographer)
-          └── base_link (Cartographer)
-                └── laser (static, base_link 위 0.1m)
+TF 책임 (충돌 방지):
+  - Cartographer: map → odom → base_link 모두 발행 (provide_odom_frame=true)
+  - wheel_odom_node: /odom 토픽만 발행, TF 는 끔 (publish_tf=false override)
+  - static_tf_base_to_laser: base_link → laser (LiDAR 10cm 위)
+
+사전 조건:
+  - can_bridge_node 가 별도 터미널에서 실행 중이어야 함 (/wheel_omega 발행 source)
+    예: ros2 run apro_can_bridge can_bridge_node --ros-args --params-file <can_params.yaml>
 
 Usage:
     ros2 launch apro_localization mapping.launch.py
@@ -35,9 +37,11 @@ from launch_ros.actions import Node
 def generate_launch_description():
     pkg_share = get_package_share_directory('apro_localization')
     sllidar_share = get_package_share_directory('sllidar_ros2')
+    can_bridge_share = get_package_share_directory('apro_can_bridge')
 
     serial_port = LaunchConfiguration('serial_port', default='/dev/ttyUSB0')
     config_dir = os.path.join(pkg_share, 'config')
+    can_params = os.path.join(can_bridge_share, 'config', 'can_params.yaml')
 
     return LaunchDescription([
         DeclareLaunchArgument(
@@ -61,7 +65,17 @@ def generate_launch_description():
             arguments=['0', '0', '0.1', '0', '0', '0', 'base_link', 'laser'],
         ),
 
-        # 3) Cartographer — map/odom/base_link TF + scan-matching SLAM
+        # 3) wheel_odom_node — /wheel_omega → /odom (motion prior, TF 는 끔)
+        #    Cartographer 가 odom TF 책임지므로 publish_tf=False override.
+        Node(
+            package='apro_can_bridge',
+            executable='wheel_odom_node',
+            name='wheel_odom_node',
+            parameters=[can_params, {'publish_tf': False}],
+            output='screen',
+        ),
+
+        # 4) Cartographer — map/odom/base_link TF + scan-matching SLAM + wheel odom prior
         Node(
             package='cartographer_ros',
             executable='cartographer_node',
@@ -71,11 +85,11 @@ def generate_launch_description():
                 '-configuration_directory', config_dir,
                 '-configuration_basename', 'cartographer_rplidar_c1.lua',
             ],
-            remappings=[('scan', '/scan')],
+            remappings=[('scan', '/scan'), ('odom', '/odom')],
             output='screen',
         ),
 
-        # 4) Occupancy grid — Cartographer submaps -> /map (5cm/pixel)
+        # 5) Occupancy grid — Cartographer submaps -> /map (5cm/pixel)
         Node(
             package='cartographer_ros',
             executable='cartographer_occupancy_grid_node',
