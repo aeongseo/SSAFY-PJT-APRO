@@ -9,7 +9,7 @@ can_bridge_node:
 
 wheel_odom_node:
   ros__parameters:
-    wheel_radius: 0.08         # ADR-0021 r
+    wheel_radius: 0.04         # 휠 직경 8cm → 반지름 4cm (펌웨어 encoder.c WHEEL_DIAMETER_M=0.08)
     wheel_base: 0.24           # L (앞뒤 휠축 거리)
     track_width: 0.20          # W (좌우 휠 거리)
     base_frame: base_link
