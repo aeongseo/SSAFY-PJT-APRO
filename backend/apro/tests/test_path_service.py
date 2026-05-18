@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, patch
 
 from services.path_service import (
     _get_robot_current_node,
+    determine_start_motion_mode,
     plan_entry_tasks,
     plan_exit_tasks,
     ENTRY_NODE,
@@ -159,3 +160,106 @@ def test_plan_exit_tasks_raises_runtime_error_on_no_path(mock_find):
             robot=MagicMock(id=1, robot_code="ROBOT-01"),
             record_id=1,
         )
+
+
+# ── determine_start_motion_mode ──────────────────────────────────────────────
+#
+# 규칙: 최신 done move 태스크부터 거꾸로 보며 "회전 없는 태스크 수(N)" 카운트.
+#       회전을 포함한 태스크를 만나면 중단. N 홀수 → forward, 짝수 → reverse.
+#       이력이 없으면 reverse.
+
+def _make_task(path: list[dict]):
+    """직전 done move 태스크 mock — path 만 의미가 있다."""
+    t = MagicMock()
+    t.path = path
+    return t
+
+
+def _straight_path():
+    """회전 없는 직선 경로 (find_first_turn_index → -1)."""
+    return [
+        {"apriltag_id": 1, "pos_x": 0.0, "pos_y": 0.0},
+        {"apriltag_id": 2, "pos_x": 5.0, "pos_y": 0.0},
+        {"apriltag_id": 3, "pos_x": 10.0, "pos_y": 0.0},
+    ]
+
+
+def _turn_path():
+    """회전 포함 경로 (find_first_turn_index ≠ -1)."""
+    return [
+        {"apriltag_id": 1, "pos_x": 0.0, "pos_y": 0.0},
+        {"apriltag_id": 2, "pos_x": 5.0, "pos_y": 0.0},
+        {"apriltag_id": 3, "pos_x": 5.0, "pos_y": 3.0},
+    ]
+
+
+def _stub_history(db, tasks: list):
+    """db.query(...).filter(...).order_by(...).all() 가 tasks 를 반환하도록 설정."""
+    db.query.return_value.filter.return_value.order_by.return_value.all.return_value = tasks
+
+
+def test_determine_start_motion_mode_no_history_returns_reverse():
+    """완료된 move 이력이 전혀 없으면 기본값 reverse."""
+    db = MagicMock()
+    _stub_history(db, [])
+
+    assert determine_start_motion_mode(db, robot_id=1) == "reverse"
+
+
+def test_determine_start_motion_mode_last_was_turn_returns_reverse():
+    """직전 done 태스크가 회전 포함이면 reverse (invariant 유지)."""
+    db = MagicMock()
+    _stub_history(db, [_make_task(_turn_path())])
+
+    assert determine_start_motion_mode(db, robot_id=1) == "reverse"
+
+
+def test_determine_start_motion_mode_one_straight_after_turn_returns_forward():
+    """회전 태스크 위에 직선 1개 → 카운트 1 (홀수) → forward."""
+    db = MagicMock()
+    # 최신 → 오래된 순
+    _stub_history(db, [_make_task(_straight_path()), _make_task(_turn_path())])
+
+    assert determine_start_motion_mode(db, robot_id=1) == "forward"
+
+
+def test_determine_start_motion_mode_two_straights_after_turn_returns_reverse():
+    """회전 태스크 위에 직선 2개 연속 → 카운트 2 (짝수) → reverse (토글)."""
+    db = MagicMock()
+    _stub_history(db, [
+        _make_task(_straight_path()),
+        _make_task(_straight_path()),
+        _make_task(_turn_path()),
+    ])
+
+    assert determine_start_motion_mode(db, robot_id=1) == "reverse"
+
+
+def test_determine_start_motion_mode_only_straights_history():
+    """회전 태스크가 전혀 없고 직선만 3개 → 카운트 3 (홀수) → forward."""
+    db = MagicMock()
+    _stub_history(db, [
+        _make_task(_straight_path()),
+        _make_task(_straight_path()),
+        _make_task(_straight_path()),
+    ])
+
+    assert determine_start_motion_mode(db, robot_id=1) == "forward"
+
+
+def test_determine_start_motion_mode_stops_at_first_turn():
+    """회전 태스크 아래(더 오래된) 직선들은 카운트에 포함되지 않는다."""
+    db = MagicMock()
+    # 최신: 직선 1개, 그 다음: 회전, 그 아래: 직선 5개 (무시되어야 함)
+    _stub_history(db, [
+        _make_task(_straight_path()),
+        _make_task(_turn_path()),
+        _make_task(_straight_path()),
+        _make_task(_straight_path()),
+        _make_task(_straight_path()),
+        _make_task(_straight_path()),
+        _make_task(_straight_path()),
+    ])
+
+    # 회전 위 직선 1개만 카운트 → 홀수 → forward
+    assert determine_start_motion_mode(db, robot_id=1) == "forward"
