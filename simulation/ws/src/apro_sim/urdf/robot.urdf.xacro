@@ -298,34 +298,38 @@
             name="gz::sim::systems::JointPositionController">
       <joint_name>gripper_lf_joint</joint_name>
       <topic>$(arg left_gripper_topic)</topic>
-      <p_gain>100.0</p_gain><i_gain>0.5</i_gain><d_gain>2.0</d_gain>
-      <i_min>-1.0</i_min><i_max>1.0</i_max>
-      <cmd_min>-10.0</cmd_min><cmd_max>10.0</cmd_max>
+      <p_gain>500.0</p_gain><i_gain>0.0</i_gain><d_gain>5.0</d_gain>
+      <i_min>-2.0</i_min><i_max>2.0</i_max>
+      <cmd_min>-50.0</cmd_min><cmd_max>50.0</cmd_max>
+      <initial_position>0.0</initial_position>
     </plugin>
     <plugin filename="gz-sim-joint-position-controller-system"
             name="gz::sim::systems::JointPositionController">
       <joint_name>gripper_lb_joint</joint_name>
       <topic>$(arg left_gripper_topic)</topic>
-      <p_gain>100.0</p_gain><i_gain>0.5</i_gain><d_gain>2.0</d_gain>
-      <i_min>-1.0</i_min><i_max>1.0</i_max>
-      <cmd_min>-10.0</cmd_min><cmd_max>10.0</cmd_max>
+      <p_gain>500.0</p_gain><i_gain>0.0</i_gain><d_gain>5.0</d_gain>
+      <i_min>-2.0</i_min><i_max>2.0</i_max>
+      <cmd_min>-50.0</cmd_min><cmd_max>50.0</cmd_max>
+      <initial_position>0.0</initial_position>
     </plugin>
     <!-- 우측 서보 동기 — RF + RB -->
     <plugin filename="gz-sim-joint-position-controller-system"
             name="gz::sim::systems::JointPositionController">
       <joint_name>gripper_rf_joint</joint_name>
       <topic>$(arg right_gripper_topic)</topic>
-      <p_gain>100.0</p_gain><i_gain>0.5</i_gain><d_gain>2.0</d_gain>
-      <i_min>-1.0</i_min><i_max>1.0</i_max>
-      <cmd_min>-10.0</cmd_min><cmd_max>10.0</cmd_max>
+      <p_gain>500.0</p_gain><i_gain>0.0</i_gain><d_gain>5.0</d_gain>
+      <i_min>-2.0</i_min><i_max>2.0</i_max>
+      <cmd_min>-50.0</cmd_min><cmd_max>50.0</cmd_max>
+      <initial_position>0.0</initial_position>
     </plugin>
     <plugin filename="gz-sim-joint-position-controller-system"
             name="gz::sim::systems::JointPositionController">
       <joint_name>gripper_rb_joint</joint_name>
       <topic>$(arg right_gripper_topic)</topic>
-      <p_gain>100.0</p_gain><i_gain>0.5</i_gain><d_gain>2.0</d_gain>
-      <i_min>-1.0</i_min><i_max>1.0</i_max>
-      <cmd_min>-10.0</cmd_min><cmd_max>10.0</cmd_max>
+      <p_gain>500.0</p_gain><i_gain>0.0</i_gain><d_gain>5.0</d_gain>
+      <i_min>-2.0</i_min><i_max>2.0</i_max>
+      <cmd_min>-50.0</cmd_min><cmd_max>50.0</cmd_max>
+      <initial_position>0.0</initial_position>
     </plugin>
   </gazebo>
 
