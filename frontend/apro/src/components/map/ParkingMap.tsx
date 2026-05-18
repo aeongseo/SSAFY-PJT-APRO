@@ -23,6 +23,8 @@ interface Props {
   slots: SlotItem[];
   /** 강조 표시할 슬롯 id (예: 입차로 배정된 슬롯). 색깔 다르게 표시. */
   highlightedSlotId?: number | null;
+  /** viewBox 를 강제로 지정하고 싶을 때 사용 (예: 로봇 미니맵). 미지정 시 apriltags 로 자동 계산. */
+  boundsOverride?: ParkingMapBounds;
   /** 추가 오버레이(경로, 마커 등) — bounds 정보를 받아 자기 좌표 변환을 수행한다. */
   children?: (bounds: ParkingMapBounds) => ReactNode;
   className?: string;
@@ -55,12 +57,13 @@ export default function ParkingMap({
   apriltags,
   slots,
   highlightedSlotId,
+  boundsOverride,
   children,
   className,
 }: Props) {
   // bounds 는 SVG 좌표계 기준 (y 는 world y 를 부호 반전한 값).
   // world y 양수가 위쪽이지만 SVG y 양수는 아래쪽이라 화면 표시 전 반전한다.
-  const bounds = useMemo<ParkingMapBounds>(() => {
+  const computedBounds = useMemo<ParkingMapBounds>(() => {
     if (apriltags.length === 0) {
       return { minX: 0, maxX: 1, minY: 0, maxY: 1, width: 1, height: 1 };
     }
@@ -79,6 +82,9 @@ export default function ParkingMap({
       height: maxY - minY,
     };
   }, [apriltags]);
+
+  // override 가 있으면 viewBox 를 강제. 미니맵 등에서 사용.
+  const bounds = boundsOverride ?? computedBounds;
 
   // apriltag id → 좌표 매핑 (슬롯 위치 찾을 때 사용)
   const apriltagById = useMemo(() => {

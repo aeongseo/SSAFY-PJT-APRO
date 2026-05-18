@@ -8,6 +8,8 @@
 // 컨테이너는 pointer-events-none 으로 두고 카드만 pointer-events-auto 로 잡아,
 // 빈 영역 클릭이 배경 맵까지 통과하도록 한다 (AdminLayout 의 mainPassThrough 와 짝).
 import { X } from 'lucide-react';
+import { useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
 import { useSlotDetail } from '@/api/slot';
 import type { SlotStatus } from '@/types/api';
@@ -21,8 +23,20 @@ const STATUS_LABEL: Record<SlotStatus, { label: string; color: string }> = {
 };
 
 export default function SlotsPage() {
-  const { selectedSlotId, setSelectedSlotId } = useMapContext();
+  const { selectedSlotId, setSelectedSlotId, setSelectedRobotId } = useMapContext();
   const slotDetailQuery = useSlotDetail(selectedSlotId);
+
+  // Robot Detail 페이지의 미니맵 카드에서 ?robot=<id> 로 진입할 때 자동 팝오버 표시.
+  // 1회 처리 후 쿼리스트링을 비워 다음 진입 시에는 일반 슬롯 화면으로 시작한다.
+  const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    const robotParam = searchParams.get('robot');
+    if (!robotParam) return;
+    const id = Number(robotParam);
+    if (Number.isNaN(id)) return;
+    setSelectedRobotId(id);
+    setSearchParams({}, { replace: true });
+  }, [searchParams, setSearchParams, setSelectedRobotId]);
 
   return (
     <div className="relative h-full w-full pointer-events-none overflow-hidden">
