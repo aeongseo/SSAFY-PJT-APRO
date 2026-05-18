@@ -4,7 +4,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 # 열 수 설정: 1 = 시연 맵 (실제 9태그), 7 = 풀맵 시뮬 (51노드)
-PARKING_COLS: int = 1
+PARKING_COLS: int = 7
 
 # 풀맵(C>=2) 시뮬 좌표 합성에 쓰는 m 단위 간격
 SLOT_COL_GAP_M: float = 0.5    # 슬롯 컬럼 간 간격
