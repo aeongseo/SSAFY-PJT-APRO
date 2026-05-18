@@ -24,7 +24,7 @@ from rclpy.qos import (
 )
 
 from geometry_msgs.msg import PoseWithCovarianceStamped
-from std_msgs.msg import String
+from std_msgs.msg import Bool
 
 
 # gz.transport Python 우선 사용, 실패 시 subprocess fallback
@@ -102,7 +102,7 @@ class KinematicAttachNode(Node):
         self.create_subscription(
             PoseWithCovarianceStamped, follower_topic, self._on_follower_pose, pose_qos,
         )
-        self.create_subscription(String, cmd_topic, self._on_cmd, 10)
+        self.create_subscription(Bool, cmd_topic, self._on_cmd, 10)
         self.timer = self.create_timer(1.0 / rate, self._tick)
 
         self.get_logger().info(
@@ -120,17 +120,16 @@ class KinematicAttachNode(Node):
         q = msg.pose.pose.orientation
         self.follower_pose = (p.x, p.y, _quat_to_yaw(q.x, q.y, q.z, q.w))
 
-    def _on_cmd(self, msg):
-        cmd = msg.data.strip().lower()
-        if cmd in ('lift', 'attach', 'raise'):
+    def _on_cmd(self, msg: Bool):
+        # VDA5050 호환: True=lift(attach), False=lower(detach)
+        if msg.data:
             if not self.attached and self.pending_attach_until is None:
-                # 그리퍼 모션 완료 대기 후 _tick 에서 실제 attach
                 now = self.get_clock().now().nanoseconds / 1e9
                 self.pending_attach_until = now + self.attach_delay
                 self.get_logger().info(
                     f'LIFT 명령 수신 — 그리퍼 닫힘 대기 ({self.attach_delay:.1f}s 후 attach)'
                 )
-        elif cmd in ('lower', 'detach', 'drop', 'release'):
+        else:
             if self.attached:
                 self.attached = False
                 self.pending_attach_until = None

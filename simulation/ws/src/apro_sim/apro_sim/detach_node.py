@@ -17,7 +17,7 @@ ros_gz_bridge가 ROS std_msgs/msg/Empty <-> gz.msgs.Empty 변환을 담당한다
 """
 import rclpy
 from rclpy.node import Node
-from std_msgs.msg import Empty, String
+from std_msgs.msg import Bool, Empty
 
 
 class DetachNode(Node):
@@ -30,7 +30,7 @@ class DetachNode(Node):
         self.detached = False
 
         self.cmd_sub = self.create_subscription(
-            String, 'lift_cmd', self._on_cmd, 10,
+            Bool, 'lift_cmd', self._on_cmd, 10,
         )
         self.detach_pub = self.create_publisher(Empty, 'detach', 10)
 
@@ -39,9 +39,9 @@ class DetachNode(Node):
             f'(sub: lift_cmd, pub: detach)'
         )
 
-    def _on_cmd(self, msg: String):
-        cmd = msg.data.strip().lower()
-        if cmd in ('detach', 'lower', 'release', 'drop'):
+    def _on_cmd(self, msg: Bool):
+        # VDA5050: False=lower(detach), True=lift (detach_node 는 lift 무시)
+        if not msg.data:
             if self.detached:
                 self.get_logger().warn(
                     f'[{self.robot_id}] 이미 detach됨 — 재결합 불가 (시뮬 reset 필요)'
@@ -51,11 +51,6 @@ class DetachNode(Node):
             self.detached = True
             self.get_logger().info(
                 f'[{self.robot_id}] DETACH 발행 — 차량이 현재 위치에 분리됨'
-            )
-        else:
-            self.get_logger().info(
-                f'[{self.robot_id}] 알 수 없는 lift_cmd: "{cmd}" '
-                f'(지원: detach|lower|release|drop)'
             )
 
 
