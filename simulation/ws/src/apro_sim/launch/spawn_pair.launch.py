@@ -141,8 +141,25 @@ def generate_launch_description():
             'follower_pose_topic': '/robot2/amcl_pose',
             'leader_cmd_topic': '/robot1/cmd_vel',
             'follower_cmd_topic': '/robot2/cmd_vel',
-            'path_topic': '/pair/path',
+            # MQTT bridge 가 /follower/path 로 발행 → 같은 토픽 구독
+            # 수동 test_path_publisher 도 target_topic=/follower/path 로 호환
+            'path_topic': '/follower/path',
             'status_topic': '/pair/status',
+            'use_sim_time': True,
+        }],
+    )
+
+    # MQTT bridge — VDA5050 order → /follower/path / /lift_cmd Bool
+    mqtt_bridge = Node(
+        package='apro_mqtt_bridge', executable='mqtt_client_node',
+        name='mqtt_client_node', output='screen',
+        parameters=[{
+            'broker_host': 'k14a109.p.ssafy.io',
+            'broker_port': 1883,
+            'keepalive_sec': 30,
+            'robot_code': 'robot1',   # 페어 대표 (leader)
+            'state_publish_hz': 1.0,
+            'default_map_id': 'parking',
             'use_sim_time': True,
         }],
     )
@@ -191,4 +208,6 @@ def generate_launch_description():
             gripper_control,
             attach_node,
         ]),
+        # MQTT bridge — 시뮬 노드 다 뜬 후 (broker 안 떠있어도 시뮬 작동 보존)
+        TimerAction(period=14.0, actions=[mqtt_bridge]),
     ])
