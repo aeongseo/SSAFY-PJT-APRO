@@ -2,16 +2,27 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 
 import { useAuth } from '@/hooks/useAuth';
 import { useParkingStatusStream } from '@/hooks/useParkingStatusStream';
+import { cn } from '@/lib/utils';
 
 import EmergencyPage from './EmergencyPage';
 import LoginPage from './LoginPage';
+import { MapProvider } from './MapContext';
 import OverviewPage from './OverviewPage';
 import RecordsPage from './RecordsPage';
 import RobotDetailPage from './RobotDetailPage';
 import RobotsPage from './RobotsPage';
 import SlotsPage from './SlotsPage';
+import AdminMapBackground from './components/AdminMapBackground';
 import Header from './components/Header';
 import Sidebar from './components/Sidebar';
+
+// 페이지 콘텐츠가 플로팅 카드만 띄우고 빈 영역 클릭이 맵 배경까지 전달돼야 하는
+// 라우트 목록. 여기 들어 있으면 main 컨테이너가 pointer-events-none 으로 바뀐다.
+// 후속 커밋에서 Robots / RobotDetail 등이 추가될 예정.
+const MAP_INTERACTIVE_ROUTES = new Set<string>(['/admin/slots']);
+
+// 맵 배경을 숨길 라우트 — Overview 는 기존 대시보드 카드를 그대로 보여준다.
+const HIDE_MAP_ROUTES = new Set<string>(['/admin/overview']);
 
 /**
  * 인증 가드 + 어드민 셸 (INFRA-281).
@@ -53,10 +64,16 @@ function AuthenticatedShell() {
   // 어드민 진입 시 /ws/parking/status 를 전역 구독해 슬롯·기록 캐시를 자동 무효화한다.
   // 모든 하위 페이지(개요/슬롯/기록/...)가 같은 이벤트로 갱신되도록 레이아웃 레벨에 둔다.
   useParkingStatusStream();
+  const location = useLocation();
+
+  // 슬롯 등 "맵 인터랙티브" 라우트에서는 main 이 클릭을 가로채지 않게 해 빈 공간 클릭이
+  // 배경 맵의 슬롯/로봇/배경에 도달하도록 한다. 단 이 경우 main 의 wheel 스크롤도 막히므로
+  // 해당 페이지는 자체 스크롤 컨테이너를 두거나 콘텐츠가 뷰포트를 넘지 않게 설계해야 한다.
+  const mainPassThrough = MAP_INTERACTIVE_ROUTES.has(location.pathname);
+  const showMap = !HIDE_MAP_ROUTES.has(location.pathname);
 
   // 카카오맵 / 네비 앱 스타일 셸: 뷰포트 전체 위에 Sidebar / Header / Main 을
-  // 각각 플로팅 카드로 띄운다. 다음 커밋에서 맵 배경 레이어가 이 셸 뒤로 들어오면
-  // Sidebar/Header/Main 사이의 빈틈으로 맵이 비쳐 보이게 된다.
+  // 각각 플로팅 카드로 띄우고, 뒤에 AdminMapBackground 가 풀스크린으로 깔린다.
   //
   // 위치 산수 (단위: px):
   //   GAP=16, SIDEBAR_W=240, HEADER_H=56
@@ -64,31 +81,39 @@ function AuthenticatedShell() {
   //   Header:   top 16, left 272 (=16+240+16), right 16, height 56
   //   Main:     top 88 (=16+56+16), left 272, right 16, bottom 16
   return (
-    <div className="h-screen overflow-hidden bg-zinc-950 text-white relative">
-      {/* 좌측 세로 플로팅 사이드바 */}
-      <div className="absolute top-4 left-4 bottom-4 w-60">
-        <Sidebar />
-      </div>
+    <MapProvider>
+      <div className="h-screen overflow-hidden bg-zinc-950 text-white relative">
+        {/* 맵 배경 — main 영역에 깔린다. Overview 등은 숨김. */}
+        {showMap && <AdminMapBackground />}
 
-      {/* 상단 가로 플로팅 헤더 — 사이드바 우측부터 시작 */}
-      <div className="absolute top-4 left-[17rem] right-4 h-14">
-        <Header />
-      </div>
+        {/* 좌측 세로 플로팅 사이드바 */}
+        <div className="absolute top-4 left-4 bottom-4 w-60">
+          <Sidebar />
+        </div>
 
-      {/* 메인 콘텐츠 — 헤더 아래, 사이드바 우측, 자체 스크롤.
-          기존 페이지들이 main 의 p-8 패딩을 가정하므로 그대로 유지한다.
-          (3-B 에서 페이지가 플로팅 카드 형태로 바뀌면 이 패딩은 카드 자체로 흡수) */}
-      <main className="absolute top-[5.5rem] left-[17rem] right-4 bottom-4 overflow-auto p-4">
-        <Routes>
-          <Route index element={<Navigate to="overview" replace />} />
-          <Route path="overview" element={<OverviewPage />} />
-          <Route path="slots" element={<SlotsPage />} />
-          <Route path="records" element={<RecordsPage />} />
-          <Route path="robots" element={<RobotsPage />} />
-          <Route path="robots/:robotId" element={<RobotDetailPage />} />
-          <Route path="emergency" element={<EmergencyPage />} />
-        </Routes>
-      </main>
-    </div>
+        {/* 상단 가로 플로팅 헤더 — 사이드바 우측부터 시작 */}
+        <div className="absolute top-4 left-[17rem] right-4 h-14">
+          <Header />
+        </div>
+
+        {/* 메인 콘텐츠 — 헤더 아래, 사이드바 우측. 라우트에 따라 클릭 통과 여부가 갈린다. */}
+        <main
+          className={cn(
+            'absolute top-[5.5rem] left-[17rem] right-4 bottom-4 overflow-auto p-4',
+            mainPassThrough && 'pointer-events-none',
+          )}
+        >
+          <Routes>
+            <Route index element={<Navigate to="overview" replace />} />
+            <Route path="overview" element={<OverviewPage />} />
+            <Route path="slots" element={<SlotsPage />} />
+            <Route path="records" element={<RecordsPage />} />
+            <Route path="robots" element={<RobotsPage />} />
+            <Route path="robots/:robotId" element={<RobotDetailPage />} />
+            <Route path="emergency" element={<EmergencyPage />} />
+          </Routes>
+        </main>
+      </div>
+    </MapProvider>
   );
 }

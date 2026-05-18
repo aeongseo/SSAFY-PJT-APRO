@@ -1,13 +1,20 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 
 import { useAuth } from '@/hooks/useAuth';
+
+import { useMapContext } from '../MapContext';
 
 /** 어드민 상단 헤더 — 키오스크 복귀 / 현재 시각 / 시스템 상태 / 로그아웃. */
 export default function Header() {
   const [now, setNow] = useState(new Date());
   const { logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  // Slots 라우트에서만 슬롯 통계를 헤더 우측에 표시한다 (맵 위에 별도 카드 띄우지 않도록).
+  const { slotsQuery } = useMapContext();
+  const isSlotsRoute = location.pathname === '/admin/slots';
+  const slotStats = isSlotsRoute ? slotsQuery.data : null;
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 1000);
@@ -36,6 +43,17 @@ export default function Header() {
       </div>
 
       <div className="flex items-center gap-4">
+        {slotStats && (
+          <div className="text-sm text-zinc-300 border-r border-zinc-700 pr-4">
+            전체{' '}
+            <span className="font-bold text-white tabular-nums">{slotStats.total_slots}</span>
+            <span className="text-zinc-600 mx-2">·</span>
+            사용 가능{' '}
+            <span className="font-bold text-emerald-400 tabular-nums">
+              {slotStats.total_available}
+            </span>
+          </div>
+        )}
         <div className="text-sm text-zinc-400 tabular-nums">
           {now.toLocaleString('ko-KR', {
             year: 'numeric',

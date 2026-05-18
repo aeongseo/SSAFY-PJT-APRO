@@ -43,10 +43,12 @@ const ZONE_COLORS: Record<string, string> = {
   standby: 'fill-violet-500',
 };
 
-const SLOT_STATUS_COLORS: Record<string, string> = {
-  available: 'fill-emerald-500/60',
-  reserved: 'fill-amber-400',
-  occupied: 'fill-zinc-500',
+// 슬롯 내부 채움 — 실제 주차장처럼 도색선만 강조하고 슬롯 자체는 비워두는 톤.
+// (occupied 는 차량 SVG 가 따로 들어가므로 fill 없이 outline 만)
+const SLOT_STATUS_FILL: Record<string, string> = {
+  available: 'fill-emerald-500/10',
+  reserved: 'fill-amber-400/25',
+  occupied: 'fill-transparent',
 };
 
 export default function ParkingMap({
@@ -91,13 +93,13 @@ export default function ParkingMap({
       className={className}
       preserveAspectRatio="xMidYMid meet"
     >
-      {/* 배경 */}
+      {/* 배경 — 아스팔트 톤 (slate 계열) */}
       <rect
         x={bounds.minX}
         y={bounds.minY}
         width={bounds.width}
         height={bounds.height}
-        className="fill-zinc-900"
+        className="fill-slate-800"
       />
 
       {/* zone 노드 (entry/exit/standby) */}
@@ -125,35 +127,77 @@ export default function ParkingMap({
           </g>
         ))}
 
-      {/* 슬롯 — apriltag 위에 사각형으로 표시 */}
+      {/* 슬롯 — 실제 주차장 도색선 + 점유 시 차량 SVG */}
       {slots.map((slot) => {
         if (slot.apriltag_id == null) return null;
         const tag = apriltagById.get(slot.apriltag_id);
         if (!tag) return null;
         const isHighlighted = highlightedSlotId === slot.slot_id;
-        const colorClass = isHighlighted
-          ? 'fill-sky-400'
-          : SLOT_STATUS_COLORS[slot.status] ?? 'fill-zinc-600';
+        const cx = tag.pos_x;
+        const cy = -tag.pos_y;
+        const fillClass = isHighlighted
+          ? 'fill-sky-400/30'
+          : SLOT_STATUS_FILL[slot.status] ?? 'fill-transparent';
+        const strokeClass = isHighlighted ? 'stroke-sky-300' : 'stroke-white/70';
+
         return (
           <g key={`slot-${slot.slot_id}`}>
+            {/* 도색선 — 흰색 두꺼운 라인 */}
             <rect
-              x={tag.pos_x - SLOT_W / 2}
-              y={-tag.pos_y - SLOT_H / 2}
+              x={cx - SLOT_W / 2}
+              y={cy - SLOT_H / 2}
               width={SLOT_W}
               height={SLOT_H}
-              rx={0.05}
-              className={`${colorClass} stroke-zinc-700`}
-              strokeWidth={0.012}
+              rx={0.02}
+              className={`${fillClass} ${strokeClass}`}
+              strokeWidth={0.022}
             />
-            <text
-              x={tag.pos_x}
-              y={-tag.pos_y + 0.04}
-              textAnchor="middle"
-              className="fill-white pointer-events-none"
-              style={{ fontSize: 0.13 }}
-            >
-              {slot.slot_code}
-            </text>
+
+            {/* 점유 시 차량 — 실제 차량처럼 본체 + 앞유리 */}
+            {slot.status === 'occupied' && (
+              <g pointerEvents="none">
+                {/* 차 본체 */}
+                <rect
+                  x={cx - 0.18}
+                  y={cy - 0.32}
+                  width={0.36}
+                  height={0.64}
+                  rx={0.08}
+                  className="fill-zinc-300"
+                />
+                {/* 앞유리 — 위쪽(전방) */}
+                <rect
+                  x={cx - 0.13}
+                  y={cy - 0.24}
+                  width={0.26}
+                  height={0.14}
+                  rx={0.03}
+                  className="fill-slate-600"
+                />
+                {/* 뒷유리 — 아래쪽(후방) */}
+                <rect
+                  x={cx - 0.12}
+                  y={cy + 0.08}
+                  width={0.24}
+                  height={0.1}
+                  rx={0.02}
+                  className="fill-slate-700"
+                />
+              </g>
+            )}
+
+            {/* 슬롯 코드 — 비어있는 슬롯에만 표시 (점유 슬롯은 차량 위에 안 겹치게) */}
+            {slot.status !== 'occupied' && (
+              <text
+                x={cx}
+                y={cy + 0.05}
+                textAnchor="middle"
+                className="fill-white/80 pointer-events-none font-semibold"
+                style={{ fontSize: 0.13 }}
+              >
+                {slot.slot_code}
+              </text>
+            )}
           </g>
         );
       })}
