@@ -172,13 +172,17 @@ def build_edges(
     i번째 엣지 (node[i] → node[i+1]) → sequenceId = 2*(i+1)
 
     setMotionMode 액션 삽입 규칙:
-      - edge[0]               : start_motion_mode (시작 모드 진입)
-      - edge[first_turn + 1]  : start_motion_mode 의 반대 모드 (회전 직후 전환)
-      - 회전이 없는 직선 경로  : 시작 모드만 삽입
-      - 나머지 모든 edge      : actions: []
+      - edge[0]              : start_motion_mode (시작 모드 진입)
+      - edge[first_turn + 1] : forward (단, start_motion_mode == "reverse" 일 때만 삽입)
+      - 회전이 없는 직선 경로 : 시작 모드만 삽입
+      - 나머지 모든 edge     : actions: []
 
-    리더 위치 invariant: 회전은 항상 리더가 앞으로 오도록 도는 동작이므로,
-    회전 한 번이 있을 때마다 다음 모드는 직전의 반대가 되어야 한다.
+    회전 직후 액션의 의미:
+      "회전 후에는 forward 모드로 복원" 이 기본 규칙이다.
+      - start=reverse + 회전 → 회전 직후 forward 전환 (실제 모드 변경 발생)
+      - start=forward + 회전 → 이미 forward 이므로 추가 액션 없음 (forward → 회전 → forward)
+      - start=reverse + 직선 → forward 로 복원할 기회가 없음 → 경로가 reverse 로 종료
+        (이 경우 다음 태스크는 forward 로 시작해 invariant 를 회복한다)
 
     Args:
         serialized_path  : [{"apriltag_id": int, "pos_x": float, "pos_y": float}, ...]
@@ -190,9 +194,11 @@ def build_edges(
     """
     edges: list[VDA5050Edge] = []
 
-    # 첫 번째 회전 edge 인덱스 — 모드 전환 액션을 삽입할 위치(+1) 계산에 사용
+    # 첫 번째 회전 edge 인덱스 — 회전 직후 forward 복원 위치(+1) 계산에 사용
     first_turn_idx = find_first_turn_index(serialized_path)
-    opposite_mode = "forward" if start_motion_mode == "reverse" else "reverse"
+    needs_post_turn_forward = (
+        first_turn_idx != -1 and start_motion_mode == "reverse"
+    )
 
     for i in range(len(serialized_path) - 1):
         start_id = str(serialized_path[i]["apriltag_id"])
@@ -203,10 +209,9 @@ def build_edges(
         if i == 0:
             # 첫 번째 edge: 시작 모드 진입
             actions.append(_make_motion_mode_action(start_motion_mode))
-        elif first_turn_idx != -1 and i == first_turn_idx + 1:
-            # 첫 회전 직후 edge: 반대 모드로 전환
-            # 직선 경로(first_turn_idx == -1)에서는 추가 액션을 삽입하지 않는다
-            actions.append(_make_motion_mode_action(opposite_mode))
+        elif needs_post_turn_forward and i == first_turn_idx + 1:
+            # 첫 회전 직후 edge: forward 로 복원 (reverse 출발인 경우에만)
+            actions.append(_make_motion_mode_action("forward"))
 
         edge: VDA5050Edge = {
             "edgeId": f"{start_id}_{end_id}",
