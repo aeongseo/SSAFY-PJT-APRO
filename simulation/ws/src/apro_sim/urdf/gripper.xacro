@@ -2,42 +2,35 @@
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
   <!--
-    APro 4-그리퍼 (현대위아 명세, 측면 중앙 서보 × 2 prong 동시 구동).
+    APro 4-그리퍼 (현대위아 실사진 기반).
 
-    실로봇 구조:
-      - 좌/우 측면부 중앙에 서보모터 1개씩 (총 2 서보/로봇)
-      - 각 서보가 기어/링크로 앞/뒤 2개 prong 동시 swing-out
-      - 한 로봇당 그리퍼 = 4개 (좌-앞, 좌-뒤, 우-앞, 우-뒤)
-      - 각 prong 끝 cradle 롤러가 차량 휠 1개를 감쌈
+    실 메커니즘 (사진 참조):
+      - 4 모서리에 브래킷 1개씩 (LF, LB, RF, RB)
+      - 각 브래킷은 stowed 시 차체 길이방향(±x) 으로 접혀 차체보다 길게 돌출
+      - 명령 시 90° swing-out 해 측면(±y) 으로 펼쳐짐, 휠 옆 cradle
+      - 한 측면의 앞/뒤 브래킷은 같은 토픽 (left/right_gripper_cmd) 으로 동시 구동
+        (실로봇은 측면 중앙 서보가 shaft/linkage 로 양쪽 브래킷 동기)
 
-    시뮬 모델:
-      - 측면 1개당 2 revolute joint (front/back prong), axis_z 반대 방향
-      - 같은 토픽 (left_gripper_cmd / right_gripper_cmd) 구독해 동시 동작
-      - 단일 Float64 값 (open=0, close=π/2) 로 4 prong 모두 한 번에 제어
-
-    시각:
-      - 서보 박스 (측면 중앙 고정, cosmetic)
-      - 각 prong: swing 박스 팔 + 끝에 cradle 롤러
+    시뮬 가시성:
+      - z 를 차체 바닥 근처 (z=-body_height/2 + small) 로 내려 위에서도 보이게
+      - stowed 시 차체 길이 밖으로 돌출 — top plate 에 안 가려짐
   -->
 
-  <xacro:property name="servo_body_x" value="0.04"/>
-  <xacro:property name="servo_body_y" value="0.02"/>
-  <xacro:property name="servo_body_z" value="0.03"/>
+  <!-- 브래킷 (긴 막대 + cradle 두 개) -->
+  <xacro:property name="bracket_length" value="0.15"/>
+  <xacro:property name="bracket_width"  value="0.035"/>
+  <xacro:property name="bracket_height" value="0.025"/>
+  <xacro:property name="bracket_mass"   value="0.06"/>
+  <!-- cradle: 휠을 받치는 두 cylinder (앞/뒤 prong) -->
+  <xacro:property name="cradle_radius"   value="0.020"/>
+  <xacro:property name="cradle_length"   value="0.040"/>
+  <xacro:property name="cradle_offset_x" value="0.045"/>
 
-  <!-- 앞/뒤 prong pivot 의 x 좌표. 차량 휠베이스 0.5m 기준 0.10 → 양 끝 prong 이 휠 근처에 배치 -->
-  <xacro:property name="pivot_offset_x" value="0.10"/>
-  <xacro:property name="arm_length" value="0.08"/>
-  <xacro:property name="arm_width" value="0.025"/>
-  <xacro:property name="arm_height" value="0.020"/>
-  <xacro:property name="arm_mass" value="0.04"/>
+  <!-- 측면 서보 박스 (cosmetic) — 실로봇 서보 위치 표시, 동작 없음 -->
+  <xacro:property name="servo_body_x" value="0.05"/>
+  <xacro:property name="servo_body_y" value="0.025"/>
+  <xacro:property name="servo_body_z" value="0.035"/>
 
-  <xacro:property name="cradle_radius" value="0.015"/>
-  <xacro:property name="cradle_length" value="0.03"/>
-
-  <!--
-    측면 서보 박스 (cosmetic, base_link 고정).
-    실로봇 서보 모터 위치 시각화 — 동작 없음.
-  -->
   <xacro:macro name="apro_servo_body" params="side side_y">
     <link name="${side}_servo_body_link">
       <visual>
@@ -56,41 +49,56 @@
   </xacro:macro>
 
   <!--
-    그리퍼 prong 1개 (swing arm + cradle 롤러).
+    그리퍼 브래킷 — 4 모서리 중 하나.
 
-    arm_dir:
-      +1 = front prong (팔이 pivot 에서 +x 로 stowed)
-      -1 = back  prong (팔이 pivot 에서 -x 로 stowed)
-    axis_z:
-      두 prong 모두 같은 close cmd (+π/2) 받았을 때 같은 방향 (±y) 으로 swing 되도록
-      front 와 back 의 axis_z 부호를 반대로.
+    params:
+      corner_name : 'lf' | 'lb' | 'rf' | 'rb'
+      pivot_x, pivot_y : 모서리 pivot 위치 (차체 안쪽 살짝 inset)
+      pivot_z          : 가시성 위해 차체 바닥 근처
+      arm_dir          : +1 (stowed +x, 즉 차체 앞쪽으로 돌출) / -1 (stowed -x)
+      axis_z           : joint=+π/2 cmd 받았을 때 측면(±y) 방향으로 swing-out 되도록 부호 조정
+      cradle_y_dir     : cradle 원통 회전축 방향 (-1=좌측, +1=우측 — 시각 가지런)
   -->
-  <xacro:macro name="apro_gripper_arm" params="side prefix pivot_x arm_dir side_y axis_z">
-    <link name="${side}_${prefix}_gripper_link">
-      <!-- swing arm — pivot 에서 arm_dir 방향으로 길게 -->
+  <xacro:macro name="apro_gripper_bracket"
+               params="corner_name pivot_x pivot_y pivot_z arm_dir axis_z">
+
+    <link name="gripper_${corner_name}_link">
+      <!-- 긴 브래킷 막대 (pivot 에서 arm_dir 방향으로) -->
       <visual>
-        <origin xyz="${arm_dir * arm_length / 2} 0 0" rpy="0 0 0"/>
+        <origin xyz="${arm_dir * bracket_length / 2} 0 0" rpy="0 0 0"/>
         <geometry>
-          <box size="${arm_length} ${arm_width} ${arm_height}"/>
+          <box size="${bracket_length} ${bracket_width} ${bracket_height}"/>
         </geometry>
         <material name="apro_roller"/>
       </visual>
-      <!-- cradle 롤러 — 팔 끝에 cylinder, 휠 감쌈 -->
-      <visual name="${side}_${prefix}_cradle">
-        <origin xyz="${arm_dir * (arm_length - cradle_radius)} 0 0"
+
+      <!-- cradle 롤러 1 (브래킷 끝 가까이) — 휠 1개 받침 -->
+      <visual name="${corner_name}_cradle_far">
+        <origin xyz="${arm_dir * (bracket_length - cradle_radius)} 0 0"
                 rpy="1.5707963 0 0"/>
         <geometry>
           <cylinder radius="${cradle_radius}" length="${cradle_length}"/>
         </geometry>
         <material name="apro_marker"/>
       </visual>
-      <xacro:box_inertia m="${arm_mass}" x="${arm_length}" y="${arm_width}" z="${arm_height}"/>
+      <!-- cradle 롤러 2 (브래킷 안쪽) — 같은 휠 반대편 받침 -->
+      <visual name="${corner_name}_cradle_near">
+        <origin xyz="${arm_dir * (bracket_length - cradle_radius - 2 * cradle_offset_x)} 0 0"
+                rpy="1.5707963 0 0"/>
+        <geometry>
+          <cylinder radius="${cradle_radius}" length="${cradle_length}"/>
+        </geometry>
+        <material name="apro_marker"/>
+      </visual>
+
+      <xacro:box_inertia m="${bracket_mass}"
+                         x="${bracket_length}" y="${bracket_width}" z="${bracket_height}"/>
     </link>
 
-    <joint name="${side}_${prefix}_gripper_joint" type="revolute">
+    <joint name="gripper_${corner_name}_joint" type="revolute">
       <parent link="base_link"/>
-      <child link="${side}_${prefix}_gripper_link"/>
-      <origin xyz="${pivot_x} ${side_y} 0" rpy="0 0 0"/>
+      <child link="gripper_${corner_name}_link"/>
+      <origin xyz="${pivot_x} ${pivot_y} ${pivot_z}" rpy="0 0 0"/>
       <axis xyz="0 0 ${axis_z}"/>
       <limit lower="0.0" upper="1.5707963" effort="20.0" velocity="3.14"/>
       <dynamics damping="2.0" friction="0.5"/>
