@@ -54,26 +54,41 @@ function AuthenticatedShell() {
   // 모든 하위 페이지(개요/슬롯/기록/...)가 같은 이벤트로 갱신되도록 레이아웃 레벨에 둔다.
   useParkingStatusStream();
 
+  // 카카오맵 / 네비 앱 스타일 셸: 뷰포트 전체 위에 Sidebar / Header / Main 을
+  // 각각 플로팅 카드로 띄운다. 다음 커밋에서 맵 배경 레이어가 이 셸 뒤로 들어오면
+  // Sidebar/Header/Main 사이의 빈틈으로 맵이 비쳐 보이게 된다.
+  //
+  // 위치 산수 (단위: px):
+  //   GAP=16, SIDEBAR_W=240, HEADER_H=56
+  //   Sidebar:  top 16, left 16, bottom 16, width 240
+  //   Header:   top 16, left 272 (=16+240+16), right 16, height 56
+  //   Main:     top 88 (=16+56+16), left 272, right 16, bottom 16
   return (
-    // h-screen + overflow-hidden: 외곽을 뷰포트 높이에 고정.
-    // 페이지 콘텐츠가 길면 main(overflow-auto) 내부에서만 스크롤되어
-    // 슬롯 맵처럼 h-full 로 뷰포트 맞춤을 원하는 페이지가 정확히 동작한다.
-    <div className="h-screen overflow-hidden bg-zinc-950 text-white flex">
-      <Sidebar />
-      <div className="flex-1 flex flex-col min-w-0">
-        <Header />
-        <main className="flex-1 overflow-auto p-8">
-          <Routes>
-            <Route index element={<Navigate to="overview" replace />} />
-            <Route path="overview" element={<OverviewPage />} />
-            <Route path="slots" element={<SlotsPage />} />
-            <Route path="records" element={<RecordsPage />} />
-            <Route path="robots" element={<RobotsPage />} />
-            <Route path="robots/:robotId" element={<RobotDetailPage />} />
-            <Route path="emergency" element={<EmergencyPage />} />
-          </Routes>
-        </main>
+    <div className="h-screen overflow-hidden bg-zinc-950 text-white relative">
+      {/* 좌측 세로 플로팅 사이드바 */}
+      <div className="absolute top-4 left-4 bottom-4 w-60">
+        <Sidebar />
       </div>
+
+      {/* 상단 가로 플로팅 헤더 — 사이드바 우측부터 시작 */}
+      <div className="absolute top-4 left-[17rem] right-4 h-14">
+        <Header />
+      </div>
+
+      {/* 메인 콘텐츠 — 헤더 아래, 사이드바 우측, 자체 스크롤.
+          기존 페이지들이 main 의 p-8 패딩을 가정하므로 그대로 유지한다.
+          (3-B 에서 페이지가 플로팅 카드 형태로 바뀌면 이 패딩은 카드 자체로 흡수) */}
+      <main className="absolute top-[5.5rem] left-[17rem] right-4 bottom-4 overflow-auto p-4">
+        <Routes>
+          <Route index element={<Navigate to="overview" replace />} />
+          <Route path="overview" element={<OverviewPage />} />
+          <Route path="slots" element={<SlotsPage />} />
+          <Route path="records" element={<RecordsPage />} />
+          <Route path="robots" element={<RobotsPage />} />
+          <Route path="robots/:robotId" element={<RobotDetailPage />} />
+          <Route path="emergency" element={<EmergencyPage />} />
+        </Routes>
+      </main>
     </div>
   );
 }
