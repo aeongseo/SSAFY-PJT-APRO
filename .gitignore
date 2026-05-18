@@ -116,3 +116,7 @@ tmp/
 # Claude Code
 .ai/
 .claude/
+
+# ---- Local-only SLAM test (LiDAR-only mapping, STM32/CAN 미연결 PC 회귀 테스트용) ----
+robot/src/apro_localization/launch/mapping_lidar_only.launch.py
+robot/src/apro_localization/config/cartographer_rplidar_c1_lidar_only.lua
