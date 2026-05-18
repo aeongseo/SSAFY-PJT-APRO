@@ -21,8 +21,22 @@ import Sidebar from './components/Sidebar';
 // 후속 커밋에서 Robots / RobotDetail 등이 추가될 예정.
 const MAP_INTERACTIVE_ROUTES = new Set<string>(['/admin/slots']);
 
-// 맵 배경을 숨길 라우트 — Overview 는 기존 대시보드 카드를 그대로 보여준다.
-const HIDE_MAP_ROUTES = new Set<string>(['/admin/overview']);
+// 맵 배경을 숨길 라우트 프리픽스 — Overview / Records / Emergency / Robots(목록·상세) 는
+// 데이터·리스트 중심 페이지라 맵 배경이 시각적 부가가치를 주지 않는다.
+// '/admin/robots' 는 자체뿐 아니라 /admin/robots/:id 까지 매칭한다 (startsWith).
+// (Robot Detail 페이지에는 후속 커밋에서 별도 "내 위치" 미니맵 카드를 추가 예정.)
+const HIDE_MAP_PREFIXES = [
+  '/admin/overview',
+  '/admin/records',
+  '/admin/emergency',
+  '/admin/robots',
+];
+
+function shouldHideMap(pathname: string): boolean {
+  return HIDE_MAP_PREFIXES.some(
+    (p) => pathname === p || pathname.startsWith(`${p}/`),
+  );
+}
 
 /**
  * 인증 가드 + 어드민 셸 (INFRA-281).
@@ -70,7 +84,7 @@ function AuthenticatedShell() {
   // 배경 맵의 슬롯/로봇/배경에 도달하도록 한다. 단 이 경우 main 의 wheel 스크롤도 막히므로
   // 해당 페이지는 자체 스크롤 컨테이너를 두거나 콘텐츠가 뷰포트를 넘지 않게 설계해야 한다.
   const mainPassThrough = MAP_INTERACTIVE_ROUTES.has(location.pathname);
-  const showMap = !HIDE_MAP_ROUTES.has(location.pathname);
+  const showMap = !shouldHideMap(location.pathname);
 
   // 카카오맵 / 네비 앱 스타일 셸: 뷰포트 전체 위에 Sidebar / Header / Main 을
   // 각각 플로팅 카드로 띄우고, 뒤에 AdminMapBackground 가 풀스크린으로 깔린다.
