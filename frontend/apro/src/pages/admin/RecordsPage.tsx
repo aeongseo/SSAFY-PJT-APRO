@@ -1,6 +1,7 @@
 import {
   createColumnHelper,
   getCoreRowModel,
+  getSortedRowModel,
   useReactTable,
 } from '@tanstack/react-table';
 import { useMemo, useState } from 'react';
@@ -38,17 +39,32 @@ export default function RecordsPage() {
   const [licensePlateInput, setLicensePlateInput] = useState('');
   const [appliedLicensePlate, setAppliedLicensePlate] = useState('');
 
-  const queryParams = useMemo(
+  // 쿼리 파라미터 shape 안정화 — undefined 가 들락날락 하면 react-query 키 해시가
+  // 토글되며 React 19 + react-table v8 effect 체인과 겹쳐 dev 환경 freeze 가 재현된다.
+  // 미지정은 undefined 대신 null 로 명시 (emergency 와 동일 패턴, api 레이어가 strip).
+  const queryParams = useMemo<{
+    page: number;
+    size: number;
+    status: ParkingStatus | null;
+    license_plate: string | null;
+  }>(
     () => ({
       page,
       size: PAGE_SIZE,
-      status: status || undefined,
-      license_plate: appliedLicensePlate || undefined,
+      status: status || null,
+      license_plate: appliedLicensePlate || null,
     }),
     [page, status, appliedLicensePlate],
   );
 
   const { data, isLoading, error } = useRecords(queryParams);
+
+  // data?.items 는 매 렌더 새 배열 → useReactTable 이 row model 을 매번 재계산.
+  // 안정화해 react-table 의 internal effect 가 무한 재실행되지 않게 한다.
+  const tableData = useMemo<RecordListItem[]>(
+    () => data?.items ?? [],
+    [data?.items],
+  );
 
   const totalPages = useMemo(
     () => (data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1),
@@ -68,12 +84,27 @@ export default function RecordsPage() {
       columnHelper.accessor('slot_code', {
         header: '슬롯',
         cell: (info) => info.getValue() ?? <span className="text-zinc-600">—</span>,
+        // null('—') 은 항상 맨 뒤로 — 기본 정렬은 null 비교를 정의 안 해 위치가 들쭉날쭉.
+        sortingFn: (a, b, columnId) => {
+          const av = a.getValue<string | null>(columnId);
+          const bv = b.getValue<string | null>(columnId);
+          if (av == null && bv == null) return 0;
+          if (av == null) return 1;
+          if (bv == null) return -1;
+          return av.localeCompare(bv);
+        },
       }),
       columnHelper.accessor('parking_status', {
         header: '상태',
         cell: (info) => {
           const s = STATUS_LABEL[info.getValue()];
-          return <span className={`text-xs font-semibold ${s.color}`}>{s.label}</span>;
+          return (
+            <span
+              className={`inline-block px-2 py-0.5 rounded-full bg-zinc-800 text-xs font-semibold ${s.color}`}
+            >
+              {s.label}
+            </span>
+          );
         },
       }),
     ],
@@ -81,9 +112,11 @@ export default function RecordsPage() {
   );
 
   const table = useReactTable({
-    data: data?.items ?? [],
+    data: tableData,
     columns,
     getCoreRowModel: getCoreRowModel(),
+    // 헤더 화살표 클릭 시 실제 행 정렬 활성 (현재 페이지 한정 — 전체 정렬은 BE 가 entry_time desc 로 기본 제공).
+    getSortedRowModel: getSortedRowModel(),
   });
 
   const applySearch = () => {

@@ -27,7 +27,9 @@ export default function Table<T>({
 
   return (
     <div className={cn('bg-zinc-900 border border-zinc-800 rounded-xl overflow-hidden', className)}>
-      <table className="w-full text-sm">
+      {/* table-fixed: 컬럼 폭을 첫 렌더 기준으로 고정 → 정렬·필터 후 콘텐츠 길이 변화로
+          컬럼이 들쭉날쭉 재배치되는 현상 방지. 컬럼별 폭은 Tanstack column.size 로 지정. */}
+      <table className="w-full text-sm table-fixed">
         <thead className="bg-zinc-800/50">
           {table.getHeaderGroups().map((hg) => (
             <tr key={hg.id}>
