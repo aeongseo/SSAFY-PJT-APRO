@@ -33,7 +33,10 @@ BUSY_STATUSES = {"moving", "lifting", "lowering"}
 STEP_DONE_STATUSES = {"moving_done", "lifting_done", "lowering_done"}
 
 # 배정 불가 상태
-UNAVAILABLE_STATUSES = {"estop"}
+# offline 로봇은 dispatcher 에서 dispatch하지 않는다.
+# MQTT 재연결 후 별도 복구 흐름에서 미완 order를 같은 (orderId, orderUpdateId)로
+# 재발행하므로 큐에서 빼서는 안 된다.
+UNAVAILABLE_STATUSES = {"estop", "offline"}
 
 
 def get_idle_robots(db: Session) -> list[Robot]:
