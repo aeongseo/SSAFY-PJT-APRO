@@ -2,6 +2,7 @@
 //
 // 기본 정보 + 실시간 위치/상태 + 상태 이력 타임라인.
 // Contract-first: BE 미구현 영역은 각 컴포넌트가 폴백/placeholder 처리.
+import { Truck } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 
 import { useRobot } from '@/api/robot';
@@ -77,8 +78,9 @@ export default function RobotDetailPage() {
                   </span>
                 )}
                 {carrying && (
-                  <span className="ml-auto text-xs text-amber-300 bg-amber-400/10 px-2 py-0.5 rounded-full">
-                    🚗 차량 운반중
+                  <span className="ml-auto inline-flex items-center gap-1 text-xs text-amber-300 bg-amber-400/10 px-2 py-0.5 rounded-full">
+                    <Truck className="w-3 h-3" aria-hidden="true" />
+                    차량 운반중
                   </span>
                 )}
               </div>

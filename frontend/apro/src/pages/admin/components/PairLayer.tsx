@@ -12,7 +12,10 @@ import { useNavigate } from 'react-router-dom';
 
 import { useTaskDetail } from '@/api/task';
 import RobotMarker from '@/components/map/RobotMarker';
+import type { ParkingMapBounds } from '@/components/map/ParkingMap';
 import RobotPathOverlay from '@/components/map/RobotPathOverlay';
+import RobotPopover from '@/components/map/RobotPopover';
+import { ROBOT_STATUS_META } from '@/constants/robotStatus';
 import { useRobotLocation } from '@/hooks/useRobotLocation';
 import { useRobotStatus } from '@/hooks/useRobotStatus';
 import { usePairCarrying } from '@/hooks/usePairCarrying';
@@ -21,9 +24,23 @@ import type { RobotListItem } from '@/types/api';
 interface Props {
   /** 페어를 구성하는 로봇 (보통 2대, 단독 1대 폴백도 허용). */
   robots: RobotListItem[];
+  /** ParkingMap viewBox 경계 — 팝오버 자동 뒤집기에 사용. */
+  bounds: ParkingMapBounds;
+  /** 현재 팝오버가 열려 있는 로봇 id (없으면 null). */
+  selectedRobotId: number | null;
+  /** 마커 클릭 시 부모에게 선택 변경을 알린다. */
+  onSelectRobot: (robotId: number) => void;
+  /** 팝오버 닫기. */
+  onClosePopover: () => void;
 }
 
-export default function PairLayer({ robots }: Props) {
+export default function PairLayer({
+  robots,
+  bounds,
+  selectedRobotId,
+  onSelectRobot,
+  onClosePopover,
+}: Props) {
   const navigate = useNavigate();
 
   // leader = robot_id 작은 쪽. robots 배열 ref 가 바뀌지 않으면 캐시.
@@ -61,7 +78,7 @@ export default function PairLayer({ robots }: Props) {
       {/* 경로 — 마커보다 먼저 렌더해서 마커가 위에 위치 */}
       <RobotPathOverlay path={path} location={leaderLocation} />
 
-      {/* 로봇 마커 — 위치 미수신이면 표시 안 함. 클릭 시 상세 페이지로 이동. */}
+      {/* 로봇 마커 — 위치 미수신이면 표시 안 함. 클릭 시 팝오버 표시. */}
       {leader && leaderLocation && (
         <RobotMarker
           pos_x={leaderLocation.pos_x}
@@ -69,7 +86,7 @@ export default function PairLayer({ robots }: Props) {
           heading={leaderLocation.heading}
           robotCode={leader.robot_code}
           status={leaderEffectiveStatus}
-          onClick={() => navigate(`/admin/robots/${leader.robot_id}`)}
+          onClick={() => onSelectRobot(leader.robot_id)}
         />
       )}
       {follower && followerLocation && (
@@ -79,7 +96,54 @@ export default function PairLayer({ robots }: Props) {
           heading={followerLocation.heading}
           robotCode={follower.robot_code}
           status={followerEffectiveStatus}
-          onClick={() => navigate(`/admin/robots/${follower.robot_id}`)}
+          onClick={() => onSelectRobot(follower.robot_id)}
+        />
+      )}
+
+      {/* 팝오버 — 선택된 로봇이 이 페어 안에 있고 위치 정보가 있을 때 표시.
+          마커보다 뒤에 렌더해야 마커 위로 올라온다. */}
+      {leader && leaderLocation && selectedRobotId === leader.robot_id && (
+        <RobotPopover
+          pos_x={leaderLocation.pos_x}
+          pos_y={leaderLocation.pos_y}
+          heading={leaderLocation.heading}
+          robotCode={leader.robot_code}
+          statusLabel={
+            leaderEffectiveStatus
+              ? ROBOT_STATUS_META[leaderEffectiveStatus].label
+              : '알 수 없음'
+          }
+          statusColor={
+            leaderEffectiveStatus
+              ? ROBOT_STATUS_META[leaderEffectiveStatus].text
+              : 'text-zinc-400'
+          }
+          taskId={leaderStatus?.task_id ?? null}
+          bounds={bounds}
+          onClose={onClosePopover}
+          onDetail={() => navigate(`/admin/robots/${leader.robot_id}`)}
+        />
+      )}
+      {follower && followerLocation && selectedRobotId === follower.robot_id && (
+        <RobotPopover
+          pos_x={followerLocation.pos_x}
+          pos_y={followerLocation.pos_y}
+          heading={followerLocation.heading}
+          robotCode={follower.robot_code}
+          statusLabel={
+            followerEffectiveStatus
+              ? ROBOT_STATUS_META[followerEffectiveStatus].label
+              : '알 수 없음'
+          }
+          statusColor={
+            followerEffectiveStatus
+              ? ROBOT_STATUS_META[followerEffectiveStatus].text
+              : 'text-zinc-400'
+          }
+          taskId={followerStatus?.task_id ?? null}
+          bounds={bounds}
+          onClose={onClosePopover}
+          onDetail={() => navigate(`/admin/robots/${follower.robot_id}`)}
         />
       )}
     </>

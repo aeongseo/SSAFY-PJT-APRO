@@ -1,3 +1,4 @@
+import { Lock, LogIn, LogOut } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 
 import { useSlots } from '@/api/slot';
@@ -43,7 +44,7 @@ export default function KioskHome() {
           disabled={isFull}
           className="h-48 flex-col gap-3"
         >
-          <span className="text-4xl">🅿️</span>
+          <LogIn className="w-12 h-12" aria-hidden="true" strokeWidth={1.75} />
           <span>{isFull ? '만차' : '입차'}</span>
         </Button>
         <Button
@@ -52,7 +53,7 @@ export default function KioskHome() {
           onClick={() => navigate('/kiosk/exit')}
           className="h-48 flex-col gap-3"
         >
-          <span className="text-4xl">🚗</span>
+          <LogOut className="w-12 h-12" aria-hidden="true" strokeWidth={1.75} />
           <span>출차</span>
         </Button>
       </div>
@@ -60,9 +61,10 @@ export default function KioskHome() {
       {/* 운영자 진입 — 키오스크 단말 자체가 어드민 콘솔도 겸할 수 있도록 작게 노출 (INFRA-294). */}
       <Link
         to="/admin"
-        className="absolute bottom-4 right-6 text-xs text-zinc-600 hover:text-zinc-300 underline-offset-4 hover:underline transition-colors"
+        className="absolute bottom-4 right-6 inline-flex items-center gap-1.5 text-xs text-zinc-600 hover:text-zinc-300 underline-offset-4 hover:underline transition-colors"
       >
-        🔒 관리자
+        <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+        관리자
       </Link>
     </div>
   );
