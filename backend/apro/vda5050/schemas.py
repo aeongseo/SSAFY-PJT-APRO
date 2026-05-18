@@ -186,6 +186,7 @@ def build_order(
     serialized_path: list[dict],
     destination: Optional[Literal["entry", "slot", "exit"]] = None,
     order_update_id: int = 0,
+    start_motion_mode: str = "reverse",
 ) -> VDA5050Order:
     """
     serialize_path() 결과를 받아 유효성이 검증된 VDA5050Order를 반환한다.
@@ -203,6 +204,8 @@ def build_order(
         serialized_path : serialize_path() 반환값
         destination     : "entry" | "slot" | "exit" (move일 때만, 나머지는 None)
         order_update_id : 경로 수정 횟수 (MVP에서는 항상 0)
+        start_motion_mode: edges 첫 액션의 setMotionMode 값 ("reverse" | "forward").
+                           직전 태스크 이력에서 결정한 값을 전달한다. 기본 "reverse".
 
     Returns:
         유효성 검증이 완료된 VDA5050Order 인스턴스
@@ -212,7 +215,7 @@ def build_order(
     """
     from vda5050.order_builder import build_nodes_and_edges
 
-    nodes, edges = build_nodes_and_edges(serialized_path)
+    nodes, edges = build_nodes_and_edges(serialized_path, start_motion_mode)
 
     return VDA5050Order(
         headerId=header_id,
