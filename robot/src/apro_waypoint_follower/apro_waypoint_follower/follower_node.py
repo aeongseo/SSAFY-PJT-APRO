@@ -10,6 +10,7 @@ from rclpy.qos import (
 )
 
 from geometry_msgs.msg import PointStamped, PoseWithCovarianceStamped, Twist
+from std_msgs.msg import Float32
 
 from apro_interfaces.msg import (
     FollowerStatus,
@@ -120,12 +121,37 @@ class WaypointFollower(Node):
         self.leader_cmd_vel_pub = self.create_publisher(Twist, '/pair/leader_cmd_vel', cmd_qos)
         self.rotation_pub = self.create_publisher(PairRotation, '/pair/rotation', cmd_qos)
 
+        # Task 300: /pair/wheelbase 구독 → pair_axis_distance 동적 갱신 (D/2)
+        wheelbase_qos = QoSProfile(
+            reliability=QoSReliabilityPolicy.RELIABLE,
+            durability=QoSDurabilityPolicy.TRANSIENT_LOCAL,
+            history=QoSHistoryPolicy.KEEP_LAST,
+            depth=1,
+        )
+        self.create_subscription(
+            Float32, '/pair/wheelbase',
+            self._on_wheelbase, wheelbase_qos,
+        )
+
         self.timer = self.create_timer(1.0 / self.control_frequency, self._control_loop)
 
         self.get_logger().info(
             f'apro_waypoint_follower started '
             f'(robot_id={self.robot_id}, Ld={self.lookahead_distance:.2f}m, '
             f'vx={self.target_linear_velocity:.2f}m/s, freq={self.control_frequency:.1f}Hz)'
+        )
+
+    def _on_wheelbase(self, msg: Float32):
+        # Task 300: 두 로봇 사이 측정 거리 D → 페어 중점 = leader 뒤 D/2.
+        # apro_pair_follower(follower 측)가 정렬 직후 1회 측정·발행. leader 도 동기화.
+        half = float(msg.data) / 2.0
+        if abs(self.pair_axis_distance - half) < 1e-3:
+            return
+        prev = self.pair_axis_distance
+        self.pair_axis_distance = half
+        self.get_logger().info(
+            f'/pair/wheelbase received: D={msg.data:.3f}m '
+            f'(pair_axis_distance {prev:.3f} → {half:.3f})'
         )
 
     def _on_pair_role(self, msg: PairRole):
