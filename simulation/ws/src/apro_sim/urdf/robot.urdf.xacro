@@ -177,26 +177,26 @@
   <xacro:apro_servo_body side="left"  side_y="${gripper_side_y}"/>
   <xacro:apro_servo_body side="right" side_y="${-gripper_side_y}"/>
 
-  <!-- LF (좌-앞) : stowed +x (앞쪽 돌출), closed +y -->
+  <!-- LF (좌-앞) : stowed -x (안쪽 접힘 → LB 와 중앙서 만남), closed +y -->
   <xacro:apro_gripper_bracket corner_name="lf"
                               pivot_x="${gripper_pivot_x}"  pivot_y="${gripper_pivot_y}"
                               pivot_z="${gripper_pivot_z}"
-                              arm_dir="1" axis_z="1"/>
-  <!-- LB (좌-뒤) : stowed -x (뒤쪽 돌출), closed +y -->
+                              arm_dir="-1" axis_z="-1"/>
+  <!-- LB (좌-뒤) : stowed +x (안쪽 접힘), closed +y -->
   <xacro:apro_gripper_bracket corner_name="lb"
                               pivot_x="${-gripper_pivot_x}" pivot_y="${gripper_pivot_y}"
                               pivot_z="${gripper_pivot_z}"
-                              arm_dir="-1" axis_z="-1"/>
-  <!-- RF (우-앞) : stowed +x, closed -y -->
+                              arm_dir="1" axis_z="1"/>
+  <!-- RF (우-앞) : stowed -x (안쪽 접힘), closed -y -->
   <xacro:apro_gripper_bracket corner_name="rf"
                               pivot_x="${gripper_pivot_x}"  pivot_y="${-gripper_pivot_y}"
                               pivot_z="${gripper_pivot_z}"
-                              arm_dir="1" axis_z="-1"/>
-  <!-- RB (우-뒤) : stowed -x, closed -y -->
+                              arm_dir="-1" axis_z="1"/>
+  <!-- RB (우-뒤) : stowed +x (안쪽 접힘), closed -y -->
   <xacro:apro_gripper_bracket corner_name="rb"
                               pivot_x="${-gripper_pivot_x}" pivot_y="${-gripper_pivot_y}"
                               pivot_z="${gripper_pivot_z}"
-                              arm_dir="-1" axis_z="1"/>
+                              arm_dir="1" axis_z="-1"/>
 
   <!--
     Gazebo 시뮬용 플러그인.
