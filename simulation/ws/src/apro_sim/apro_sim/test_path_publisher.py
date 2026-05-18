@@ -18,6 +18,7 @@ apro_waypoint_follower 는 `/follower/path` 토픽으로 `apro_interfaces/Waypoi
   forward        — 단순 직선 1m
   to_entry       — Task 5 입차 시연 1단계: pair_center (0,0)→(0, 0.875) standby→entry
   to_slot_p1_7   — Task 5 입차 시연 2단계: (0, 0.875)→(-1.575, 0.875) entry→slot P1-7
+  to_standby_from_slot — 슬롯 → 대기구역 복귀 (빈 페어, 첫 segment REVERSE)
   full_park      — to_entry + to_slot_p1_7 합본 (한 번에 발행, follower 가 모두 추종)
 """
 import math
@@ -120,6 +121,25 @@ def _build_to_slot_p1_7_path():
     ]
 
 
+def _build_to_standby_from_slot_path():
+    """Task 5 — 슬롯 P1-7 → 대기구역 복귀 (빈 페어).
+
+    경로 (그래프 역방향, 페어 yaw=π/2 유지):
+      slot_p17(-1.575, 0.875) → aisle1_6(-1.575, 0)  : 남쪽 (yaw_err=π → REVERSE)
+                              → aisle1_r(-0.875, 0) : 동쪽 (ROTATE 후 FORWARD)
+                              → standby(0, 0)       : 동쪽 (계속 FORWARD)
+
+    첫 segment 는 슬롯 안에서 REVERSE 로 빠져나오기 (컨트롤러 v3 의 REVERSE 우선 로직).
+    """
+    return [
+        _wp('slot_p17',  -1.575, 0.875),
+        _wp('aisle1_6',  -1.575, 0.0),
+        _wp('aisle1_r',  -0.875, 0.0),
+        _wp('standby',    0.0,   0.0),
+        _wp('standby_stop', 0.0, 0.0, action=Waypoint.ACTION_STOP),
+    ]
+
+
 def _build_full_park_path():
     """Task 5 — standby → entry → slot 한 번에. 그래프 전체 경유.
 
@@ -183,6 +203,8 @@ class TestPathPublisher(Node):
             wps = _build_to_entry_path()
         elif shape == 'to_slot_p1_7':
             wps = _build_to_slot_p1_7_path()
+        elif shape == 'to_standby_from_slot':
+            wps = _build_to_standby_from_slot_path()
         elif shape == 'full_park':
             wps = _build_full_park_path()
         else:

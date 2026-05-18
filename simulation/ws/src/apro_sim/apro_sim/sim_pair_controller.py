@@ -1,4 +1,4 @@
-"""페어 컨트롤러 v2 — 현대위아 컨셉의 3-mode pair midpoint 알고리즘.
+"""페어 컨트롤러 v3 — 3-mode + 슬롯 egress REVERSE 우선.
 
 가정:
   - 페어는 **항상** 결합 (독립 모드 없음)
@@ -11,12 +11,13 @@
   - follower.cmd_vel: FORWARD/REVERSE = (vx, 0, 0), ROTATE = (0, -r*omega, omega)
   - r = pair_axis_distance = 0.225m
 
-알고리즘:
-  WaypointPath 받음 → 각 segment 별로:
-    1) target_yaw = atan2(dy, dx) 계산 (pair_center 가 가야 할 방향)
-    2) yaw_err 크면 → ROTATE 로 yaw 정렬 후
-    3) FORWARD/REVERSE 로 거리 좁힘
-    4) 도달 시 다음 waypoint
+알고리즘 (v3 변경):
+  WaypointPath 받음 → 각 segment 별로 yaw_err 평가:
+    - |yaw_err| > reverse_threshold (기본 135°) → REVERSE (회전 없이 후진)
+      → 슬롯 진출입처럼 좁은 공간에서 180° 회전 못하는 상황 자동 처리
+    - yaw_tol < |yaw_err| ≤ reverse_threshold → ROTATE 로 yaw 정렬
+    - |yaw_err| ≤ yaw_tol → FORWARD
+  도달 시 다음 waypoint.
 
 waypoint 좌표는 pair_center 기준 (graph 노드 좌표 그대로).
 """
@@ -65,6 +66,9 @@ class SimPairController(Node):
         self.declare_parameter('angular_velocity', 0.5)
         self.declare_parameter('position_tolerance', 0.10)
         self.declare_parameter('yaw_tolerance', 0.05)
+        # |yaw_err| 가 이보다 크면 ROTATE 대신 REVERSE. 기본 135° (3π/4).
+        # 슬롯에서 180° 회전 불가 시 자동 후진 우회.
+        self.declare_parameter('reverse_yaw_threshold', 3 * math.pi / 4)
         self.declare_parameter('pair_axis_distance', 0.225)
         self.declare_parameter('control_frequency', 20.0)
         self.declare_parameter('leader_pose_topic', '/robot1/amcl_pose')
@@ -78,6 +82,7 @@ class SimPairController(Node):
         self.v_ang = self.get_parameter('angular_velocity').value
         self.pos_tol = self.get_parameter('position_tolerance').value
         self.yaw_tol = self.get_parameter('yaw_tolerance').value
+        self.reverse_threshold = self.get_parameter('reverse_yaw_threshold').value
         self.r = self.get_parameter('pair_axis_distance').value
         rate = self.get_parameter('control_frequency').value
         leader_pose_topic = self.get_parameter('leader_pose_topic').value
@@ -220,8 +225,19 @@ class SimPairController(Node):
         target_yaw = self.locked_target_yaw
         yaw_err = _normalize_angle(target_yaw - yaw)
 
-        # 회전이 필요하면 ROTATE 우선 (한 번에 한 모드)
-        if abs(yaw_err) > self.yaw_tol:
+        abs_err = abs(yaw_err)
+
+        # 1) 목표가 뒤편 (|yaw_err| > reverse_threshold) → REVERSE 우선
+        #    슬롯/좁은 공간에서 180° 회전 못 할 때 자동 후진 우회.
+        if abs_err > self.reverse_threshold:
+            self._publish_pair_cmd(
+                self.MODE_REVERSE,
+                vx=-self.v_lin, vy_leader=0.0, vy_follower=0.0, omega=0.0,
+            )
+            return
+
+        # 2) yaw 어긋남 → ROTATE 로 정렬
+        if abs_err > self.yaw_tol:
             omega_sign = 1.0 if yaw_err > 0 else -1.0
             omega = omega_sign * self.v_ang
             vy_leader = self.r * omega
@@ -232,7 +248,7 @@ class SimPairController(Node):
             )
             return
 
-        # yaw 정렬됨 → FORWARD
+        # 3) yaw 정렬됨 → FORWARD
         self._publish_pair_cmd(
             self.MODE_FORWARD,
             vx=self.v_lin, vy_leader=0.0, vy_follower=0.0, omega=0.0,
