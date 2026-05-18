@@ -24,8 +24,10 @@ import type { RobotListItem } from '@/types/api';
 interface Props {
   /** 페어를 구성하는 로봇 (보통 2대, 단독 1대 폴백도 허용). */
   robots: RobotListItem[];
-  /** ParkingMap viewBox 경계 — 팝오버 자동 뒤집기에 사용. */
+  /** ParkingMap 현재 viewBox 경계 — 팝오버 자동 뒤집기에 사용. zoom/pan 따라 변함. */
   bounds: ParkingMapBounds;
+  /** 풀맵 기준(zoom 1) bounds — 팝오버 사이즈를 zoom 에 따라 inverse-scale 하기 위해 사용. */
+  baseBounds: ParkingMapBounds;
   /** 현재 팝오버가 열려 있는 로봇 id (없으면 null). */
   selectedRobotId: number | null;
   /** 마커 클릭 시 부모에게 선택 변경을 알린다. */
@@ -37,6 +39,7 @@ interface Props {
 export default function PairLayer({
   robots,
   bounds,
+  baseBounds,
   selectedRobotId,
   onSelectRobot,
   onClosePopover,
@@ -120,6 +123,7 @@ export default function PairLayer({
           }
           taskId={leaderStatus?.task_id ?? null}
           bounds={bounds}
+          baseBounds={baseBounds}
           onClose={onClosePopover}
           onDetail={() => navigate(`/admin/robots/${leader.robot_id}`)}
         />
@@ -142,6 +146,7 @@ export default function PairLayer({
           }
           taskId={followerStatus?.task_id ?? null}
           bounds={bounds}
+          baseBounds={baseBounds}
           onClose={onClosePopover}
           onDetail={() => navigate(`/admin/robots/${follower.robot_id}`)}
         />

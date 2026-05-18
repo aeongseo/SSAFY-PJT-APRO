@@ -17,6 +17,8 @@ interface MapBounds {
   maxX: number;
   minY: number;
   maxY: number;
+  width: number;
+  height: number;
 }
 
 interface Props {
@@ -30,8 +32,10 @@ interface Props {
   taskId: number | null;
   /** 라디안 — 표시는 도(deg) 로 변환 */
   heading: number;
-  /** ParkingMap 의 viewBox 경계. 팝오버가 밖으로 넘치면 반대편으로 뒤집기 위해 사용. */
+  /** ParkingMap 의 현재 viewBox 경계. 팝오버가 밖으로 넘치면 반대편으로 뒤집기 위해 사용. */
   bounds: MapBounds;
+  /** 풀맵(zoom 1) bounds — 팝오버 화면 사이즈를 zoom 과 무관하게 일정하게 유지하기 위한 기준. */
+  baseBounds: MapBounds;
   onClose: () => void;
   onDetail: () => void;
 }
@@ -55,28 +59,40 @@ export default function RobotPopover({
   taskId,
   heading,
   bounds,
+  baseBounds,
   onClose,
   onDetail,
 }: Props) {
-  // 팝오버 월드 좌표 크기 (m).
-  const popW = POPOVER_W_PX / PX_PER_M;
-  const popH = POPOVER_H_PX / PX_PER_M;
+  // 풀맵(zoom 1) 대비 현재 viewBox 비율.
+  // zoom 1     → zoomRatio = 1                (팝오버 원래 사이즈)
+  // 2x 확대    → zoomRatio = 0.5              (월드 사이즈 절반 → 화면 사이즈 동일)
+  // 2x 축소    → zoomRatio = 2                (월드 사이즈 2배 → 화면 사이즈 동일)
+  // baseBounds.width 가 0 이면 (이론상 불가) 1 로 폴백.
+  const zoomRatio = baseBounds.width > 0 ? bounds.width / baseBounds.width : 1;
+
+  // 팝오버 월드 좌표 크기 (m) — zoom 에 inverse-scale 적용해 화면 사이즈가 zoom 과 무관하게 일정.
+  const popW = (POPOVER_W_PX / PX_PER_M) * zoomRatio;
+  const popH = (POPOVER_H_PX / PX_PER_M) * zoomRatio;
+  // 마커와의 간격도 같은 비율로 inverse-scale → 화면상 항상 같은 픽셀 간격.
+  const offsetX = OFFSET_X_M * zoomRatio;
+  const offsetY = OFFSET_Y_M * zoomRatio;
 
   // 기본 배치: 마커 우상단. 공간이 모자라면 반대편으로 뒤집어 viewBox 안에 들어오게 한다.
   // - 오른쪽 공간 부족 → 왼쪽으로
   // - 위쪽 공간 부족 → 아래쪽으로
-  const wantRightX = pos_x + OFFSET_X_M;
+  const wantRightX = pos_x + offsetX;
   const placeLeft = wantRightX + popW > bounds.maxX;
-  const tx = placeLeft ? pos_x - OFFSET_X_M - popW : wantRightX;
+  const tx = placeLeft ? pos_x - offsetX - popW : wantRightX;
 
   // SVG y 축은 반전. world y 양수 = SVG y 음수.
-  // 위쪽 배치(SVG 기준 위 = 더 작은 y): screenY_top = -pos_y - OFFSET - popH
-  // 아래쪽 배치: screenY_bottom = -pos_y + OFFSET
-  const wantTopY = -pos_y - OFFSET_Y_M - popH;
+  // 위쪽 배치(SVG 기준 위 = 더 작은 y): screenY_top = -pos_y - offsetY - popH
+  // 아래쪽 배치: screenY_bottom = -pos_y + offsetY
+  const wantTopY = -pos_y - offsetY - popH;
   const placeBelow = wantTopY < bounds.minY;
-  const ty = placeBelow ? -pos_y + OFFSET_Y_M : wantTopY;
+  const ty = placeBelow ? -pos_y + offsetY : wantTopY;
 
-  const scale = 1 / PX_PER_M;
+  // foreignObject 내부 px → 월드 m. zoom 에 따라 inverse-scale 추가 적용.
+  const scale = (1 / PX_PER_M) * zoomRatio;
   const headingDeg = ((heading * 180) / Math.PI).toFixed(0);
 
   const stop = (e: MouseEvent) => e.stopPropagation();

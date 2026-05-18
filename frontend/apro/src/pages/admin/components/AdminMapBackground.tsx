@@ -54,8 +54,12 @@ export default function AdminMapBackground() {
   const slotsData = slotsQuery.data;
 
   // 기준 bounds — apriltags 로부터 1회 계산. zoom/pan 리셋 시 복귀 대상.
-  const baseBounds = useMemo<ParkingMapBounds | null>(
-    () => (apriltagsData ? computeBounds(apriltagsData.items) : null),
+  // 데이터가 없을 때도 default 를 반환해 항상 non-null 로 유지 → 자식 컴포넌트 prop 타입 단순화.
+  const baseBounds = useMemo<ParkingMapBounds>(
+    () =>
+      apriltagsData
+        ? computeBounds(apriltagsData.items)
+        : { minX: 0, maxX: 1, minY: 0, maxY: 1, width: 1, height: 1 },
     [apriltagsData],
   );
 
@@ -250,6 +254,7 @@ export default function AdminMapBackground() {
                   key={p.key}
                   robots={p.group}
                   bounds={bounds}
+                  baseBounds={baseBounds}
                   selectedRobotId={selectedRobotId}
                   onSelectRobot={setSelectedRobotId}
                   onClosePopover={() => setSelectedRobotId(null)}
