@@ -13,6 +13,7 @@ import { usePairCarrying } from '@/hooks/usePairCarrying';
 
 import RobotControls from './components/RobotControls';
 import RobotEmergencyLogs from './components/RobotEmergencyLogs';
+import RobotLocationMiniMap from './components/RobotLocationMiniMap';
 import RobotStatusTimeline from './components/RobotStatusTimeline';
 
 export default function RobotDetailPage() {
@@ -112,8 +113,18 @@ export default function RobotDetailPage() {
             </div>
           </div>
 
-          {/* 우측: 페어 파트너 + 미해결 긴급 + 현재 태스크 + 마지막 알려진 위치(서버) */}
+          {/* 우측: 현재 위치 미니맵 + 페어 파트너 + 미해결 긴급 + 현재 태스크 + 마지막 알려진 위치(서버) */}
           <aside className="space-y-4">
+            {liveLocation && (
+              <RobotLocationMiniMap
+                robotId={robotId}
+                pos_x={liveLocation.pos_x}
+                pos_y={liveLocation.pos_y}
+                heading={liveLocation.heading}
+                status={currentStatus}
+              />
+            )}
+
             {robot.pair_robot_id != null && (
               <PartnerCard
                 pairRobotId={robot.pair_robot_id}
