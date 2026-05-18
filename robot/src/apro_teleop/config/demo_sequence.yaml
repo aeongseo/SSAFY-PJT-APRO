@@ -1,0 +1,26 @@
+# S14P31A109-302 시연 시나리오 — LiDAR 없이 wheel_odom 기반 open-loop
+#
+# action 종류:
+#   forward / backward            value = 이동 거리 [m]
+#   strafe_left / strafe_right    value = 횡 이동 거리 [m]
+#   rotate_left / rotate_right    value = 회전 각도 [deg], 페어 중심 회전
+#   lift / lower                  value = 무시 (양쪽 동시, 450ms ramp + 150ms margin)
+#   pause                         value = 정지 시간 [s]
+#
+# 각 step 사이에는 sequence_pause_s (기본 0.5s) 자동 삽입.
+# 특정 step 에서 v/w 를 override 하려면 'speed:' 키 추가 가능 (m/s 또는 rad/s).
+#
+# 거리/각도 측정은 leader /odom (wheel_omega → wheel_odom_node) 누적값 기반.
+# 양쪽 RPi5 에서 wheel_odom_node 가 떠 있어야 함.
+
+sequence:
+  - {action: forward,        value: 0.80}   # 1) 정면 80cm
+  - {action: lift,           value: 0}      # 2) 양쪽 동시 lift
+  - {action: backward,       value: 0.80}   # 3) 후진 80cm
+  - {action: rotate_right,   value: 90}     # 4) 오른쪽 90° 페어 회전
+  - {action: forward,        value: 0.80}   # 5) 정면 80cm
+  - {action: rotate_right,   value: 90}     # 6) 오른쪽 90° 페어 회전
+  - {action: forward,        value: 0.80}   # 7) 정면 80cm
+  - {action: rotate_left,    value: 90}     # 8) 왼쪽 90° 페어 회전
+  - {action: forward,        value: 0.60}   # 9) 정면 60cm
+  - {action: lower,          value: 0}      # 10) 양쪽 동시 lower

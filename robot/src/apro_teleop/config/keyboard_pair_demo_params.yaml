@@ -1,0 +1,35 @@
+keyboard_pair_demo_node:
+  ros__parameters:
+    # 두 로봇 본체 중심 사이 거리 [m] — 시연 시작 정렬에서 줄자로 재서 입력.
+    # ROTATE 운동학 보정 (vy = ±wz*D/2) 의 핵심 값.
+    pair_axis_distance: 0.45
+
+    # 최대 속도 (양쪽 cmd_vel 의 절대 상한)
+    max_linear_speed: 0.3      # [m/s]
+    max_angular_speed: 0.6     # [rad/s]  ≈ 34.4 deg/s
+
+    # z/c 키로 scale 가감 단위
+    speed_step: 0.1
+
+    # cmd_vel 발행 주기
+    publish_hz: 20.0
+
+    # 시퀀스 step 사이 자동 zero-Twist 정지 시간 [s]
+    sequence_pause_s: 0.5
+
+    # 거리/각도 timeout 안전계수 — 이론 시간 × 1.5
+    sequence_timeout_factor: 1.5
+
+    # lift/lower 후 안정화 대기 [s] (서보 450ms ramp + 150ms 여유)
+    lift_settle_s: 0.6
+
+    # FOLLOWER 미세 정렬 모드 속도 배수 (max_linear_speed × 이 값)
+    follower_align_scale: 0.5
+
+    # cmd_vel / lift_cmd / odom 네임스페이스 — 양쪽 RPi5 의
+    # can_bridge_node 를 --ros-args -r __ns:=/leader 처럼 띄울 때 매칭.
+    leader_ns: /leader
+    follower_ns: /follower
+
+    # 시퀀스 파일 절대경로 override (빈 문자열이면 패키지 share/config 기본본 사용)
+    sequence_file: ''
