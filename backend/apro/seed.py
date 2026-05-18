@@ -82,14 +82,16 @@ def _seed_robots(db) -> None:
         return
 
     # 2-1) 로봇 2대 INSERT. 둘 다 단일 standby(id 6) 에 초기 배치.
+    #     robot1 = leader, robot2 = follower. 마이그레이션 백필 정책
+    #     ("id 작은 쪽이 leader") 과 일치하도록 명시한다.
     db.execute(
         text(
-            "INSERT INTO robot (robot_code, status, current_node_id) "
-            "VALUES (:code, :status, :node)"
+            "INSERT INTO robot (robot_code, status, current_node_id, robot_role) "
+            "VALUES (:code, :status, :node, :role)"
         ),
         [
-            {"code": "robot1", "status": "idle", "node": STANDBY_ID},
-            {"code": "robot2", "status": "idle", "node": STANDBY_ID},
+            {"code": "robot1", "status": "idle", "node": STANDBY_ID, "role": "leader"},
+            {"code": "robot2", "status": "idle", "node": STANDBY_ID, "role": "follower"},
         ],
     )
 
@@ -106,7 +108,7 @@ def _seed_robots(db) -> None:
             "WHERE robot_code = 'robot2'"
         )
     )
-    logger.info("  [OK]   robot — robot1 ↔ robot2 페어로 삽입")
+    logger.info("  [OK]   robot — robot1(leader) ↔ robot2(follower) 페어로 삽입")
 
 
 # ── 3) parking_slot ───────────────────────────────────────────────────────────
@@ -387,14 +389,16 @@ def _seed_demo_robots(db) -> None:
         logger.info(f"  [SKIP] robot — 이미 {existing}개 존재")
         return
 
+    # robot1 = leader, robot2 = follower. 마이그레이션 백필 정책
+    # ("id 작은 쪽이 leader") 과 일치하도록 명시한다.
     db.execute(
         text(
-            "INSERT INTO robot (robot_code, status, current_node_id) "
-            "VALUES (:code, :status, :node)"
+            "INSERT INTO robot (robot_code, status, current_node_id, robot_role) "
+            "VALUES (:code, :status, :node, :role)"
         ),
         [
-            {"code": "robot1", "status": "idle", "node": STANDBY_ID},
-            {"code": "robot2", "status": "idle", "node": STANDBY_ID},
+            {"code": "robot1", "status": "idle", "node": STANDBY_ID, "role": "leader"},
+            {"code": "robot2", "status": "idle", "node": STANDBY_ID, "role": "follower"},
         ],
     )
     db.execute(text(
@@ -405,7 +409,7 @@ def _seed_demo_robots(db) -> None:
         "UPDATE robot SET pair_id = (SELECT id FROM robot WHERE robot_code = 'robot1') "
         "WHERE robot_code = 'robot2'"
     ))
-    logger.info("  [OK]   robot — robot1 ↔ robot2 페어로 삽입 (둘 다 standby)")
+    logger.info("  [OK]   robot — robot1(leader) ↔ robot2(follower) 페어로 삽입 (둘 다 standby)")
 
 
 def _seed_demo_parking_slots(db) -> None:
