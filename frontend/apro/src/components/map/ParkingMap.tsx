@@ -5,7 +5,7 @@
 //
 // 좌표계: BE 의 pos_x, pos_y 는 실세계 미터 단위. SVG 에 그릴 때는
 // 모든 노드 좌표의 min/max 로 viewBox 를 잡고 padding 을 더한다.
-import { useMemo, type ReactNode } from 'react';
+import { useMemo, type ReactNode, type Ref } from 'react';
 
 import type { AprilTagItem, SlotItem } from '@/types/api';
 
@@ -23,11 +23,30 @@ interface Props {
   slots: SlotItem[];
   /** 강조 표시할 슬롯 id (예: 입차로 배정된 슬롯). 색깔 다르게 표시. */
   highlightedSlotId?: number | null;
-  /** viewBox 를 강제로 지정하고 싶을 때 사용 (예: 로봇 미니맵). 미지정 시 apriltags 로 자동 계산. */
+  /** viewBox 를 강제로 지정하고 싶을 때 사용 (예: 로봇 미니맵, zoom/pan). 미지정 시 apriltags 로 자동 계산. */
   boundsOverride?: ParkingMapBounds;
+  /** SVG 엘리먼트 ref — zoom/pan 핸들러에서 getScreenCTM 으로 정확한 좌표 변환을 위해 사용. */
+  svgRef?: Ref<SVGSVGElement>;
   /** 추가 오버레이(경로, 마커 등) — bounds 정보를 받아 자기 좌표 변환을 수행한다. */
   children?: (bounds: ParkingMapBounds) => ReactNode;
   className?: string;
+}
+
+// 외부에서 동일 로직으로 base bounds 를 계산할 수 있게 유틸로 노출.
+export function computeBounds(
+  apriltags: AprilTagItem[],
+  padding = PADDING,
+): ParkingMapBounds {
+  if (apriltags.length === 0) {
+    return { minX: 0, maxX: 1, minY: 0, maxY: 1, width: 1, height: 1 };
+  }
+  const xs = apriltags.map((a) => a.pos_x);
+  const screenYs = apriltags.map((a) => -a.pos_y);
+  const minX = Math.min(...xs) - padding;
+  const maxX = Math.max(...xs) + padding;
+  const minY = Math.min(...screenYs) - padding;
+  const maxY = Math.max(...screenYs) + padding;
+  return { minX, maxX, minY, maxY, width: maxX - minX, height: maxY - minY };
 }
 
 // SVG 좌표 단위는 BE 의 m 단위 그대로. 실제 주차 격자 치수에 맞춰 사이즈 책정.
@@ -58,32 +77,15 @@ export default function ParkingMap({
   slots,
   highlightedSlotId,
   boundsOverride,
+  svgRef,
   children,
   className,
 }: Props) {
   // bounds 는 SVG 좌표계 기준 (y 는 world y 를 부호 반전한 값).
   // world y 양수가 위쪽이지만 SVG y 양수는 아래쪽이라 화면 표시 전 반전한다.
-  const computedBounds = useMemo<ParkingMapBounds>(() => {
-    if (apriltags.length === 0) {
-      return { minX: 0, maxX: 1, minY: 0, maxY: 1, width: 1, height: 1 };
-    }
-    const xs = apriltags.map((a) => a.pos_x);
-    const screenYs = apriltags.map((a) => -a.pos_y);
-    const minX = Math.min(...xs) - PADDING;
-    const maxX = Math.max(...xs) + PADDING;
-    const minY = Math.min(...screenYs) - PADDING;
-    const maxY = Math.max(...screenYs) + PADDING;
-    return {
-      minX,
-      maxX,
-      minY,
-      maxY,
-      width: maxX - minX,
-      height: maxY - minY,
-    };
-  }, [apriltags]);
+  const computedBounds = useMemo(() => computeBounds(apriltags), [apriltags]);
 
-  // override 가 있으면 viewBox 를 강제. 미니맵 등에서 사용.
+  // override 가 있으면 viewBox 를 강제. 미니맵·zoom/pan 등에서 사용.
   const bounds = boundsOverride ?? computedBounds;
 
   // apriltag id → 좌표 매핑 (슬롯 위치 찾을 때 사용)
@@ -95,16 +97,19 @@ export default function ParkingMap({
 
   return (
     <svg
+      ref={svgRef}
       viewBox={`${bounds.minX} ${bounds.minY} ${bounds.width} ${bounds.height}`}
       className={className}
       preserveAspectRatio="xMidYMid meet"
     >
-      {/* 배경 — 아스팔트 톤 (slate 계열) */}
+      {/* 아스팔트 바닥 — 항상 원본 computedBounds 영역에만 깔린다.
+          (viewBox 가 zoom/pan 으로 바뀌어도 바닥 자체가 늘어나거나 따라오지 않도록
+          bounds 가 아니라 computedBounds 로 그린다.) */}
       <rect
-        x={bounds.minX}
-        y={bounds.minY}
-        width={bounds.width}
-        height={bounds.height}
+        x={computedBounds.minX}
+        y={computedBounds.minY}
+        width={computedBounds.width}
+        height={computedBounds.height}
         className="fill-slate-800"
       />
 
