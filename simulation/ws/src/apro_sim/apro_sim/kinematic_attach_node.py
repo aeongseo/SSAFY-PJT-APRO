@@ -60,6 +60,9 @@ class KinematicAttachNode(Node):
         self.declare_parameter('leader_pose_topic', '/robot1/amcl_pose')
         self.declare_parameter('follower_pose_topic', '/robot2/amcl_pose')
         self.declare_parameter('lift_cmd_topic', '/lift_cmd')
+        # LIFT 명령 → 실제 attach 까지 지연 (그리퍼 swing 모션 완료 대기).
+        # 그리퍼 P-gain 100, π/2 swing → 약 0.6~1.0s. 안전마진 포함 1.5s.
+        self.declare_parameter('attach_delay_sec', 1.5)
 
         self.world_name = self.get_parameter('world_name').value
         self.car_name = self.get_parameter('car_name').value
@@ -68,8 +71,10 @@ class KinematicAttachNode(Node):
         leader_topic = self.get_parameter('leader_pose_topic').value
         follower_topic = self.get_parameter('follower_pose_topic').value
         cmd_topic = self.get_parameter('lift_cmd_topic').value
+        self.attach_delay = self.get_parameter('attach_delay_sec').value
 
         self.attached = False
+        self.pending_attach_until = None  # LIFT 받으면 (now + attach_delay) 저장
         self.leader_pose = None
         self.follower_pose = None
 
@@ -118,12 +123,17 @@ class KinematicAttachNode(Node):
     def _on_cmd(self, msg):
         cmd = msg.data.strip().lower()
         if cmd in ('lift', 'attach', 'raise'):
-            if not self.attached:
-                self.attached = True
-                self.get_logger().info('LIFT — 차량 attach (페어와 동기 운반 시작)')
+            if not self.attached and self.pending_attach_until is None:
+                # 그리퍼 모션 완료 대기 후 _tick 에서 실제 attach
+                now = self.get_clock().now().nanoseconds / 1e9
+                self.pending_attach_until = now + self.attach_delay
+                self.get_logger().info(
+                    f'LIFT 명령 수신 — 그리퍼 닫힘 대기 ({self.attach_delay:.1f}s 후 attach)'
+                )
         elif cmd in ('lower', 'detach', 'drop', 'release'):
             if self.attached:
                 self.attached = False
+                self.pending_attach_until = None
                 self.get_logger().info('LOWER — 차량 detach (현재 위치에 남음)')
 
     def _pair_center(self):
@@ -138,6 +148,14 @@ class KinematicAttachNode(Node):
         return None
 
     def _tick(self):
+        # 1) 대기 중인 LIFT — 지연 끝나면 attach 활성화
+        if self.pending_attach_until is not None and not self.attached:
+            now = self.get_clock().now().nanoseconds / 1e9
+            if now >= self.pending_attach_until:
+                self.attached = True
+                self.pending_attach_until = None
+                self.get_logger().info('ATTACH 완료 — 차량 페어와 동기 운반 시작')
+
         if not self.attached:
             return
         center = self._pair_center()
