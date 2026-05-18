@@ -46,7 +46,13 @@ export default function OverviewPage() {
     <div className="space-y-6">
       <header className="flex items-baseline justify-between">
         <h2 className="text-2xl font-bold text-white">개요</h2>
-        <span className="text-xs text-zinc-500">데이터는 자동 새로고침 됩니다</span>
+        <span className="inline-flex items-center gap-2 text-xs text-zinc-500">
+          <span className="relative flex w-2 h-2">
+            <span className="absolute inline-flex w-full h-full rounded-full bg-emerald-400 opacity-60 animate-ping" />
+            <span className="relative inline-flex w-2 h-2 rounded-full bg-emerald-400" />
+          </span>
+          자동 새로고침
+        </span>
       </header>
 
       {/* 데이터 카드 4개 */}

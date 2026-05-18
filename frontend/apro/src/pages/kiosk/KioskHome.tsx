@@ -1,4 +1,5 @@
 import { Lock, LogIn, LogOut } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 
 import { useSlots } from '@/api/slot';
@@ -13,8 +14,35 @@ export default function KioskHome() {
   const total = slots?.total_slots;
   const isFull = available != null && available === 0;
 
+  // 키오스크 단말 분위기 — 좌상단 실시간 시각.
+  const [now, setNow] = useState(new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(t);
+  }, []);
+
   return (
     <div className="min-h-screen bg-zinc-950 text-white flex flex-col items-center justify-center p-8 relative">
+      {/* 좌상단 실시간 시각 */}
+      <div className="absolute top-6 left-8 text-zinc-500">
+        <div className="text-sm">
+          {now.toLocaleDateString('ko-KR', {
+            year: 'numeric',
+            month: 'long',
+            day: 'numeric',
+            weekday: 'short',
+          })}
+        </div>
+        <div className="text-2xl font-bold tabular-nums text-zinc-300">
+          {now.toLocaleTimeString('ko-KR', {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hour12: false,
+          })}
+        </div>
+      </div>
+
       <h1 className="text-5xl font-bold mb-4">apro 주차장</h1>
       <p className="text-zinc-400 mb-8 text-lg">진행할 작업을 선택해주세요</p>
 

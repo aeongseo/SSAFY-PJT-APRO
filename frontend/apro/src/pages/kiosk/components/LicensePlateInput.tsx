@@ -58,6 +58,8 @@ export default function LicensePlateInput({
         <h2 className="text-3xl font-bold mb-2">{title}</h2>
         <p className="text-zinc-400 mb-8">차량번호를 입력해주세요 (예: 12가3456)</p>
 
+        {/* 실제 차량번호판 모양 — 흰 배경 + 검은 글자, 두꺼운 외곽선.
+            입력 직관성을 높이고 키오스크 화면에서 시선이 자연스럽게 모인다. */}
         <input
           type="text"
           value={value}
@@ -65,7 +67,7 @@ export default function LicensePlateInput({
           autoFocus
           inputMode="text"
           placeholder="12가3456"
-          className="w-full h-20 px-6 text-3xl text-center tracking-widest rounded-xl bg-zinc-800 border border-zinc-700 focus:border-sky-500 focus:outline-none"
+          className="w-full h-24 px-6 text-4xl text-center tracking-[0.15em] font-bold rounded-2xl bg-white text-zinc-900 placeholder:text-zinc-400 border-4 border-zinc-800 focus:border-sky-500 focus:outline-none focus:ring-4 focus:ring-sky-500/20 transition-all disabled:opacity-60"
           disabled={isSubmitting}
         />
 

@@ -48,7 +48,7 @@ export default function RecordsPage() {
     [page, status, appliedLicensePlate],
   );
 
-  const { data, isLoading } = useRecords(queryParams);
+  const { data, isLoading, error } = useRecords(queryParams);
 
   const totalPages = useMemo(
     () => (data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1),
@@ -135,8 +135,17 @@ export default function RecordsPage() {
         </Button>
       </div>
 
-      {/* 테이블 */}
-      <Table table={table} isLoading={isLoading} emptyMessage="조회된 기록이 없습니다." />
+      {/* 테이블 — 에러 시 별도 카드로 명시. (그렇지 않으면 Table 이 "데이터 없음" 으로 잘못 표시) */}
+      {error ? (
+        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-10 text-center">
+          <p className="text-rose-400 mb-1">조회에 실패했습니다</p>
+          <p className="text-xs text-zinc-500">
+            잠시 후 다시 시도하거나 네트워크 상태를 확인해 주세요.
+          </p>
+        </div>
+      ) : (
+        <Table table={table} isLoading={isLoading} emptyMessage="조회된 기록이 없습니다." />
+      )}
 
       {/* 페이지네이션 */}
       <div className="flex items-center justify-between text-sm text-zinc-400">
