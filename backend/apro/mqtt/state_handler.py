@@ -24,6 +24,7 @@ from datetime import datetime, timezone
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from database import SessionLocal
+from graph.builder import rebuild_graph
 from graph.pathfinder import find_path_without_conflict
 from models.emergency_log import EmergencyLog
 from models.parking_record import ParkingRecord
@@ -224,6 +225,9 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
     if slot_emit is not None:
         s_id, s_code, s_status, rec_id = slot_emit
         emit_slot_status_changed_threadsafe(app, s_id, s_code, s_status, rec_id)
+        # 점유 상태가 바뀌었으니 그래프를 다시 빌드해 _block_occupied_slots 결과를
+        # 최신 DB 상태와 동기화한다. 실패해도 기존 그래프가 유지돼 안전.
+        rebuild_graph(app)
 
     # ── emergency 발생/해제 감지 로그 ───────────────────────────────────
     # 사이클 요약 로그용 카운터. 처리 끝에 한 줄로 모아 찍는다.
@@ -1093,15 +1097,97 @@ def _mark_task_done(
         task.order_id, task.order_update_id,
     )
 
-    robot = None  # move 태스크에서 조회한 robot 객체를 재사용한다.
+    # ── done ACK 누락 backfill ──────────────────────────────────────────────
+    # VDA5050 state 의 lastAck 필드는 1Hz 샘플링 사이에 다음 task 의 RECEIVED 로
+    # 즉시 overwrite 되므로, 빠른 task 전환에서 중간 done ACK 가 broker 로 발행되기
+    # 전에 사라질 수 있다 (예: 4-task 배치에서 lift 가 0.6초 만에 끝나는 경우).
+    # 로봇은 같은 batch 안에서 task 를 직렬 실행하므로, seq=N 의 done ACK 가
+    # 도착했다는 사실은 같은 (robot_id, record_id) batch 의 seq<N 인 모든 task 도
+    # 이미 done 임을 의미한다. 이 갭을 묵시적으로 채워 부작용까지 같은 헬퍼로
+    # 일관 적용한다. standby (record_id=None) 는 단일 task 라 backfill 대상 없음.
+    robot: "Robot | None" = None
     slot_emit: tuple[int, str, str, int] | None = None
 
-    # lower 태스크 완료 = 입차(차를 슬롯에 내려놓음) 또는 출차(차를 출구에 내려놓음)의
-    # 종결 시점. record.parking_status 로 어느 흐름인지 판정해 슬롯/레코드를 전이한다.
+    if task.record_id is not None and task.seq is not None:
+        backfilled = (
+            db.query(RobotTask)
+            .filter(
+                RobotTask.robot_id == task.robot_id,
+                RobotTask.record_id == task.record_id,
+                RobotTask.seq < task.seq,
+                RobotTask.status.in_(["pending", "in_progress"]),
+            )
+            .order_by(RobotTask.seq.asc())
+            .all()
+        )
+        for prev in backfilled:
+            prev.status = "done"
+            prev.completed_at = task.completed_at
+            logger.warning(
+                "[state] done ACK 누락 backfill | task_id=%d seq=%d type=%s "
+                "(trigger=task_id=%d seq=%d)",
+                prev.id, prev.seq, prev.task_type, task.id, task.seq,
+            )
+            prev_robot, prev_slot_emit = _apply_task_side_effects(db, app, robot_code, prev)
+            if prev_robot is not None:
+                robot = prev_robot
+            if prev_slot_emit is not None:
+                slot_emit = prev_slot_emit
+
+    trig_robot, trig_slot_emit = _apply_task_side_effects(db, app, robot_code, task)
+    if trig_robot is not None:
+        robot = trig_robot
+    if trig_slot_emit is not None:
+        slot_emit = trig_slot_emit
+
+    # ── Todo 4: 남은 태스크 없으면 standby 복귀 ───────────────────────────────
+    # pending·in_progress 태스크가 하나도 없을 때만 standby로 복귀한다.
+    # 다음 잡이 이미 dispatch돼 있으면 해당 태스크가 pending에 남아 있으므로 이 분기에 진입하지 않는다.
+    pending_count = (
+        db.query(RobotTask)
+        .filter(
+            RobotTask.robot_id == task.robot_id,
+            RobotTask.status.in_(["pending", "in_progress"]),
+        )
+        .count()
+    )
+    standby_info: dict | None = None
+    if pending_count == 0:
+        if robot is None:
+            robot = db.query(Robot).filter(Robot.robot_code == robot_code).first()
+        if robot is not None:
+            standby_info = _create_standby_task(db, app, robot, robot_code)
+
+    if standby_info is None and slot_emit is None:
+        return None
+    return {"standby": standby_info, "slot_emit": slot_emit}
+
+
+def _apply_task_side_effects(
+    db,
+    app,
+    robot_code: str,
+    task: RobotTask,
+) -> tuple["Robot | None", "tuple[int, str, str, int] | None"]:
+    """task done 전이에 수반되는 도메인 부작용을 일괄 적용한다.
+
+    - lower 완료     : parking record / slot 상태 전이.
+    - move  완료     : robot.current_node_id 갱신, redis 경로 예약 해제.
+    - 그 외(lift 등) : no-op.
+
+    호출자는 (robot 객체 또는 None, slot_emit 튜플 또는 None) 을 받는다.
+    robot 객체는 move 분기에서만 조회되며, 호출자가 standby 분기 등에서
+    재조회를 피하기 위해 재사용할 수 있다.
+
+    backfill 경로 (done ACK 누락 보정) 에서도 동일 헬퍼로 부작용을 적용하므로,
+    "trigger task" 와 "backfilled task" 의 side-effect 일관성이 보장된다.
+    """
+    robot: Robot | None = None
+    slot_emit: tuple[int, str, str, int] | None = None
+
     if task.task_type == "lower" and task.record_id is not None:
         slot_emit = _apply_parking_lower_transition(db, task)
 
-    # move 태스크 완료 시 로봇 위치 갱신 및 경로 예약 해제
     if task.task_type == "move":
         path = task.path  # JSON 컬럼 → list[dict]
 
@@ -1126,29 +1212,9 @@ def _mark_task_done(
         # path가 None이면 release_path() 내부의 for 루프에서 TypeError가 발생하므로 가드한다.
         if path:
             release_path(app.state.redis, robot_code, path)
-            logger.info("[state] 경로 예약 해제 완료 | robot=%s task_id=%s", robot_code, task_id)
+            logger.info("[state] 경로 예약 해제 완료 | robot=%s task_id=%s", robot_code, task.id)
 
-    # ── Todo 4: 남은 태스크 없으면 standby 복귀 ───────────────────────────────
-    # pending·in_progress 태스크가 하나도 없을 때만 standby로 복귀한다.
-    # 다음 잡이 이미 dispatch돼 있으면 해당 태스크가 pending에 남아 있으므로 이 분기에 진입하지 않는다.
-    pending_count = (
-        db.query(RobotTask)
-        .filter(
-            RobotTask.robot_id == task.robot_id,
-            RobotTask.status.in_(["pending", "in_progress"]),
-        )
-        .count()
-    )
-    standby_info: dict | None = None
-    if pending_count == 0:
-        if robot is None:
-            robot = db.query(Robot).filter(Robot.robot_code == robot_code).first()
-        if robot is not None:
-            standby_info = _create_standby_task(db, app, robot, robot_code)
-
-    if standby_info is None and slot_emit is None:
-        return None
-    return {"standby": standby_info, "slot_emit": slot_emit}
+    return robot, slot_emit
 
 
 def _apply_parking_lower_transition(db, task: RobotTask) -> tuple[int, str, str, int] | None:
