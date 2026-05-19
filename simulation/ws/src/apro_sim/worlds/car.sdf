@@ -6,15 +6,16 @@
       - target length 0.80m → scale 0.1726
       - 결과 ≈ 0.80 × 0.33 × 0.28 m
 
-    물리: static + collision 박스만 (mesh collision 무거움 + kinematic_attach 안정성).
+    물리: static + collision 없음.
+      이유: kinematic_attach 가 set_pose 텔레포트로 차량 위치 관리.
+            collision 두면 로봇이 차량 하단 진입 못함 (원본 box 모델 방식 그대로).
 
     축 보정: glTF 표준은 Y-up + −Z forward. Gazebo 는 Z-up + +X forward.
     rpy="1.5707963 0 1.5707963" 으로 X-forward, Z-up 정렬.
-    (모델 보고 차량이 옆/뒤로 spawn 되면 yaw 만 ±π/2 조정)
   -->
   <model name="car">
     <static>true</static>
-    <pose>0 0 0.24 0 0 0</pose>
+    <pose>0 0 0.20 0 0 0</pose>
 
     <link name="car_link">
       <inertial>
@@ -28,7 +29,7 @@
       </inertial>
 
       <visual name="body">
-        <pose>0 0 -0.24 1.5707963 0 1.5707963</pose>
+        <pose>0 0 -0.14 1.5707963 0 1.5707963</pose>
         <geometry>
           <mesh>
             <uri>../meshes/ioniq5.glb</uri>
@@ -37,11 +38,7 @@
         </geometry>
       </visual>
 
-      <!-- collision: 단순 박스 (mesh collision 회피) -->
-      <collision name="body_collision">
-        <pose>0 0 0 0 0 0</pose>
-        <geometry><box><size>0.80 0.33 0.28</size></box></geometry>
-      </collision>
+      <!-- collision 없음 (static + kinematic_attach 텔레포트 방식, 원본 박스 모델과 동일) -->
     </link>
   </model>
 </sdf>
