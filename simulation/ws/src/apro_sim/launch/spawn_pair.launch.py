@@ -144,7 +144,9 @@ def generate_launch_description():
 
     leader_x, leader_y = 0.0, 0.225
     follower_x, follower_y = 0.0, -0.225
-    yaw = PI_HALF
+    # 페어 facing -Y (yaw=-π/2). BE invariant: "leader 앞 + reverse 출발"
+    # → reverse 명령 = +Y 방향 = entry 진입. leader (+Y end) 가 모션 진행방향 앞.
+    yaw = -PI_HALF
 
     car_x, car_y = 0.0, 0.875
 
