@@ -14,6 +14,12 @@ from typing import Optional
 import paho.mqtt.client as mqtt
 import rclpy
 from rclpy.node import Node
+from rclpy.qos import (
+    QoSDurabilityPolicy,
+    QoSHistoryPolicy,
+    QoSProfile,
+    QoSReliabilityPolicy,
+)
 from std_msgs.msg import Bool
 
 from apro_interfaces.msg import FollowerStatus, WaypointPath
@@ -91,7 +97,15 @@ class MqttClientNode(Node):
         self._error_collector = ErrorCollector(self, self._aggregator)
 
         # ── ROS publishers (order → follower/lift, instantAction → estop) ──
-        self.pub_path = self.create_publisher(WaypointPath, '/follower/path', 10)
+        # path: TRANSIENT_LOCAL — follower (apro_waypoint_follower) 가 TL 로 구독해
+        # late-join 도 last order 받게 한다 (QoS 매칭 필수).
+        path_qos = QoSProfile(
+            reliability=QoSReliabilityPolicy.RELIABLE,
+            durability=QoSDurabilityPolicy.TRANSIENT_LOCAL,
+            history=QoSHistoryPolicy.KEEP_LAST,
+            depth=1,
+        )
+        self.pub_path = self.create_publisher(WaypointPath, '/follower/path', path_qos)
         self.pub_lift = self.create_publisher(Bool, '/lift_cmd', 10)
         self.pub_estop = self.create_publisher(Bool, '/estop_cmd', 10)
 
