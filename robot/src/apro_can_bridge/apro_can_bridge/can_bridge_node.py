@@ -78,16 +78,16 @@ class CanBridgeNode(Node):
         self.tx_counter = 0
         self.last_status_state = None
 
-        # ROS2 IO
-        self.create_subscription(Twist, '/cmd_vel', self._on_cmd_vel, 10)
-        self.create_subscription(Bool, '/lift_cmd', self._on_lift_cmd, 10)
-        self.create_subscription(Bool, '/estop_cmd', self._on_estop_cmd, 10)
+        # ROS2 IO — 상대 토픽 (leading '/' 없음): __ns:= 리매핑 적용을 받기 위함
+        self.create_subscription(Twist, 'cmd_vel', self._on_cmd_vel, 10)
+        self.create_subscription(Bool, 'lift_cmd', self._on_lift_cmd, 10)
+        self.create_subscription(Bool, 'estop_cmd', self._on_estop_cmd, 10)
 
         self.pub_wheel_omega = self.create_publisher(
-            Float32MultiArray, '/wheel_omega', 10
+            Float32MultiArray, 'wheel_omega', 10
         )
         self.pub_robot_status = self.create_publisher(
-            UInt8MultiArray, '/robot_status', 10
+            UInt8MultiArray, 'robot_status', 10
         )
 
         self.timer = self.create_timer(1.0 / self.send_hz, self._on_timer)

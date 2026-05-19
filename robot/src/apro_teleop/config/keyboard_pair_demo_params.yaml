@@ -5,7 +5,7 @@ keyboard_pair_demo_node:
     pair_axis_distance: 0.45
 
     # 최대 속도 (양쪽 cmd_vel 의 절대 상한)
-    max_linear_speed: 0.3      # [m/s]
+    max_linear_speed: 0.6      # [m/s]
     max_angular_speed: 0.6     # [rad/s]  ≈ 34.4 deg/s
 
     # z/c 키로 scale 가감 단위

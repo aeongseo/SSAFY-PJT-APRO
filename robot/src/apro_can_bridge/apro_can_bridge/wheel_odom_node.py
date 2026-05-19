@@ -49,10 +49,11 @@ class WheelOdomNode(Node):
         self.theta = 0.0
         self.last_stamp = None
 
+        # 상대 토픽 (leading '/' 없음): __ns:= 리매핑 적용을 받기 위함
         self.create_subscription(
-            Float32MultiArray, '/wheel_omega', self._on_wheel_omega, 10
+            Float32MultiArray, 'wheel_omega', self._on_wheel_omega, 10
         )
-        self.pub_odom = self.create_publisher(Odometry, '/odom', 10)
+        self.pub_odom = self.create_publisher(Odometry, 'odom', 10)
         self.tf_broadcaster = (
             TransformBroadcaster(self) if self.publish_tf else None
         )
