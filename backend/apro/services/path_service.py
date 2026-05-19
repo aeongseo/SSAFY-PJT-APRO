@@ -2,7 +2,12 @@ import networkx as nx
 import redis as redis_lib
 from sqlalchemy.orm import Session
 
-from graph.builder import PARKING_COLS
+from graph.builder import (
+    ENTRY_ID,
+    EXIT_ID,
+    PARKING_COLS,
+    STANDBY_ID,
+)
 import networkx as nx
 
 from sqlalchemy import func as sa_func
@@ -15,9 +20,10 @@ from models.robot_task import RobotTask
 from services.robot_service import get_idle_robots
 from vda5050.order_builder import find_first_turn_index
 
-ENTRY_NODE   = 6 * PARKING_COLS + 3
-STANDBY_NODE = 6 * PARKING_COLS + 4  # STANDBY_TOP (기본 대기 위치)
-EXIT_NODE    = 6 * PARKING_COLS + 6
+# builder.py 가 SoT — 이전 formula (6*COLS+3 등) 는 잘못된 ID 반환 (Task 298 fix).
+ENTRY_NODE   = ENTRY_ID
+STANDBY_NODE = STANDBY_ID
+EXIT_NODE    = EXIT_ID
 
 
 def determine_start_motion_mode(db: Session, robot_id: int) -> str:
