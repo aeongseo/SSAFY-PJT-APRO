@@ -1097,15 +1097,56 @@ def _mark_task_done(
         task.order_id, task.order_update_id,
     )
 
-    robot = None  # move 태스크에서 조회한 robot 객체를 재사용한다.
+    robot, slot_emit = _apply_task_side_effects(db, app, robot_code, task)
+
+    # ── Todo 4: 남은 태스크 없으면 standby 복귀 ───────────────────────────────
+    # pending·in_progress 태스크가 하나도 없을 때만 standby로 복귀한다.
+    # 다음 잡이 이미 dispatch돼 있으면 해당 태스크가 pending에 남아 있으므로 이 분기에 진입하지 않는다.
+    pending_count = (
+        db.query(RobotTask)
+        .filter(
+            RobotTask.robot_id == task.robot_id,
+            RobotTask.status.in_(["pending", "in_progress"]),
+        )
+        .count()
+    )
+    standby_info: dict | None = None
+    if pending_count == 0:
+        if robot is None:
+            robot = db.query(Robot).filter(Robot.robot_code == robot_code).first()
+        if robot is not None:
+            standby_info = _create_standby_task(db, app, robot, robot_code)
+
+    if standby_info is None and slot_emit is None:
+        return None
+    return {"standby": standby_info, "slot_emit": slot_emit}
+
+
+def _apply_task_side_effects(
+    db,
+    app,
+    robot_code: str,
+    task: RobotTask,
+) -> tuple["Robot | None", "tuple[int, str, str, int] | None"]:
+    """task done 전이에 수반되는 도메인 부작용을 일괄 적용한다.
+
+    - lower 완료     : parking record / slot 상태 전이.
+    - move  완료     : robot.current_node_id 갱신, redis 경로 예약 해제.
+    - 그 외(lift 등) : no-op.
+
+    호출자는 (robot 객체 또는 None, slot_emit 튜플 또는 None) 을 받는다.
+    robot 객체는 move 분기에서만 조회되며, 호출자가 standby 분기 등에서
+    재조회를 피하기 위해 재사용할 수 있다.
+
+    backfill 경로 (done ACK 누락 보정) 에서도 동일 헬퍼로 부작용을 적용하므로,
+    "trigger task" 와 "backfilled task" 의 side-effect 일관성이 보장된다.
+    """
+    robot: Robot | None = None
     slot_emit: tuple[int, str, str, int] | None = None
 
-    # lower 태스크 완료 = 입차(차를 슬롯에 내려놓음) 또는 출차(차를 출구에 내려놓음)의
-    # 종결 시점. record.parking_status 로 어느 흐름인지 판정해 슬롯/레코드를 전이한다.
     if task.task_type == "lower" and task.record_id is not None:
         slot_emit = _apply_parking_lower_transition(db, task)
 
-    # move 태스크 완료 시 로봇 위치 갱신 및 경로 예약 해제
     if task.task_type == "move":
         path = task.path  # JSON 컬럼 → list[dict]
 
@@ -1130,29 +1171,9 @@ def _mark_task_done(
         # path가 None이면 release_path() 내부의 for 루프에서 TypeError가 발생하므로 가드한다.
         if path:
             release_path(app.state.redis, robot_code, path)
-            logger.info("[state] 경로 예약 해제 완료 | robot=%s task_id=%s", robot_code, task_id)
+            logger.info("[state] 경로 예약 해제 완료 | robot=%s task_id=%s", robot_code, task.id)
 
-    # ── Todo 4: 남은 태스크 없으면 standby 복귀 ───────────────────────────────
-    # pending·in_progress 태스크가 하나도 없을 때만 standby로 복귀한다.
-    # 다음 잡이 이미 dispatch돼 있으면 해당 태스크가 pending에 남아 있으므로 이 분기에 진입하지 않는다.
-    pending_count = (
-        db.query(RobotTask)
-        .filter(
-            RobotTask.robot_id == task.robot_id,
-            RobotTask.status.in_(["pending", "in_progress"]),
-        )
-        .count()
-    )
-    standby_info: dict | None = None
-    if pending_count == 0:
-        if robot is None:
-            robot = db.query(Robot).filter(Robot.robot_code == robot_code).first()
-        if robot is not None:
-            standby_info = _create_standby_task(db, app, robot, robot_code)
-
-    if standby_info is None and slot_emit is None:
-        return None
-    return {"standby": standby_info, "slot_emit": slot_emit}
+    return robot, slot_emit
 
 
 def _apply_parking_lower_transition(db, task: RobotTask) -> tuple[int, str, str, int] | None:
