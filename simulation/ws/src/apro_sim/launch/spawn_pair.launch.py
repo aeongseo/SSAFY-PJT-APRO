@@ -238,6 +238,7 @@ def generate_launch_description():
             # 문제 없지만 시뮬은 namespace 라 매핑 필요.
             remappings=[
                 ('/odom',            f'/{robot_id}/odom'),
+                ('/follower/path',   f'/{robot_id}/follower/path'),
                 ('/follower/status', f'/{robot_id}/follower/status'),
                 ('/wheel_omega',     f'/{robot_id}/wheel_omega'),
                 ('/robot_status',    f'/{robot_id}/robot_status'),
