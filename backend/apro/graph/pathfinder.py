@@ -17,8 +17,8 @@ def find_path(G: nx.Graph, start: int, end: int) -> list[int]:
     Dijkstra 알고리즘으로 start → end 최단 경로를 탐색한다.
 
     - 엣지 가중치(weight)를 기준으로 최소 비용 경로를 반환한다.
-    - 점유 슬롯은 builder.py의 _apply_penalties()에서 가중치에
-      OCCUPIED_SLOT_PENALTY가 더해져 있으므로 우회 경로가 자연스럽게 선택된다.
+    - 점유 슬롯은 builder.py 의 _block_occupied_slots() 에서 연결 엣지가
+      모두 제거되어 통과 불가하므로 경로 탐색은 자연스럽게 우회한다.
 
     반환값: 노드 ID 정수 리스트 (출발 포함, 도착 포함)
     예외:
