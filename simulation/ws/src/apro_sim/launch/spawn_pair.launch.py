@@ -101,8 +101,8 @@ def _waypoint_follower(robot_id):
             'max_angular_velocity': 1.0,
             'goal_tolerance': 0.05,
             'waypoint_tolerance': 0.15,
-            # 시뮬용 완화 — pair_axis offset + GT pose 드리프트 흡수
-            'cross_track_error_threshold': 1.0,
+            # 시뮬용 완화 — BE path 가 멀리서 시작할 수 있음 (graph 노드 좌표 직접)
+            'cross_track_error_threshold': 10.0,
             'control_frequency': 20.0,
             'map_frame': 'map',
             # URDF→SDF 변환 시 base_link 가 base_footprint 에 흡수됨 (Task 3 함정)
