@@ -142,10 +142,11 @@ def generate_launch_description():
     xacro_path = os.path.join(pkg_apro_sim, 'urdf', 'robot.urdf.xacro')
     bridge_config = os.path.join(pkg_apro_sim, 'config', 'bridge_pair.yaml')
 
-    leader_x, leader_y = 0.0, 0.225
-    follower_x, follower_y = 0.0, -0.225
-    # 페어 facing -Y (yaw=-π/2). BE invariant: "leader 앞 + reverse 출발"
-    # → reverse 명령 = +Y 방향 = entry 진입. leader (+Y end) 가 모션 진행방향 앞.
+    leader_x, leader_y = 0.225, 0.0
+    follower_x, follower_y = -0.225, 0.0
+    # 페어 분리축 = X (차량 장축과 평행). leader=+X end, follower=-X end.
+    # 각 robot yaw=-π/2 (facing -Y) → reverse 명령 = +Y = entry 진입.
+    # 차량 픽업 시 leader 가 차량 앞부분(+X), follower 가 차량 뒷부분(-X) 위치.
     yaw = -PI_HALF
 
     car_x, car_y = 0.0, 0.875
