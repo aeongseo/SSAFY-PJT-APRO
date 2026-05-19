@@ -1,7 +1,10 @@
+import logging
 import math
 import networkx as nx
 from sqlalchemy import text
 from sqlalchemy.orm import Session
+
+logger = logging.getLogger(__name__)
 
 # 열 수 설정: 1 = 시연 맵 (실제 9태그), 7 = 풀맵 시뮬 (51노드)
 PARKING_COLS: int = 7
@@ -12,14 +15,6 @@ SLOT_CX_GAP_M:  float = 0.7    # 가장 우측 슬롯 컬럼 ↔ 통로(cx)
 CX_ZX_GAP_M:    float = 0.875  # 통로(cx) ↔ 우측 컬럼(zx)
 P_AISLE_GAP_M:  float = 0.875  # 주차 행 ↔ 통로 행
 P2_P3_GAP_M:    float = 0.85   # P2 ↔ P3 (사이 통로 없음)
-
-# 점유 슬롯 통과 페널티 (m 단위).
-# _apply_penalties 가 점유 노드에 연결된 모든 엣지에 +P 를 더하므로,
-# 점유 슬롯을 들어갔다 나오는 경로는 2P 추가 비용을 낸다.
-# 풀맵 최장 우회 비용은 ~3m 수준이라 P=100 이면 2P=200m 으로 우회를 확실히 유도하면서도
-# 다른 대안이 정말 없을 땐 경로 탐색이 막히지 않는다.
-OCCUPIED_SLOT_PENALTY: float = 100.0
-
 
 # 노드 명세 타입 — (id, x[m], y[m], zone or None)
 NodeSpec = tuple[int, float, float, "str | None"]
@@ -260,12 +255,13 @@ def build_graph(db: Session, cols: int = PARKING_COLS) -> nx.Graph:
             "서버 시작 전에 seed.py를 먼저 실행하세요."
         )
     _build_edges(G, cols)
-    _apply_penalties(G, db)
+    _block_occupied_slots(G, db)
     return G
 
 
-def _apply_penalties(G: nx.Graph, db: Session) -> None:
-    # parking_slot 테이블에서 점유 상태인 슬롯의 apriltag_id 목록 조회
+def _block_occupied_slots(G: nx.Graph, db: Session) -> None:
+    # 점유 슬롯은 통과 자체를 금지 — 노드에 연결된 모든 엣지를 제거한다.
+    # 점유 슬롯 노드는 그래프에 남지만 고립되어 경로 탐색에서 선택될 수 없다.
     rows = db.execute(
         text("SELECT apriltag_id FROM parking_slot WHERE status = 'occupied'")
     ).fetchall()
@@ -274,6 +270,27 @@ def _apply_penalties(G: nx.Graph, db: Session) -> None:
         node_id = row.apriltag_id
         if node_id not in G.nodes:
             continue
-        # 해당 노드에 연결된 모든 엣지에 페널티 추가 (통과 불가가 아닌 우회 유도)
-        for neighbor in G.neighbors(node_id):
-            G[node_id][neighbor]["weight"] += OCCUPIED_SLOT_PENALTY
+        G.remove_edges_from(list(G.edges(node_id)))
+
+
+def rebuild_graph(app, cols: int = PARKING_COLS) -> None:
+    """슬롯 점유 상태가 바뀐 직후 호출 — 새 세션으로 그래프를 재빌드해 app.state.graph 를 교체.
+
+    _block_occupied_slots 가 점유 슬롯의 엣지를 제거해 통과를 금지하므로,
+    점유 occupied↔available 전이가 일어나면 그래프를 다시 만들어야 가용해진 슬롯이
+    경로 탐색에 다시 등장한다. 부팅 1회 빌드된 정적 그래프와의 정합성을 맞추는 훅.
+
+    실패해도 기존 app.state.graph 는 유지되므로 경로 탐색은 계속 동작한다 (예외만 로깅).
+    """
+    # 지연 import: builder ↔ database 모듈 간 임포트 사이클 방지.
+    from database import SessionLocal
+
+    db = SessionLocal()
+    try:
+        new_graph = build_graph(db, cols)
+        app.state.graph = new_graph
+        logger.info("[graph] 리빌드 완료 | nodes=%d edges=%d", new_graph.number_of_nodes(), new_graph.number_of_edges())
+    except Exception:
+        logger.exception("[graph] 리빌드 실패 — 기존 그래프 유지")
+    finally:
+        db.close()

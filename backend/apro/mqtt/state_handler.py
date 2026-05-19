@@ -24,6 +24,7 @@ from datetime import datetime, timezone
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from database import SessionLocal
+from graph.builder import rebuild_graph
 from graph.pathfinder import find_path_without_conflict
 from models.emergency_log import EmergencyLog
 from models.parking_record import ParkingRecord
@@ -224,6 +225,9 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
     if slot_emit is not None:
         s_id, s_code, s_status, rec_id = slot_emit
         emit_slot_status_changed_threadsafe(app, s_id, s_code, s_status, rec_id)
+        # 점유 상태가 바뀌었으니 그래프를 다시 빌드해 _block_occupied_slots 결과를
+        # 최신 DB 상태와 동기화한다. 실패해도 기존 그래프가 유지돼 안전.
+        rebuild_graph(app)
 
     # ── emergency 발생/해제 감지 로그 ───────────────────────────────────
     # 사이클 요약 로그용 카운터. 처리 끝에 한 줄로 모아 찍는다.
