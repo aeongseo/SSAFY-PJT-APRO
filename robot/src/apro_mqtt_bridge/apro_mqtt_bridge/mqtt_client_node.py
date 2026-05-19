@@ -34,6 +34,7 @@ from apro_mqtt_bridge.order_translator import (
 from apro_mqtt_bridge.state_aggregator import StateAggregator
 from apro_mqtt_bridge.vda5050_schemas import (
     AckType,
+    ActionType,
     ConnectionState,
     InstantAction,
     LastAck,
