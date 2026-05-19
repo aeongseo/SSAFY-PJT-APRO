@@ -5,13 +5,24 @@
 - Q4: lift/lower task는 nodes 1개 + edges null/empty → /lift_cmd Bool 분기, 빈 path
 - Q5: setMotionMode reverse가 한 edge에 있으면 그 edge부터 다음 forward 액션까지 reverse 유지
 
-PoC 단순화 (S14P31A109-118 1차):
-- 한 order 내에서 reverse/forward가 혼합될 경우 — 첫 reverse 액션이 발견되면
-  전체 path.reverse=True로 단순 매핑.
-- 정확한 segment-별 reverse 지원은 메시지 구조 확장이 필요 (별도 ADR).
+S14P31A109-304 정정 (PoC 단순화 제거):
+  이전 PoC: "한 번이라도 reverse mode가 보이면 path.reverse=True" — segment 방향이
+  바뀌는 90° 코너에서 페어 yaw 정렬이 안 되어 follower_node 의 pure pursuit 이
+  자전거 호로 발산 → 무한 후진 (시뮬 검증).
+
+  현 구현:
+  - 첫 edge 의 setMotionMode 로 path.reverse 결정 (없으면 default REVERSE).
+  - 각 segment 의 페어 yaw 계산 (reverse 면 segment 방향 + π).
+  - 인접 segment 의 페어 yaw 가 다르면 그 사이 노드에 ACTION_ROTATE waypoint
+    자동 삽입 → follower_node._handle_rotate 가 페어 회전 처리.
+
+  한계 (별도 ADR 로 후속):
+  - mid-path mode 변경 (edge[0] reverse → edge[k] forward) 은 첫 mode 기준 통일.
+    ACTION_ROTATE 가 페어 yaw 를 다음 segment 진행 방향에 맞춰 회전시키므로
+    vx 부호 + yaw 의 조합으로 backend 의도와 동일한 좌표 진행은 보장.
 """
 import math
-from typing import Tuple
+from typing import List, Tuple
 
 from apro_interfaces.msg import Waypoint, WaypointPath
 from geometry_msgs.msg import Quaternion
@@ -20,8 +31,18 @@ from apro_mqtt_bridge.vda5050_schemas import (
     ActionType,
     MotionMode,
     Order,
+    OrderEdge,
+    OrderNode,
     TaskType,
 )
+
+
+# 첫 edge 에 setMotionMode 가 없을 때 기본 모드
+# (backend path_service.determine_start_motion_mode 의 fallback 과 일치).
+_DEFAULT_START_MODE = MotionMode.REVERSE.value
+
+# 코너 ROTATE 삽입 임계 — 이보다 작은 yaw 차이는 회전 불필요로 판단.
+_YAW_INSERT_EPS = math.radians(2.0)
 
 
 def _yaw_to_quaternion(yaw):
@@ -34,52 +55,92 @@ def _yaw_to_quaternion(yaw):
     return q
 
 
+def _normalize_angle(yaw: float) -> float:
+    """yaw 를 [-π, π] 로 정규화."""
+    return math.atan2(math.sin(yaw), math.cos(yaw))
+
+
+def _extract_first_mode(sorted_edges: List[OrderEdge]) -> str:
+    """첫 edge 의 setMotionMode 를 반환 (없으면 _DEFAULT_START_MODE)."""
+    if not sorted_edges:
+        return _DEFAULT_START_MODE
+    for action in sorted_edges[0].actions:
+        if action.actionType == ActionType.SET_MOTION_MODE:
+            mode = action.get_param('mode')
+            if mode in (MotionMode.FORWARD.value, MotionMode.REVERSE.value):
+                return mode
+    return _DEFAULT_START_MODE
+
+
+def _segment_pair_yaws(sorted_nodes: List[OrderNode],
+                      reverse: bool) -> List[float]:
+    """각 segment 의 페어 yaw (정면 방향).
+
+    reverse=True 면 페어가 -yaw 방향으로 후진해 segment 도달
+        → pair_yaw = segment 방향 + π.
+    reverse=False 면 페어 정면 = segment 방향.
+    """
+    yaws = []
+    for i in range(len(sorted_nodes) - 1):
+        a = sorted_nodes[i].nodePosition
+        b = sorted_nodes[i + 1].nodePosition
+        seg_dir = math.atan2(b.y - a.y, b.x - a.x)
+        pair_yaw = seg_dir + math.pi if reverse else seg_dir
+        yaws.append(_normalize_angle(pair_yaw))
+    return yaws
+
+
 def translate_order_to_waypoint_path(order: Order) -> Tuple[WaypointPath, bool]:
     """Order → (WaypointPath, is_move_task).
 
     Returns:
-        path: WaypointPath. taskType이 move면 nodes → waypoints[] 변환.
-              lift/lower면 빈 waypoints + order_id만 채움.
+        path: WaypointPath. move task 면 nodes → waypoints[] +
+              segment 방향이 바뀌는 코너에 ACTION_ROTATE 자동 삽입.
+              lift/lower 면 빈 waypoints + order_id 만.
         is_move_task: True if move (path 발행 대상),
-                      False if lift/lower (호출 측에서 /lift_cmd Bool 분기).
+                      False if lift/lower (/lift_cmd Bool 분기).
     """
     path = WaypointPath()
     path.order_id = order.orderId
 
     if order.taskType != TaskType.MOVE:
-        # lift / lower: 빈 path. 호출 측에서 /lift_cmd Bool 분기 publish.
         path.waypoints = []
         path.reverse = False
         return path, False
 
-    # ── taskType == move ──
     sorted_nodes = sorted(order.nodes, key=lambda n: n.sequenceId)
     sorted_edges = sorted(order.edges, key=lambda e: e.sequenceId)
 
-    # Q5: edges 순회하며 setMotionMode 액션 추적.
-    # PoC 단순화 — 한 번이라도 reverse mode가 보이면 path.reverse=True.
-    reverse_seen = False
-    for edge in sorted_edges:
-        for action in edge.actions:
-            if action.actionType == ActionType.SET_MOTION_MODE:
-                mode = action.get_param('mode')
-                if mode == MotionMode.REVERSE.value:
-                    reverse_seen = True
-                    break
-        if reverse_seen:
-            break
+    first_mode = _extract_first_mode(sorted_edges)
+    path.reverse = (first_mode == MotionMode.REVERSE.value)
 
-    path.reverse = reverse_seen
+    pair_yaws = _segment_pair_yaws(sorted_nodes, path.reverse)
 
-    # nodes → Waypoint 변환 (페어 중점 좌표, ADR-0019)
-    for node in sorted_nodes:
-        wp = Waypoint()
-        wp.node_id = node.nodeId
-        wp.pose.position.x = float(node.nodePosition.x)
-        wp.pose.position.y = float(node.nodePosition.y)
-        wp.pose.position.z = 0.0
-        wp.pose.orientation = _yaw_to_quaternion(node.nodePosition.theta)
-        wp.action = Waypoint.ACTION_MOVE
-        path.waypoints.append(wp)
+    for i, node in enumerate(sorted_nodes):
+        # MOVE waypoint (페어 중점 좌표, ADR-0019)
+        move_wp = Waypoint()
+        move_wp.node_id = node.nodeId
+        move_wp.pose.position.x = float(node.nodePosition.x)
+        move_wp.pose.position.y = float(node.nodePosition.y)
+        move_wp.pose.position.z = 0.0
+        move_wp.pose.orientation = _yaw_to_quaternion(node.nodePosition.theta)
+        move_wp.action = Waypoint.ACTION_MOVE
+        path.waypoints.append(move_wp)
+
+        # 코너 ROTATE: 중간 노드 (0 < i < last) 에서, 인접 segment 페어 yaw 가
+        # 다르면 다음 segment 진입 전 회전 waypoint 자동 삽입.
+        if 0 < i < len(sorted_nodes) - 1:
+            prev_yaw = pair_yaws[i - 1]
+            next_yaw = pair_yaws[i]
+            yaw_diff = _normalize_angle(next_yaw - prev_yaw)
+            if abs(yaw_diff) > _YAW_INSERT_EPS:
+                rotate_wp = Waypoint()
+                rotate_wp.node_id = node.nodeId + '_rotate'
+                rotate_wp.pose.position.x = float(node.nodePosition.x)
+                rotate_wp.pose.position.y = float(node.nodePosition.y)
+                rotate_wp.pose.position.z = 0.0
+                rotate_wp.pose.orientation = _yaw_to_quaternion(next_yaw)
+                rotate_wp.action = Waypoint.ACTION_ROTATE
+                path.waypoints.append(rotate_wp)
 
     return path, True
