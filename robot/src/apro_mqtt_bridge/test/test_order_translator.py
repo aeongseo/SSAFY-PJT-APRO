@@ -9,7 +9,10 @@ import math
 
 import pytest
 
-from apro_mqtt_bridge.order_translator import translate_order_to_waypoint_path
+from apro_mqtt_bridge.order_translator import (
+    split_path_by_rotate,
+    translate_order_to_waypoint_path,
+)
 from apro_mqtt_bridge.vda5050_schemas import Order
 
 
@@ -294,3 +297,91 @@ def test_default_mode_when_no_setMotionMode():
     )
     path, _ = translate_order_to_waypoint_path(order)
     assert path.reverse is True
+
+
+# ─── split_path_by_rotate (Task 304 옵션 A) ───
+
+def test_split_single_segment_no_split():
+    """단일 segment path: ROTATE 1개 (시작) + MOVE → 분할 안 됨, 1 sub-path."""
+    order = _make_order(
+        nodes=[_node('a', 1, 0.0, 0.0), _node('b', 3, 1.0, 0.0)],
+        edges=[_edge('a_b', 2, 'a', 'b', mode='forward')],
+    )
+    path, _ = translate_order_to_waypoint_path(order)
+    # [ROTATE@start, MOVE a, MOVE b] — ROTATE 1 개라 분할 안 됨
+    subs = split_path_by_rotate(path)
+    assert len(subs) == 1
+    assert subs[0].order_id == 'test-order'
+    assert len(subs[0].waypoints) == 3
+
+
+def test_split_corner_path_into_two():
+    """90° 코너 path: 시작 ROTATE + 코너 ROTATE → 2 sub-path."""
+    order = _make_order(
+        nodes=[
+            _node('a', 1, 0.0, 0.0),
+            _node('b', 3, 1.0, 0.0),
+            _node('c', 5, 1.0, 1.0),
+        ],
+        edges=[
+            _edge('a_b', 2, 'a', 'b', mode='forward'),
+            _edge('b_c', 4, 'b', 'c'),
+        ],
+    )
+    path, _ = translate_order_to_waypoint_path(order)
+    # 입력: [ROTATE@start, MOVE a, MOVE b, ROTATE@b_rotate, MOVE c]
+    # 분할: [[ROTATE@start, MOVE a, MOVE b], [ROTATE@b_rotate, MOVE c]]
+    subs = split_path_by_rotate(path)
+    assert len(subs) == 2
+    assert [w.action for w in subs[0].waypoints] == [1, 0, 0]
+    assert [w.action for w in subs[1].waypoints] == [1, 0]
+    # 모든 sub-path 같은 order_id (STATE_ARRIVED matching 호환)
+    assert all(s.order_id == 'test-order' for s in subs)
+    # reverse 플래그 유지
+    assert all(s.reverse == path.reverse for s in subs)
+
+
+def test_split_mixed_mode_user_case_into_three():
+    """사용자 보고 무한 후진 case (4 nodes mixed mode):
+    [ROTATE@start, MOVE 6, MOVE 5, ROTATE@5, MOVE 2, ROTATE@2, MOVE 3]
+    → 3 sub-paths.
+    """
+    order = _make_order(
+        nodes=[
+            _node('6', 1, 0.0, 0.0),
+            _node('5', 3, -0.875, 0.0),
+            _node('2', 5, -0.875, 0.875),
+            _node('3', 7, 0.0, 0.875),
+        ],
+        edges=[
+            _edge('6_5', 2, '6', '5', mode='reverse'),
+            _edge('5_2', 4, '5', '2'),
+            _edge('2_3', 6, '2', '3', mode='forward'),
+        ],
+    )
+    path, _ = translate_order_to_waypoint_path(order)
+    subs = split_path_by_rotate(path)
+    assert len(subs) == 3
+    # sub-path 1: [ROTATE@start, MOVE 6, MOVE 5]
+    assert [w.action for w in subs[0].waypoints] == [1, 0, 0]
+    assert [w.node_id for w in subs[0].waypoints] == [
+        '6_start_rotate', '6', '5',
+    ]
+    # sub-path 2: [ROTATE@5_rotate, MOVE 2]
+    assert [w.action for w in subs[1].waypoints] == [1, 0]
+    assert [w.node_id for w in subs[1].waypoints] == ['5_rotate', '2']
+    # sub-path 3: [ROTATE@2_rotate, MOVE 3]
+    assert [w.action for w in subs[2].waypoints] == [1, 0]
+    assert [w.node_id for w in subs[2].waypoints] == ['2_rotate', '3']
+    # 모든 sub-path 같은 order_id
+    assert all(s.order_id == 'test-order' for s in subs)
+
+
+def test_split_empty_path_returns_single():
+    """empty path: 분할 없음, 단일 path 반환."""
+    from apro_interfaces.msg import WaypointPath
+    empty = WaypointPath()
+    empty.order_id = 'lift-task'
+    subs = split_path_by_rotate(empty)
+    assert len(subs) == 1
+    assert subs[0] is empty
