@@ -17,7 +17,7 @@
 //   - 슬롯 rect 클릭 → selectedSlotId 갱신, 팝오버 닫기 방지(stopPropagation)
 //   - 로봇 마커 클릭 → selectedRobotId 갱신 (PairLayer 내부)
 import { Maximize2 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 
 import ParkingMap, {
   computeBounds,
@@ -63,13 +63,12 @@ export default function AdminMapBackground() {
     [apriltagsData],
   );
 
-  // 현재 viewBox — 사용자 zoom/pan 결과. 초기엔 baseBounds 와 동일.
-  const [viewBounds, setViewBounds] = useState<ParkingMapBounds | null>(null);
-  useEffect(() => {
-    if (baseBounds && !viewBounds) setViewBounds(baseBounds);
-  }, [baseBounds, viewBounds]);
-
-  const effectiveBounds = viewBounds ?? baseBounds;
+  // 사용자 zoom/pan 결과만 보관 — null 이면 baseBounds 그대로 표시.
+  // (이전엔 viewBounds 를 baseBounds 로 syncing 하는 useEffect 가 있었으나
+  //  setState-in-effect cascading-render 경고 회피 + 의미적 단순화 목적으로
+  //  override 가 있을 때만 우선하는 패턴으로 정리. INFRA-303.)
+  const [viewOverride, setViewOverride] = useState<ParkingMapBounds | null>(null);
+  const effectiveBounds = viewOverride ?? baseBounds;
 
   // SVG ref — getScreenCTM 으로 화면 좌표 → SVG 좌표 변환에 사용.
   const svgRef = useRef<SVGSVGElement>(null);
@@ -110,7 +109,7 @@ export default function AdminMapBackground() {
     const newMinX = svgPt.x - ratioX * newWidth;
     const newMinY = svgPt.y - ratioY * newHeight;
 
-    setViewBounds({
+    setViewOverride({
       minX: newMinX,
       minY: newMinY,
       maxX: newMinX + newWidth,
@@ -147,17 +146,18 @@ export default function AdminMapBackground() {
     const dxSvg = (dxPx / rect.width) * effectiveBounds.width;
     const dySvg = (dyPx / rect.height) * effectiveBounds.height;
 
-    setViewBounds((b) =>
-      b
-        ? {
-            ...b,
-            minX: b.minX - dxSvg,
-            maxX: b.maxX - dxSvg,
-            minY: b.minY - dySvg,
-            maxY: b.maxY - dySvg,
-          }
-        : null,
-    );
+    // override 가 없는 (= baseBounds 표시 중) 상태에서 드래그 시작 시 현재 baseBounds 를
+    // override 의 시작점으로 잡는다. 이미 override 가 있으면 그걸 이어서 평행 이동.
+    setViewOverride((prev) => {
+      const b = prev ?? baseBounds;
+      return {
+        ...b,
+        minX: b.minX - dxSvg,
+        maxX: b.maxX - dxSvg,
+        minY: b.minY - dySvg,
+        maxY: b.maxY - dySvg,
+      };
+    });
 
     lastPosRef.current = { x: e.clientX, y: e.clientY };
   }
@@ -176,7 +176,8 @@ export default function AdminMapBackground() {
   }
 
   function handleResetView() {
-    if (baseBounds) setViewBounds(baseBounds);
+    // override 만 비우면 effectiveBounds 가 자동으로 baseBounds 로 돌아간다.
+    setViewOverride(null);
   }
 
   // main 영역 좌표와 일치: 사이드바·헤더 카드의 빈틈을 침범하지 않는다.
@@ -191,11 +192,8 @@ export default function AdminMapBackground() {
     return <div className={`${positionClass} bg-zinc-900/60 rounded-2xl`} />;
   }
 
-  const isZoomedOrPanned =
-    baseBounds != null &&
-    (Math.abs(effectiveBounds.width - baseBounds.width) > 0.001 ||
-      Math.abs(effectiveBounds.minX - baseBounds.minX) > 0.001 ||
-      Math.abs(effectiveBounds.minY - baseBounds.minY) > 0.001);
+  // override 가 있으면 사용자가 zoom/pan 한 상태.
+  const isZoomedOrPanned = viewOverride != null;
 
   return (
     <div
