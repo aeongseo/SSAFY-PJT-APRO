@@ -2,6 +2,7 @@
 //
 // 단일 로봇에 대해 실시간 위치/상태를 WS 로 구독하고 카드 형태로 표시한다.
 // 카드 클릭 시 해당 로봇 상세 페이지로 이동.
+import { Truck } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
 import { ROBOT_STATUS_META } from '@/constants/robotStatus';
@@ -49,7 +50,8 @@ export default function RobotStatusCardLive({ robot }: Props) {
         </span>
         {carrying && (
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-400/10 text-amber-300 font-medium">
-            🚗 차량 운반중
+            <Truck className="w-3 h-3" aria-hidden="true" />
+            차량 운반중
           </span>
         )}
       </div>

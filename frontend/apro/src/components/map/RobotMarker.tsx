@@ -32,7 +32,15 @@ export default function RobotMarker({
 
   return (
     <g
-      onClick={onClick}
+      onClick={
+        onClick
+          ? (e) => {
+              // 배경 클릭(팝오버 닫기) 핸들러에 버블링되지 않도록 중단.
+              e.stopPropagation();
+              onClick();
+            }
+          : undefined
+      }
       transform={`translate(${pos_x} ${-pos_y}) rotate(${deg})`}
       style={{
         transition: 'transform 300ms linear',

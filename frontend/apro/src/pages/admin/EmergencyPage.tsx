@@ -5,6 +5,7 @@
 import {
   createColumnHelper,
   getCoreRowModel,
+  getSortedRowModel,
   useReactTable,
 } from '@tanstack/react-table';
 import { useMemo, useState } from 'react';
@@ -70,8 +71,9 @@ export default function EmergencyPage() {
         cell: (info) => {
           const v = info.getValue();
           if (!v) return <span className="text-zinc-600">—</span>;
+          // 다른 셀과 동일한 text-sm. 길이만 truncate 처리.
           return (
-            <span className="text-zinc-300 text-xs" title={v}>
+            <span className="text-zinc-300" title={v}>
               {v.length > 40 ? `${v.slice(0, 40)}…` : v}
             </span>
           );
@@ -90,17 +92,25 @@ export default function EmergencyPage() {
       }),
       columnHelper.accessor('occurred_at', {
         header: '발생 시각',
-        cell: (info) => new Date(info.getValue()).toLocaleString('ko-KR'),
+        cell: (info) => (
+          <span className="text-zinc-300 tabular-nums">
+            {new Date(info.getValue()).toLocaleString('ko-KR')}
+          </span>
+        ),
       }),
       columnHelper.accessor('resolved_at', {
         header: '복구 시각',
         cell: (info) => {
           const v = info.getValue();
           if (v == null) {
-            return <span className="text-rose-400 text-xs font-semibold">미해결</span>;
+            return (
+              <span className="inline-block px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-400 text-xs font-semibold">
+                미해결
+              </span>
+            );
           }
           return (
-            <span className="text-zinc-400">
+            <span className="text-zinc-400 tabular-nums">
               {new Date(v).toLocaleString('ko-KR')}
             </span>
           );
@@ -114,6 +124,8 @@ export default function EmergencyPage() {
     data: tableData,
     columns,
     getCoreRowModel: getCoreRowModel(),
+    // 헤더 화살표로 현재 페이지 행 정렬.
+    getSortedRowModel: getSortedRowModel(),
   });
 
   return (
