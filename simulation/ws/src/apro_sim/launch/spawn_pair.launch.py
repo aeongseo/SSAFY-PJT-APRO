@@ -204,22 +204,37 @@ def generate_launch_description():
         }],
     )
 
-    # MQTT bridge — VDA5050 order → OrderQueue → /follower/path / /lift_cmd Bool
+    # MQTT bridge — 실로봇과 동일 architecture (머신당 1 mqtt_client_node, 두 머신 = 2 instance).
+    # 시뮬은 한 PC 에 두 로봇 → namespace 로 분리 + state_aggregator 의 절대 토픽 remap.
+    # 그래야 각자 자기 odom/status 받아 state.agvPosition 정상 발행.
     mqtt_broker = LaunchConfiguration('mqtt_broker')
     mqtt_port = LaunchConfiguration('mqtt_port')
-    mqtt_bridge = Node(
-        package='apro_mqtt_bridge', executable='mqtt_client_node',
-        name='mqtt_client_node', output='screen',
-        parameters=[{
-            'broker_host': mqtt_broker,
-            'broker_port': ParameterValue(mqtt_port, value_type=int),
-            'keepalive_sec': 30,
-            'robot_code': 'robot1',
-            'state_publish_hz': 1.0,
-            'default_map_id': 'parking',
-            'use_sim_time': True,
-        }],
-    )
+
+    def _mqtt_bridge(robot_id):
+        return Node(
+            package='apro_mqtt_bridge', executable='mqtt_client_node',
+            name='mqtt_client_node', namespace=robot_id, output='screen',
+            parameters=[{
+                'broker_host': mqtt_broker,
+                'broker_port': ParameterValue(mqtt_port, value_type=int),
+                'keepalive_sec': 30,
+                'robot_code': robot_id,
+                'state_publish_hz': 1.0,
+                'default_map_id': 'parking',
+                'use_sim_time': True,
+            }],
+            # state_aggregator 가 절대 토픽 (/odom 등) 구독 — 실로봇은 머신마다 자기 토픽이라
+            # 문제 없지만 시뮬은 namespace 라 매핑 필요.
+            remappings=[
+                ('/odom',            f'/{robot_id}/odom'),
+                ('/follower/status', f'/{robot_id}/follower/status'),
+                ('/wheel_omega',     f'/{robot_id}/wheel_omega'),
+                ('/robot_status',    f'/{robot_id}/robot_status'),
+            ],
+        )
+
+    mqtt_bridge_1 = _mqtt_bridge('robot1')   # leader — BE 가 order 발행
+    mqtt_bridge_2 = _mqtt_bridge('robot2')   # follower — state 만 발행 (order 안 받음)
 
     # sim 측 보조 — Gazebo 통합, 차량 attach, 그리퍼 제어
     gripper_control = Node(
@@ -273,6 +288,6 @@ def generate_launch_description():
             gripper_control,
             attach_node,
         ]),
-        # MQTT bridge — 다른 노드 다 뜬 후 (broker 안 떠있어도 시뮬 작동 보존)
-        TimerAction(period=14.0, actions=[mqtt_bridge]),
+        # MQTT bridge — 다른 노드 다 뜬 후 (broker 안 떠있어도 시뮬 작동 보존). 2 인스턴스.
+        TimerAction(period=14.0, actions=[mqtt_bridge_1, mqtt_bridge_2]),
     ])
