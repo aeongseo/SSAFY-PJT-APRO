@@ -9,7 +9,8 @@ Scope:
     (Task 288: startPause=E-stop / stopPause=Resume)
 """
 import json
-from typing import Optional
+from collections import deque
+from typing import Deque, Optional
 
 import paho.mqtt.client as mqtt
 import rclpy
@@ -26,7 +27,10 @@ from apro_interfaces.msg import FollowerStatus, WaypointPath
 
 from apro_mqtt_bridge.error_collector import ErrorCollector
 from apro_mqtt_bridge.order_queue import OrderQueue
-from apro_mqtt_bridge.order_translator import translate_order_to_waypoint_path
+from apro_mqtt_bridge.order_translator import (
+    split_path_by_rotate,
+    translate_order_to_waypoint_path,
+)
 from apro_mqtt_bridge.state_aggregator import StateAggregator
 from apro_mqtt_bridge.vda5050_schemas import (
     AckType,
@@ -112,6 +116,11 @@ class MqttClientNode(Node):
         # ── Order queue (Task 287) — 4-task batch 직렬 처리 ──
         self._queue = OrderQueue()
         self._lift_done_timer = None
+
+        # ── Sub-path queue (Task 304) — order 1개 안의 ROTATE 경계 분할 path 들 ──
+        # split_path_by_rotate 결과 중 첫 path 는 즉시 publish, 나머지는 여기 저장.
+        # STATE_ARRIVED 마다 pop + publish, 비면 order mark_done.
+        self._pending_sub_paths: Deque[WaypointPath] = deque()
 
         # follower 완료 신호 (move 완료 → done 전환)
         self.create_subscription(
@@ -249,10 +258,16 @@ class MqttClientNode(Node):
         path.header.frame_id = 'map'
 
         if is_move:
-            self.pub_path.publish(path)
+            # Task 304: ROTATE 경계로 분할 → 각 sub-path 가 단일 segment 추종.
+            # pure pursuit lookahead 가 코너 너머 segment 로 보간되는 발산 방지.
+            sub_paths = split_path_by_rotate(path)
+            first = sub_paths[0]
+            self._pending_sub_paths = deque(sub_paths[1:])
+            self.pub_path.publish(first)
             self.get_logger().info(
                 f'Dispatch → /follower/path: orderId={order.orderId}, '
-                f'{len(path.waypoints)} waypoints, reverse={path.reverse}'
+                f'{len(first.waypoints)} waypoints '
+                f'(sub-path 1/{len(sub_paths)}), reverse={first.reverse}'
             )
         else:
             lift_msg = Bool()
@@ -273,8 +288,23 @@ class MqttClientNode(Node):
             return
         if msg.order_id != in_flight.orderId:
             return
-        if msg.state == FollowerStatus.STATE_ARRIVED:
-            self._mark_done_and_advance()
+        if msg.state != FollowerStatus.STATE_ARRIVED:
+            return
+
+        # Task 304: 같은 order 의 남은 sub-path 가 있으면 다음 발행 (order 계속 진행).
+        if self._pending_sub_paths:
+            next_sub = self._pending_sub_paths.popleft()
+            next_sub.header.stamp = self.get_clock().now().to_msg()
+            self.pub_path.publish(next_sub)
+            self.get_logger().info(
+                f'Next sub-path → /follower/path: orderId={next_sub.order_id}, '
+                f'{len(next_sub.waypoints)} waypoints, '
+                f'remaining_sub_paths={len(self._pending_sub_paths)}'
+            )
+            return
+
+        # 모든 sub-path 완료 → order 완료 처리.
+        self._mark_done_and_advance()
 
     def _on_lift_done_timeout(self):
         if self._lift_done_timer is not None:

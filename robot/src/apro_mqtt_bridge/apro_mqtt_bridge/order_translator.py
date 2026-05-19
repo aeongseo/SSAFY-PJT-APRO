@@ -93,6 +93,56 @@ def _segment_pair_yaws(sorted_nodes: List[OrderNode],
     return yaws
 
 
+def split_path_by_rotate(path: WaypointPath) -> List[WaypointPath]:
+    """단일 WaypointPath 를 ROTATE 경계 기준으로 sub-path 들로 분할.
+
+    동기 (S14P31A109-304):
+      pure_pursuit.find_lookahead_point_on_path 가 path 전체를 보고 lookahead 를
+      보간하므로, 한 path 안에 ROTATE + 다음 segment 가 함께 있으면 lookahead 가
+      코너 너머 segment 로 미리 보간되어 페어가 곡선 보정 → 발산 (시뮬 검증).
+
+      rviz_demo 의 path_publisher 패턴: 각 회전 후 단일 segment 가 한 path.
+      이 분할은 그 패턴을 자동 적용.
+
+    분할 규칙:
+      각 ROTATE waypoint (단, 첫 wp 가 ROTATE 인 경우 제외) 가 새 sub-path 의
+      시작. 결과: [..MOVE..] | [ROTATE..MOVE..] | [ROTATE..MOVE..] | ...
+
+    Returns:
+      List[WaypointPath]. 각 sub-path 는 같은 reverse 플래그 유지.
+      order_id 는 '{order_id}#part{i}' 형식 (단일 sub-path 면 원본 order_id).
+    """
+    if not path.waypoints:
+        return [path]
+
+    groups = []
+    current = []
+    for wp in path.waypoints:
+        if wp.action == Waypoint.ACTION_ROTATE and current:
+            groups.append(current)
+            current = [wp]
+        else:
+            current.append(wp)
+    if current:
+        groups.append(current)
+
+    if len(groups) == 1:
+        return [path]
+
+    # 같은 order 의 모든 sub-path 가 원본 order_id 그대로 발행.
+    # mqtt_client_node 의 STATE_ARRIVED matching (msg.order_id == in_flight.orderId)
+    # 호환. sub-path 추적은 mqtt_client_node 의 _pending_sub_paths 가 담당.
+    sub_paths = []
+    for group in groups:
+        sub = WaypointPath()
+        sub.header = path.header
+        sub.order_id = path.order_id
+        sub.waypoints = group
+        sub.reverse = path.reverse
+        sub_paths.append(sub)
+    return sub_paths
+
+
 def translate_order_to_waypoint_path(order: Order) -> Tuple[WaypointPath, bool]:
     """Order → (WaypointPath, is_move_task).
 
