@@ -90,7 +90,9 @@ def _waypoint_follower(robot_id):
     """robot/src/apro_waypoint_follower/follower_node.py 그대로 사용.
 
     namespace 안에서 cmd_vel/amcl_pose 자동 매핑.
-    /follower/path, /follower/status, /pair/role, /pair/leader_pose 는 절대 토픽 (공유).
+    /follower/path, /follower/status 는 follower_node 가 절대 토픽으로 pub/sub —
+    시뮬은 robot1/robot2 분리 필요해서 발행 측도 namespace 토픽으로 remap.
+    (실로봇은 머신당 1 follower 라 absolute 토픽 그대로 OK)
     """
     return Node(
         package='apro_waypoint_follower', executable='follower_node',
@@ -113,6 +115,10 @@ def _waypoint_follower(robot_id):
             'rotation_yaw_tolerance': 0.035,
             'use_sim_time': True,
         }],
+        remappings=[
+            ('/follower/path',   f'/{robot_id}/follower/path'),
+            ('/follower/status', f'/{robot_id}/follower/status'),
+        ],
     )
 
 
