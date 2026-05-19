@@ -137,14 +137,12 @@ def _build_full_edges(G: nx.Graph, cols: int) -> None:
     C = cols
     ids = full_node_ids(C)
 
-    # 수평 엣지: 각 행 슬롯 + 행 끝 cx 노드
+    # 수평 엣지: 통로 행(Aisle1/Aisle2)만 — 슬롯 행(P1~P4)은 슬롯 간 가로 이동 금지.
+    # 슬롯에는 페어 로봇이 정면(수직)으로만 진입할 수 있다는 물리 제약 반영
+    # (시연맵 _build_demo_edges 와 동일 정책). 슬롯은 수직 엣지로만 도달.
     rows = [
-        ids["p1"]     + [ids["corr_p1"]],
         ids["aisle1"] + [ids["aisle1_r"]],
-        ids["p2"]     + [ids["corr_p2"]],
-        ids["p3"]     + [ids["corr_p3"]],
         ids["aisle2"] + [ids["aisle2_r"]],
-        ids["p4"]     + [ids["corr_p4"]],
     ]
     for row in rows:
         for i in range(len(row) - 1):
