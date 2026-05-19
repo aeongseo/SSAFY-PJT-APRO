@@ -1097,7 +1097,48 @@ def _mark_task_done(
         task.order_id, task.order_update_id,
     )
 
-    robot, slot_emit = _apply_task_side_effects(db, app, robot_code, task)
+    # ── done ACK 누락 backfill ──────────────────────────────────────────────
+    # VDA5050 state 의 lastAck 필드는 1Hz 샘플링 사이에 다음 task 의 RECEIVED 로
+    # 즉시 overwrite 되므로, 빠른 task 전환에서 중간 done ACK 가 broker 로 발행되기
+    # 전에 사라질 수 있다 (예: 4-task 배치에서 lift 가 0.6초 만에 끝나는 경우).
+    # 로봇은 같은 batch 안에서 task 를 직렬 실행하므로, seq=N 의 done ACK 가
+    # 도착했다는 사실은 같은 (robot_id, record_id) batch 의 seq<N 인 모든 task 도
+    # 이미 done 임을 의미한다. 이 갭을 묵시적으로 채워 부작용까지 같은 헬퍼로
+    # 일관 적용한다. standby (record_id=None) 는 단일 task 라 backfill 대상 없음.
+    robot: "Robot | None" = None
+    slot_emit: tuple[int, str, str, int] | None = None
+
+    if task.record_id is not None and task.seq is not None:
+        backfilled = (
+            db.query(RobotTask)
+            .filter(
+                RobotTask.robot_id == task.robot_id,
+                RobotTask.record_id == task.record_id,
+                RobotTask.seq < task.seq,
+                RobotTask.status.in_(["pending", "in_progress"]),
+            )
+            .order_by(RobotTask.seq.asc())
+            .all()
+        )
+        for prev in backfilled:
+            prev.status = "done"
+            prev.completed_at = task.completed_at
+            logger.warning(
+                "[state] done ACK 누락 backfill | task_id=%d seq=%d type=%s "
+                "(trigger=task_id=%d seq=%d)",
+                prev.id, prev.seq, prev.task_type, task.id, task.seq,
+            )
+            prev_robot, prev_slot_emit = _apply_task_side_effects(db, app, robot_code, prev)
+            if prev_robot is not None:
+                robot = prev_robot
+            if prev_slot_emit is not None:
+                slot_emit = prev_slot_emit
+
+    trig_robot, trig_slot_emit = _apply_task_side_effects(db, app, robot_code, task)
+    if trig_robot is not None:
+        robot = trig_robot
+    if trig_slot_emit is not None:
+        slot_emit = trig_slot_emit
 
     # ── Todo 4: 남은 태스크 없으면 standby 복귀 ───────────────────────────────
     # pending·in_progress 태스크가 하나도 없을 때만 standby로 복귀한다.
