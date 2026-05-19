@@ -139,7 +139,11 @@ class KinematicAttachNode(Node):
         if self.leader_pose and self.follower_pose:
             lx, ly, lyaw = self.leader_pose
             fx, fy, _ = self.follower_pose
-            return ((lx + fx) / 2, (ly + fy) / 2, lyaw)
+            # 차량 장축 = 페어 분리축 (follower → leader 방향).
+            # leader_yaw (facing) 사용 시 모션 방향과 90° 어긋남 +
+            # ±π 경계에서 visual flip 발생.
+            car_yaw = math.atan2(ly - fy, lx - fx)
+            return ((lx + fx) / 2, (ly + fy) / 2, car_yaw)
         if self.leader_pose:
             return self.leader_pose
         if self.follower_pose:
