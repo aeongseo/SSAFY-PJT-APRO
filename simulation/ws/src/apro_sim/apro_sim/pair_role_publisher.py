@@ -37,6 +37,9 @@ class PairRolePublisher(Node):
         topic = self.get_parameter('topic').value
         cmd_topic = self.get_parameter('lift_cmd_topic').value
 
+        self.declare_parameter('auto_publish_on_start', False)
+        auto_start = self.get_parameter('auto_publish_on_start').value
+
         self.published = False
 
         role_qos = QoSProfile(
@@ -49,25 +52,37 @@ class PairRolePublisher(Node):
         self.pub = self.create_publisher(PairRole, topic, role_qos)
         self.create_subscription(Bool, cmd_topic, self._on_cmd, 10)
 
+        # 시뮬: 시작 직후 PairRole 발행 (페어가 출발부터 leader-follower 관계 활성)
+        if auto_start:
+            self.create_timer(2.0, self._publish_once_at_start)
+
         self.get_logger().info(
             f'pair_role_publisher ready '
-            f'(대기 중 — /lift_cmd "lift" 받으면 PairRole 발행)'
+            f'(auto_publish_on_start={auto_start}, '
+            f'fallback trigger: /lift_cmd Bool=true)'
         )
 
+    def _publish_once_at_start(self):
+        if not self.published:
+            self._do_publish('startup auto')
+
     def _on_cmd(self, msg: Bool):
-        # VDA5050 호환: True=lift trigger
+        # VDA5050 호환: True=lift trigger (auto_publish_on_start=false 일 때 fallback)
         if msg.data and not self.published:
-            m = PairRole()
-            m.header.stamp = self.get_clock().now().to_msg()
-            m.pair_id = self.pair_id
-            m.leader_id = self.leader_id
-            m.follower_id = self.follower_id
-            self.pub.publish(m)
-            self.published = True
-            self.get_logger().info(
-                f'LIFT — PairRole 발행: pair_id={self.pair_id}, '
-                f'leader={self.leader_id}, follower={self.follower_id}'
-            )
+            self._do_publish('LIFT trigger')
+
+    def _do_publish(self, reason: str):
+        m = PairRole()
+        m.header.stamp = self.get_clock().now().to_msg()
+        m.pair_id = self.pair_id
+        m.leader_id = self.leader_id
+        m.follower_id = self.follower_id
+        self.pub.publish(m)
+        self.published = True
+        self.get_logger().info(
+            f'PairRole published ({reason}): pair_id={self.pair_id}, '
+            f'leader={self.leader_id}, follower={self.follower_id}'
+        )
 
 
 def main(args=None):
