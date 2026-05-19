@@ -101,8 +101,8 @@ def _waypoint_follower(robot_id):
             'max_angular_velocity': 1.0,
             'goal_tolerance': 0.05,
             'waypoint_tolerance': 0.15,
-            # 시뮬용 완화 — BE path 가 멀리서 시작할 수 있음 (graph 노드 좌표 직접)
-            'cross_track_error_threshold': 10.0,
+            # 무한 발산 stop 용 (0.5m 넘어가면 STOPPED_DEVIATION 으로 페어 정지)
+            'cross_track_error_threshold': 0.5,
             'control_frequency': 20.0,
             'map_frame': 'map',
             # URDF→SDF 변환 시 base_link 가 base_footprint 에 흡수됨 (Task 3 함정)
