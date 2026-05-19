@@ -18,6 +18,7 @@ import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (
+    AppendEnvironmentVariable,
     DeclareLaunchArgument,
     IncludeLaunchDescription,
     TimerAction,
@@ -101,8 +102,8 @@ def _waypoint_follower(robot_id):
             'max_angular_velocity': 1.0,
             'goal_tolerance': 0.05,
             'waypoint_tolerance': 0.15,
-            # 시뮬용 완화 — BE path 가 멀리서 시작할 수 있음 (graph 노드 좌표 직접)
-            'cross_track_error_threshold': 10.0,
+            # 무한 발산 stop 용 (0.5m 넘어가면 STOPPED_DEVIATION 으로 페어 정지)
+            'cross_track_error_threshold': 0.5,
             'control_frequency': 20.0,
             'map_frame': 'map',
             # URDF→SDF 변환 시 base_link 가 base_footprint 에 흡수됨 (Task 3 함정)
@@ -141,9 +142,13 @@ def generate_launch_description():
     xacro_path = os.path.join(pkg_apro_sim, 'urdf', 'robot.urdf.xacro')
     bridge_config = os.path.join(pkg_apro_sim, 'config', 'bridge_pair.yaml')
 
-    leader_x, leader_y = 0.0, 0.225
-    follower_x, follower_y = 0.0, -0.225
-    yaw = PI_HALF
+    leader_x, leader_y = 0.225, 0.0
+    follower_x, follower_y = -0.225, 0.0
+    # 페어 분리축 = X (standby 슬롯 장축과 평행, 주차 슬롯 Y 와 수직).
+    # leader=+X end, follower=-X end.
+    # spawn yaw=0 (facing +X) → 첫 segment standby→aisle1_r (-X) reverse 모션 자연스러움.
+    # 차량 픽업 시 leader 가 차량 앞부분(+X = 앞바퀴 옆), follower 가 뒷바퀴 옆.
+    yaw = 0.0
 
     car_x, car_y = 0.0, 0.875
 
@@ -204,22 +209,37 @@ def generate_launch_description():
         }],
     )
 
-    # MQTT bridge — VDA5050 order → OrderQueue → /follower/path / /lift_cmd Bool
+    # MQTT bridge — 실로봇과 동일 architecture (머신당 1 mqtt_client_node, 두 머신 = 2 instance).
+    # 시뮬은 한 PC 에 두 로봇 → namespace 로 분리 + state_aggregator 의 절대 토픽 remap.
+    # 그래야 각자 자기 odom/status 받아 state.agvPosition 정상 발행.
     mqtt_broker = LaunchConfiguration('mqtt_broker')
     mqtt_port = LaunchConfiguration('mqtt_port')
-    mqtt_bridge = Node(
-        package='apro_mqtt_bridge', executable='mqtt_client_node',
-        name='mqtt_client_node', output='screen',
-        parameters=[{
-            'broker_host': mqtt_broker,
-            'broker_port': ParameterValue(mqtt_port, value_type=int),
-            'keepalive_sec': 30,
-            'robot_code': 'robot1',
-            'state_publish_hz': 1.0,
-            'default_map_id': 'parking',
-            'use_sim_time': True,
-        }],
-    )
+
+    def _mqtt_bridge(robot_id):
+        return Node(
+            package='apro_mqtt_bridge', executable='mqtt_client_node',
+            name='mqtt_client_node', namespace=robot_id, output='screen',
+            parameters=[{
+                'broker_host': mqtt_broker,
+                'broker_port': ParameterValue(mqtt_port, value_type=int),
+                'keepalive_sec': 30,
+                'robot_code': robot_id,
+                'state_publish_hz': 1.0,
+                'default_map_id': 'parking',
+                'use_sim_time': True,
+            }],
+            # state_aggregator 가 절대 토픽 (/odom 등) 구독 — 실로봇은 머신마다 자기 토픽이라
+            # 문제 없지만 시뮬은 namespace 라 매핑 필요.
+            remappings=[
+                ('/odom',            f'/{robot_id}/odom'),
+                ('/follower/status', f'/{robot_id}/follower/status'),
+                ('/wheel_omega',     f'/{robot_id}/wheel_omega'),
+                ('/robot_status',    f'/{robot_id}/robot_status'),
+            ],
+        )
+
+    mqtt_bridge_1 = _mqtt_bridge('robot1')   # leader — BE 가 order 발행
+    mqtt_bridge_2 = _mqtt_bridge('robot2')   # follower — state 만 발행 (order 안 받음)
 
     # sim 측 보조 — Gazebo 통합, 차량 attach, 그리퍼 제어
     gripper_control = Node(
@@ -259,6 +279,12 @@ def generate_launch_description():
             'mqtt_port', default_value='8083',
             description='MQTT broker port. EC2 Lightsail SG 우회로 8083→1883 매핑.',
         ),
+        # Gazebo 가 mesh URI (apro_sim/meshes/...) 를 share 경로에서 찾도록.
+        # package:// 는 ROS 스킴이라 Gazebo 가 못 풀음 — share/ 를 resource path 에 추가.
+        AppendEnvironmentVariable(
+            name='GZ_SIM_RESOURCE_PATH',
+            value=os.path.dirname(pkg_apro_sim),
+        ),
         gz_sim,
         bridge,
         rsp1, rsp2,
@@ -273,6 +299,6 @@ def generate_launch_description():
             gripper_control,
             attach_node,
         ]),
-        # MQTT bridge — 다른 노드 다 뜬 후 (broker 안 떠있어도 시뮬 작동 보존)
-        TimerAction(period=14.0, actions=[mqtt_bridge]),
+        # MQTT bridge — 다른 노드 다 뜬 후 (broker 안 떠있어도 시뮬 작동 보존). 2 인스턴스.
+        TimerAction(period=14.0, actions=[mqtt_bridge_1, mqtt_bridge_2]),
     ])

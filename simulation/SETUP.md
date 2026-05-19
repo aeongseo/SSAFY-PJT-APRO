@@ -187,6 +187,14 @@ ros2 topic pub --rate 10 /model/vehicle_blue/cmd_vel geometry_msgs/msg/Twist "{l
 
 ---
 
+## Step 8.5. MQTT Python 의존 (paho-mqtt)
+
+apro_mqtt_bridge 는 paho-mqtt 사용:
+```bash
+sudo apt install -y python3-paho-mqtt
+python3 -c "import paho.mqtt.client; print('OK')"
+```
+
 ## Step 9. 프로젝트 빌드 (Task 2 이후 채워짐)
 
 ```bash
@@ -267,6 +275,143 @@ EOF'
 
 **되돌리기 (mirrored가 다른 부작용 일으킬 때):**
 `.wslconfig` 에서 `networkingMode=mirrored` 줄 삭제 또는 `NAT` 로 변경 → `wsl --shutdown`
+
+### EC2 (Lightsail) MQTT broker 1883 외부 접근 불가
+
+**증상:**
+PowerShell 또는 시뮬 측에서 `Test-NetConnection k14a109.p.ssafy.io -Port 1883` 가 `TcpTestSucceeded: False` 로 timeout. EC2 안에서는 `nc -zv localhost 1883` 정상.
+
+**원인:** AWS Lightsail firewall 의 inbound rule 에 1883 미허용 (기본 SSH/HTTP/HTTPS 만 열림).
+
+**해결 (콘솔 접근 없는 경우):** EC2 의 docker-compose.override.yml 에 mosquitto 추가 포트 매핑 (이미 SG 열린 8000~8999 대역).
+```bash
+cd /var/lib/jenkins/workspace/apro-deploy
+sudo tee docker-compose.override.yml >/dev/null <<'EOF'
+services:
+  mosquitto:
+    ports:
+      - "1883:1883"
+      - "8883:8883"
+      - "8083:1883"
+EOF
+sudo docker compose up -d mosquitto
+```
+
+시뮬 launch:
+```bash
+ros2 launch apro_sim spawn_pair.launch.py mqtt_port:=8083
+```
+
+**해결 (콘솔 접근 가능):** Lightsail 콘솔 → instance → Networking → IPv4 Firewall → Add rule (Custom TCP / 1883). 영구.
+
+**대안 (임시):** SSH tunnel
+```bash
+ssh -i <pem> -L 1883:localhost:1883 ubuntu@k14a109.p.ssafy.io
+# 시뮬: mqtt_broker:=localhost (기본 port 1883)
+```
+
+### `/follower/path` QoS incompatible DURABILITY
+
+**증상:**
+```
+[follower_node] New publisher discovered on topic '/follower/path', offering incompatible QoS.
+No messages will be received from it. Last incompatible policy: DURABILITY
+```
+
+**원인:** follower_node 가 TRANSIENT_LOCAL 로 구독, publisher (mqtt_client_node) 가 default(VOLATILE) 로 발행. ROS QoS 호환표상 TL sub + VOLATILE pub = 매칭 X.
+
+**해결:** mqtt_client_node 의 pub_path 를 TL 로 변경 (이미 MR #77 머지). 시뮬 측에선 `git pull` 후 `colcon build --packages-select apro_mqtt_bridge` 로 반영.
+
+### BE dispatcher 가 robot2 한테 task 보냄 (robot1=offline 상태)
+
+**증상:** entry 호출 후 BE 로그 `[dispatcher→mqtt] 발행 | robot=robot2`. 시뮬은 robot1 mqtt_client 만 받는데 dispatch 가 robot2 토픽 → 시뮬 아무 반응 없음.
+
+**원인:** 시뮬 이전 종료 시 mqtt_client_node 가 OFFLINE/CONNECTIONBROKEN 메시지 retain 발행. BE 가 그걸 받아 robot1.status='offline' 으로 기록. BE restart 후 connection topic retain 메시지 처리 전에 entry 호출하면 옛 상태 그대로.
+
+**해결:** 시뮬 켜져있는 상태에서 BE restart 후 **30초 이상 대기**. mqtt_client_node 가 connect → ONLINE retain 발행 → BE 가 robot1=idle 갱신. 그 후 entry 호출.
+
+**검증:**
+```bash
+sudo docker exec apro-postgres psql -U apro -d apro -c "SELECT robot_code, status FROM robot;"
+```
+robot1=idle 확인 후 entry 호출. `get_idle_robots` 가 `robot_role='leader'` 필터라 robot1 만 후보 → 자동 선택.
+
+### state.agvPosition 이 0,0 으로 고정 (positionInitialized=false)
+
+**증상:** mosquitto_sub 로 sim state 받으면 `agvPosition: {x:0, y:0, positionInitialized: false}` 고정.
+
+**원인:** state_aggregator 가 **절대 토픽 `/odom`** 구독. 실로봇은 머신마다 1 로봇이라 namespace 없어 매칭 OK. 시뮬은 한 PC 에 2 로봇 → `/robot1/odom`, `/robot2/odom` 으로 분리 → `/odom` 토픽 자체 없음.
+
+**해결:** spawn_pair.launch 에서 mqtt_client_node 를 robot 별 2 인스턴스로 띄우고 namespace + remap. 실로봇 architecture (머신당 1 mqtt_client) 와 일치.
+```python
+def _mqtt_bridge(robot_id):
+    return Node(
+        package='apro_mqtt_bridge', executable='mqtt_client_node',
+        name='mqtt_client_node', namespace=robot_id,
+        parameters=[{'robot_code': robot_id, ...}],
+        remappings=[
+            ('/odom',            f'/{robot_id}/odom'),
+            ('/follower/status', f'/{robot_id}/follower/status'),
+            ('/wheel_omega',     f'/{robot_id}/wheel_omega'),
+            ('/robot_status',    f'/{robot_id}/robot_status'),
+        ],
+    )
+mqtt_bridge_1 = _mqtt_bridge('robot1')
+mqtt_bridge_2 = _mqtt_bridge('robot2')
+```
+
+### 시뮬 켜자마자 페어가 즉시 움직임 (entry 안 호출했는데)
+
+**증상:** spawn_pair.launch 기동만 했는데 페어가 출발. 이전 test 잔재.
+
+**원인:** BE 에 이전 사이클의 pending task 가 남아있어 dispatcher 가 자동 재dispatch. 시뮬 connect 하자마자 옛 order 받음.
+
+**해결:** EC2 에서 DB truncate + BE restart.
+```bash
+sudo docker exec apro-postgres psql -U apro -d apro -c "
+DELETE FROM robot_task WHERE status IN ('pending', 'in_progress');
+"
+sudo docker compose restart backend
+```
+
+또는 완전 reset (28 슬롯 재seed 포함):
+```bash
+sudo docker exec apro-postgres psql -U apro -d apro -c "
+TRUNCATE robot_location_log, emergency_log, robot_task, parking_record, parking_slot, robot, apriltag RESTART IDENTITY CASCADE;
+"
+sudo docker compose restart backend
+```
+
+### MQTT broker retain 메시지 잔재 (옛 connection/state 보임)
+
+**증상:** mosquitto_sub 로 connection 또는 state 받으면 옛 시뮬 종료 시점 메시지 (OFFLINE 등) 그대로.
+
+**원인:** mqtt_client_node 가 retain=True 로 발행. 새 메시지 안 오면 broker 가 retain 된 옛 거 계속 전달.
+
+**해결 (특정 토픽 retain 제거):**
+```bash
+mosquitto_pub -h localhost -p 1883 -t 'uagv/v2/apro/robot1/connection' -r -n
+mosquitto_pub -h localhost -p 1883 -t 'uagv/v2/apro/robot1/state' -r -n
+# robot2 도 동일
+```
+(`-r -n` = empty retain payload = retain 제거)
+
+### 페어가 무한 후진/곡선 — pure_pursuit + reverse 결함 (보류)
+
+**증상:** BE 가 첫 move task 를 `reverse=True` 로 발행하면 페어가 path 추종 못 하고 무한 후진 또는 곡선 주행.
+
+**원인:**
+1. `apro_waypoint_follower/pure_pursuit.py:find_lookahead_point_on_path` 는 항상 forward walk → lookahead 가 robot 진행 반대 방향
+2. `compute_angular_velocity` omega 부호가 reverse 시 잘못된 방향 → robot 이 path 에서 멀어짐
+3. 추가로 pure_pursuit 곡선 주행 자체가 페어 그리퍼 메커니즘 (직진/후진/페어 중점 회전 3-mode 만 가능) 과 충돌
+
+**임시 조치:** `cross_track_error_threshold: 0.5` 로 발산 정지. 0.5m 넘어가면 STATE_STOPPED_DEVIATION → 페어 stop.
+
+**근본 해결:** 컨트롤러 재설계 — **팀 합의 보류 중** (2026-05-19 기준).
+옵션:
+- A. apro_waypoint_follower 를 3-mode 로 재작성
+- B. sim_pair_controller (3-mode) 를 robot/src 로 promote
+- C. 페어 전용 컨트롤러 신설
 
 ### Gazebo 창이 안 뜨거나 검정 화면
 
@@ -445,5 +590,215 @@ EOF'
   - `test_path_publisher shape:=forward` → 로봇이 자동으로 ~1m 전진 ✓
   - 직접 cmd_vel `linear.x=0.2 linear.y=0.2` → 대각선 이동 ✓ (VelocityControl 효과)
   - 거리가 약간 짧은 건 pair_axis_distance=0.225 오프셋 + goal_tolerance=0.05 때문 (정상)
+
+### 2026-05-17~18 — Task 5: 페어 3-mode 컨트롤러 + 풀맵 + 그리퍼 + MQTT 통합 초기
+
+- **결정: 페어 3-mode 자체 컨트롤러 (sim_pair_controller)**
+  - 페어 그리퍼 메커니즘은 FORWARD/REVERSE/ROTATE-around-midpoint 3개만 가능
+  - develop 의 apro_waypoint_follower (pure_pursuit 곡선) 는 메커니즘 위반
+  - sim_pair_controller.py 자체 구현 (현대위아 컨셉)
+  - **2026-05-19 에 이 결정 재논의** (아래 Task 6 참조)
+
+- **결정: 풀맵 (C=7) world**
+  - scripts/generate_parking_world.py 가 backend/apro/graph/builder.py 좌표 공식 복제
+  - 28 슬롯 + 51 AprilTag + standby/entry/exit zone
+  - parking_full.sdf 생성 — spawn_pair.launch 가 사용
+
+- **결정: 그리퍼 4 prong 구조**
+  - 현대위아 사진 매칭 — 측면 중앙 서보 × 2 prong = 좌/우 각 2개 prong 동시 swing
+  - URDF: 4 모서리 pivot, stowed 시 안쪽 접힘 (사이드 바 모양), extended 시 측면 90° swing
+  - cradle finger 2개 (휠 앞뒤 받침)
+
+- **결정: kinematic_attach delay**
+  - LIFT 명령 즉시 attach 아닌 그리퍼 모션 완료 후 (default 1.5s) attach
+  - `attach_delay_sec` param
+
+- **결정: /lift_cmd Bool 마이그레이션**
+  - VDA5050 호환 — String("lift"/"lower") → Bool(true/false)
+  - apro_mqtt_bridge 의 발행 타입과 일치
+
+- **결정: MQTT bridge launch 통합**
+  - spawn_pair.launch 에 apro_mqtt_bridge 의 mqtt_client_node 추가
+  - VDA5050 order MQTT → /follower/path / /lift_cmd Bool 변환 후 sim 노드 전달
+
+- **결정: sim_pair_controller path.reverse 존중**
+  - msg.reverse=True 시 target_yaw +π flip, vx 음수
+  - 기존 threshold REVERSE 제거 (infinite loop 버그)
+
+### 2026-05-19 — Task 6: BE 통합 + 풀스택 사이클 + 컨트롤러 결정 보류
+
+- **환경 셋업 (시연 PC 옮긴 후)**
+  - WSL2 Ubuntu-24.04 + ROS2 Jazzy + Gazebo Harmonic 설치 (Step 1~8)
+  - **결정: 워크스페이스를 ~/ 에 두기** — /mnt/c (WSL DrvFs) 에서 CMake configure_file EPERM 발생.
+    `git clone https://lab.ssafy.com/s14-final/S14P31A109.git ~/` 로 정석 패턴.
+  - `paho-mqtt` 추가 의존: `sudo apt install -y python3-paho-mqtt`
+
+- **결정: BE PARKING_COLS 1 → 7** (backend/apro/graph/builder.py)
+  - 시뮬 풀맵 (parking_full.sdf, 28 슬롯) 과 일치
+  - 머지 후 EC2 DB truncate + BE restart → seed 가 28 슬롯 자동 생성
+
+- **막힘 1 (BE 버그): ENTRY/STANDBY/EXIT_NODE 잘못된 formula**
+  - 증상: /parking/entry 호출 → BE 가 만든 task 11 path 가 P4 슬롯 부근 (entry 와 무관)
+  - 진단: `path_service.py:18 ENTRY_NODE = 6 * PARKING_COLS + 3` 형식이
+          builder.py 의 상수 (ENTRY_ID=3, STANDBY_ID=6, EXIT_ID=9) 와 불일치
+  - 해결: path_service.py 에서 builder 상수 import 후 그대로 할당
+  - 영향: C=1 demo 모드에서도 같은 버그였을 거 (실로봇도 영향). 다만 실로봇 검증이 한 번도 풀스택으로 안 됐던 듯
+  - 교훈: 상수의 SoT 한 군데 (builder.py) 만 두고 다른 모듈은 import
+
+- **막힘 2: EC2 Lightsail SG 1883 미허용**
+  - 증상: 외부 PC 에서 `Test-NetConnection k14a109.p.ssafy.io -Port 1883` 가 timeout
+  - 원인: AWS Lightsail 의 firewall 이 1883 inbound 막힘
+  - 권한 없음: instance role (AmazonLightsailInstanceRole) 은 instance metadata 권한만, Lightsail firewall 변경 권한 없음
+  - 해결 (우회): docker-compose.override.yml 에 mosquitto 추가 포트 매핑 (예: `8083:1883`).
+                 SG 가 이미 열려있는 8000~8999 대역에 새 포트 노출. 시뮬 측에서 `mqtt_port:=8083` 으로 override.
+  - 명령:
+    ```bash
+    sudo tee docker-compose.override.yml >/dev/null <<'EOF'
+    services:
+      mosquitto:
+        ports:
+          - "1883:1883"
+          - "8883:8883"
+          - "8083:1883"
+    EOF
+    sudo docker compose up -d mosquitto
+    ```
+  - 시뮬 launch arg: `ros2 launch apro_sim spawn_pair.launch.py mqtt_broker:=k14a109.p.ssafy.io mqtt_port:=8083`
+  - 영구 해결: Lightsail 콘솔에서 1883 inbound 열기 (콘솔 접근 필요)
+
+- **막힘 3: `/follower/path` QoS 불일치 (incompatible DURABILITY)**
+  - 증상: `[follower_node] New publisher discovered on topic '/follower/path', offering incompatible QoS`
+  - 원인: follower_node 가 TRANSIENT_LOCAL 로 구독, mqtt_client_node 가 default(VOLATILE) 로 발행
+  - 해결: robot/src/apro_mqtt_bridge/.../mqtt_client_node.py 의 `pub_path` 를 TRANSIENT_LOCAL 로 변경
+  - MR #77 로 develop 머지
+
+- **막힘 4: BE 가 task burst dispatch — OrderQueue 부재 의심 → 사실 있음 (stale 빌드)**
+  - 증상: dispatcher 가 4 task 를 3ms 안에 burst 발행, sim 측 마지막 task 만 처리
+  - 진단: develop 의 apro_mqtt_bridge 에 Task 287 OrderQueue 가 이미 구현돼 있음 (order_queue.py).
+          시뮬 브랜치가 머지 안 한 옛 base 라 git pull 못 받음
+  - 해결: `git merge origin/develop` 으로 시뮬 브랜치에 Task 287 commit 적용 + 시뮬 ws 재빌드
+  - 교훈: develop 새 기능 흐름 놓치지 말 것. 브랜치 분기 길어지면 주기적으로 develop merge
+
+- **막힘 5: state_aggregator agvPosition 0,0 고정**
+  - 증상: BE 가 받은 sim state 의 agvPosition.positionInitialized=false, x=y=0
+  - 진단: state_aggregator 가 절대 토픽 `/odom` 구독. 실로봇은 머신마다 1 로봇이라 namespace 없음.
+          시뮬은 한 PC 에 2 로봇 → `/robot1/odom`, `/robot2/odom` 으로 분리 발행 → `/odom` 안 매칭
+  - 해결: spawn_pair.launch 에서 mqtt_client_node 를 robot 별 2 인스턴스로 띄우고 namespace + remap 적용.
+          실로봇 architecture (머신당 1 mqtt_client_node) 와 일치.
+    ```python
+    def _mqtt_bridge(robot_id):
+        return Node(
+            package='apro_mqtt_bridge', executable='mqtt_client_node',
+            name='mqtt_client_node', namespace=robot_id,
+            parameters=[{'robot_code': robot_id, ...}],
+            remappings=[
+                ('/odom',            f'/{robot_id}/odom'),
+                ('/follower/status', f'/{robot_id}/follower/status'),
+                ('/wheel_omega',     f'/{robot_id}/wheel_omega'),
+                ('/robot_status',    f'/{robot_id}/robot_status'),
+            ],
+        )
+    mqtt_bridge_1 = _mqtt_bridge('robot1')
+    mqtt_bridge_2 = _mqtt_bridge('robot2')
+    ```
+
+- **막힘 6 (현재진행, 보류): pure_pursuit + reverse=True 무한 발산**
+  - 증상: BE 가 첫 move task 를 `reverse=True` 로 발행하면 페어가 path 추종 못 하고 무한 후진/곡선
+  - 진단:
+    1. path 자체는 정방향 정상 (standby → entry, BE 검증 완료)
+    2. spawn 위치 = path[0] 일치 (mismatch 아님)
+    3. `pure_pursuit.find_lookahead_point_on_path` 는 항상 forward walk → reverse 모드에서 lookahead 가 robot 진행 반대 방향
+    4. `compute_angular_velocity` 의 omega 부호가 reverse 시 잘못된 방향 → robot 이 path 에서 멀어짐
+    5. cte 가 임계 초과하면 STATE_STOPPED_DEVIATION 으로 stop (현재 fail-safe)
+  - 임시 조치: `cross_track_error_threshold: 0.5` 로 발산 정지 → 시연 화면 안 망가짐
+  - 근본 해결: **팀 합의 대기** — pure_pursuit 자체가 페어 그리퍼 메커니즘 (곡선 X) 과 충돌.
+    옵션:
+    - A. apro_waypoint_follower 를 3-mode 로 재작성
+    - B. sim_pair_controller (3-mode) 를 robot/src 로 promote
+    - C. 페어 전용 컨트롤러 신설
+  - 관련: `feedback_sim_uses_robot_code` 메모리, `project_pair_controller_decision_pending` 메모리
+
+- **막힘 7: dispatcher 가 robot2 한테 dispatch (robot1 = offline)**
+  - 증상: 시뮬 robot1 mqtt connect 했는데 BE dispatcher 가 idle 한 robot2 에 task 보냄
+  - 진단:
+    1. 시뮬 종료 시 LWT/disconnect 가 OFFLINE 으로 retain 발행 → BE 가 robot1=offline 으로 기록
+    2. BE restart 후 connection topic 의 retain ONLINE 받기 전에 entry 호출 시 옛 상태 (offline) 그대로
+  - 해결: BE restart 후 30초+ 대기 + 시뮬 connected 후 entry 호출. `get_idle_robots` 가 `robot_role='leader'` 필터라 robot1 (leader) 만 후보로 자동 선택.
+
+- **검증 완료 / 미완 정리**
+  | 항목 | 상태 |
+  |---|---|
+  | MQTT broker (EC2 8083) 통합 | ✅ |
+  | BE 풀맵 (C=7) 배포 | ✅ |
+  | OrderQueue 직렬 처리 | ✅ |
+  | BE 경로 산정 (ENTRY/STANDBY/EXIT) | ✅ |
+  | QoS TL 매칭 | ✅ |
+  | 2 mqtt_client_node + state.agvPosition | ✅ |
+  | BE → MQTT → sim 풀 사이클 트리거 | ✅ (BE entry 호출 → sim 받음) |
+  | **페어 정상 운동** | ❌ (pure_pursuit + reverse 결함, 팀 결정 대기) |
+
+---
+
+## 시연 PC 빠른 셋업 (Task 6 이후 확정)
+
+새 PC 에서:
+```bash
+# 1. WSL 환경 (Step 1~8)
+# 2. ~/ 에 clone
+cd ~ && git clone https://lab.ssafy.com/s14-final/S14P31A109.git
+cd S14P31A109 && git checkout feat/SM-S14P31A109-297-시뮬레이터
+
+# 3. paho-mqtt 추가 의존
+sudo apt install -y python3-paho-mqtt
+
+# 4. 심볼릭 링크 + 빌드 (Step 9)
+cd simulation/ws/src
+for pkg in apro_interfaces apro_waypoint_follower apro_mqtt_bridge \
+           apro_pair_sync apro_lift_align apro_localization \
+           apro_can_bridge apro_scan_mask apro_teleop; do
+  ln -sfn ../../../robot/src/$pkg $pkg
+done
+cd ~/S14P31A109/simulation/ws
+colcon build --symlink-install
+source install/setup.bash
+echo "source ~/S14P31A109/simulation/ws/install/setup.bash" >> ~/.bashrc
+
+# 5. 시뮬 기동
+ros2 launch apro_sim spawn_pair.launch.py
+# 기본 broker = k14a109.p.ssafy.io:8083 (EC2 Lightsail SG 우회 포트)
+# 로컬 mosquitto 쓰려면: mqtt_broker:=localhost mqtt_port:=1883
+```
+
+EC2 측 (시연 첫 부팅 또는 reseed 필요 시):
+```bash
+cd /var/lib/jenkins/workspace/apro-deploy
+# mosquitto 8083 포트 매핑 추가 (override.yml)
+sudo tee docker-compose.override.yml >/dev/null <<'EOF'
+services:
+  mosquitto:
+    ports:
+      - "1883:1883"
+      - "8883:8883"
+      - "8083:1883"
+EOF
+sudo docker compose up -d mosquitto
+
+# DB reset + BE restart (PARKING_COLS=7 반영 + 깨끗한 task 큐)
+sudo docker exec apro-postgres psql -U apro -d apro -c "
+TRUNCATE robot_location_log, emergency_log, robot_task, parking_record, parking_slot, robot, apriltag RESTART IDENTITY CASCADE;
+"
+sudo docker compose restart backend
+sleep 30
+```
+
+입차 트리거:
+```bash
+sudo docker exec apro-backend python -c "
+import urllib.request, json
+data = json.dumps({'license_plate':'12가3456'}).encode()
+req = urllib.request.Request('http://localhost:8000/api/v1/parking/entry', data=data, headers={'Content-Type':'application/json'}, method='POST')
+print(urllib.request.urlopen(req).read().decode())
+"
+```
 
 ### (다음 Task에서 채워짐)
