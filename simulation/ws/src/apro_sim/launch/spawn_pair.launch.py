@@ -144,10 +144,11 @@ def generate_launch_description():
 
     leader_x, leader_y = 0.225, 0.0
     follower_x, follower_y = -0.225, 0.0
-    # 페어 분리축 = X (차량 장축과 평행). leader=+X end, follower=-X end.
-    # 각 robot yaw=-π/2 (facing -Y) → reverse 명령 = +Y = entry 진입.
-    # 차량 픽업 시 leader 가 차량 앞부분(+X), follower 가 차량 뒷부분(-X) 위치.
-    yaw = -PI_HALF
+    # 페어 분리축 = X (standby 슬롯 장축과 평행, 주차 슬롯 Y 와 수직).
+    # leader=+X end, follower=-X end.
+    # spawn yaw=0 (facing +X) → 첫 segment standby→aisle1_r (-X) reverse 모션 자연스러움.
+    # 차량 픽업 시 leader 가 차량 앞부분(+X = 앞바퀴 옆), follower 가 뒷바퀴 옆.
+    yaw = 0.0
 
     car_x, car_y = 0.0, 0.875
 
