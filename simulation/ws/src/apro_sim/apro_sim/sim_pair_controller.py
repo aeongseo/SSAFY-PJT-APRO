@@ -92,6 +92,7 @@ class SimPairController(Node):
         status_topic = self.get_parameter('status_topic').value
 
         self.current_path = None
+        self.path_reverse = False  # WaypointPath.reverse — 페어 물리적 후진 여부
         self.wp_index = 0
         self.leader_pose = None
         self.follower_pose = None
@@ -146,9 +147,12 @@ class SimPairController(Node):
         if not msg.waypoints:
             return
         self.current_path = msg
+        self.path_reverse = bool(msg.reverse)
         self.wp_index = 0
+        self.locked_target_yaw = None
         self.get_logger().info(
-            f'New path: order_id={msg.order_id}, {len(msg.waypoints)} waypoints'
+            f'New path: order_id={msg.order_id}, {len(msg.waypoints)} waypoints, '
+            f'reverse={self.path_reverse}'
         )
 
     def _pair_center(self):
@@ -216,28 +220,27 @@ class SimPairController(Node):
             )
             return
 
-        # target_yaw 계산 — 첫 진입 시 lock (이후 도착할 때까지 재계산 X)
+        # target_yaw 계산 — 첫 진입 시 lock.
+        #   path_reverse=True 면 pair 가 물리적으로 후진해 target 도달해야 하므로
+        #   yaw 는 target 반대 방향 (atan2 + π) 으로 회전 후 vx 음수로 구동.
         if self.locked_target_yaw is None:
-            self.locked_target_yaw = math.atan2(dy, dx)
+            natural_yaw = math.atan2(dy, dx)
+            if self.path_reverse:
+                self.locked_target_yaw = _normalize_angle(natural_yaw + math.pi)
+            else:
+                self.locked_target_yaw = natural_yaw
             self.get_logger().info(
                 f'New target waypoint {wp.node_id}: '
-                f'target_yaw={math.degrees(self.locked_target_yaw):.1f}°, dist={dist:.2f}m'
+                f'target_yaw={math.degrees(self.locked_target_yaw):.1f}° '
+                f'(natural={math.degrees(natural_yaw):.1f}°, reverse={self.path_reverse}), '
+                f'dist={dist:.2f}m'
             )
+
         target_yaw = self.locked_target_yaw
         yaw_err = _normalize_angle(target_yaw - yaw)
-
         abs_err = abs(yaw_err)
 
-        # 1) 목표가 뒤편 (|yaw_err| > reverse_threshold) → REVERSE 우선
-        #    슬롯/좁은 공간에서 180° 회전 못 할 때 자동 후진 우회.
-        if abs_err > self.reverse_threshold:
-            self._publish_pair_cmd(
-                self.MODE_REVERSE,
-                vx=-self.v_lin, vy_leader=0.0, vy_follower=0.0, omega=0.0,
-            )
-            return
-
-        # 2) yaw 어긋남 → ROTATE 로 정렬
+        # 1) yaw 어긋남 → ROTATE 로 정렬
         if abs_err > self.yaw_tol:
             omega_sign = 1.0 if yaw_err > 0 else -1.0
             omega = omega_sign * self.v_ang
@@ -249,10 +252,12 @@ class SimPairController(Node):
             )
             return
 
-        # 3) yaw 정렬됨 → FORWARD
+        # 2) yaw 정렬됨 → FORWARD (path_reverse 면 vx 음수 = 물리적 후진)
+        vx = -self.v_lin if self.path_reverse else self.v_lin
+        mode = self.MODE_REVERSE if self.path_reverse else self.MODE_FORWARD
         self._publish_pair_cmd(
-            self.MODE_FORWARD,
-            vx=self.v_lin, vy_leader=0.0, vy_follower=0.0, omega=0.0,
+            mode,
+            vx=vx, vy_leader=0.0, vy_follower=0.0, omega=0.0,
         )
 
 
