@@ -18,6 +18,7 @@ import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (
+    AppendEnvironmentVariable,
     DeclareLaunchArgument,
     IncludeLaunchDescription,
     TimerAction,
@@ -273,6 +274,12 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'mqtt_port', default_value='8083',
             description='MQTT broker port. EC2 Lightsail SG 우회로 8083→1883 매핑.',
+        ),
+        # Gazebo 가 mesh URI (apro_sim/meshes/...) 를 share 경로에서 찾도록.
+        # package:// 는 ROS 스킴이라 Gazebo 가 못 풀음 — share/ 를 resource path 에 추가.
+        AppendEnvironmentVariable(
+            name='GZ_SIM_RESOURCE_PATH',
+            value=os.path.dirname(pkg_apro_sim),
         ),
         gz_sim,
         bridge,
