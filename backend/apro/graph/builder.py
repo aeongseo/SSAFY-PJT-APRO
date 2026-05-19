@@ -260,8 +260,13 @@ def build_graph(db: Session, cols: int = PARKING_COLS) -> nx.Graph:
 
 
 def _block_occupied_slots(G: nx.Graph, db: Session) -> None:
-    # 점유 슬롯은 통과 자체를 금지 — 노드에 연결된 모든 엣지를 제거한다.
-    # 점유 슬롯 노드는 그래프에 남지만 고립되어 경로 탐색에서 선택될 수 없다.
+    # 점유 슬롯의 "관통"만 금지 — 점유 슬롯 ↔ 다른 슬롯 사이의 엣지만 제거한다.
+    # 슬롯 ↔ 통로(aisle) / cx 엣지는 유지해 retrieval 로봇이 슬롯에 진입해 lift
+    # 할 수 있어야 한다 (slot.status='occupied' 는 출차 lower done 시점에야
+    # available 로 바뀌므로, 출차 전 과정 동안 슬롯은 occupied 상태로 남는다).
+    #
+    # 우리 토폴로지에서 슬롯↔슬롯 직접 엣지는 P2[i]↔P3[i] 가 유일.
+    # P1/P4 점유는 슬롯 이웃이 없어 제거 대상 0 (no-op).
     rows = db.execute(
         text("SELECT apriltag_id FROM parking_slot WHERE status = 'occupied'")
     ).fetchall()
@@ -270,7 +275,12 @@ def _block_occupied_slots(G: nx.Graph, db: Session) -> None:
         node_id = row.apriltag_id
         if node_id not in G.nodes:
             continue
-        G.remove_edges_from(list(G.edges(node_id)))
+        edges_to_remove = [
+            (node_id, neighbor)
+            for neighbor in G.neighbors(node_id)
+            if G.nodes[neighbor].get("zone") == "slot"
+        ]
+        G.remove_edges_from(edges_to_remove)
 
 
 def rebuild_graph(app, cols: int = PARKING_COLS) -> None:

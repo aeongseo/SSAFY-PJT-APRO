@@ -145,26 +145,33 @@ def _fake_db_with_occupied(occupied_apriltag_ids):
     return db
 
 
-def test_block_occupied_removes_all_incident_edges():
-    """점유 슬롯 노드의 모든 연결 엣지가 제거된다 (노드는 그래프에 남음)."""
+def test_block_occupied_removes_only_slot_to_slot_edges():
+    """점유 슬롯 ↔ 다른 슬롯 엣지만 제거, 슬롯 ↔ 통로 엣지는 유지된다.
+
+    P2[i] 점유 시 P2↔P3 (유일한 슬롯↔슬롯) 만 제거되고, P2↔A1 통로 엣지는
+    살아 있어야 retrieval 로봇이 진입 가능.
+    """
     C = PARKING_COLS
     G = build_mock_graph(cols=C)
     ids = full_node_ids(C)
 
-    # P2 컬럼 0 의 슬롯 노드를 점유로 설정
     occupied_node = ids["p2"][0]
-    edges_before = list(G.edges(occupied_node))
-    assert len(edges_before) > 0, "테스트 전제: 점유 대상 슬롯에 엣지가 있어야 함"
-
     db = _fake_db_with_occupied([occupied_node])
     _block_occupied_slots(G, db)
 
     assert occupied_node in G.nodes, "점유 슬롯 노드 자체는 보존되어야 한다"
-    assert list(G.edges(occupied_node)) == [], "점유 슬롯의 연결 엣지가 모두 제거되어야 한다"
+    # P2↔P3 (slot↔slot) 는 제거
+    assert not G.has_edge(occupied_node, ids["p3"][0]), (
+        "점유 슬롯과 인접 슬롯 사이 엣지는 제거되어야 한다"
+    )
+    # P2↔A1 (slot↔aisle) 는 유지
+    assert G.has_edge(occupied_node, ids["aisle1"][0]), (
+        "점유 슬롯과 통로 사이 엣지는 retrieval 진입을 위해 유지되어야 한다"
+    )
 
 
-def test_block_occupied_isolates_node_from_pathfinding():
-    """점유 슬롯은 dijkstra 경로에 절대 등장하지 않는다."""
+def test_block_occupied_keeps_slot_reachable_for_retrieval():
+    """점유 슬롯은 dijkstra 로 통로에서 여전히 도달 가능해야 한다 (출차 시나리오)."""
     C = PARKING_COLS
     G = build_mock_graph(cols=C)
     ids = full_node_ids(C)
@@ -173,9 +180,49 @@ def test_block_occupied_isolates_node_from_pathfinding():
     db = _fake_db_with_occupied([occupied])
     _block_occupied_slots(G, db)
 
-    # 점유 노드를 시작/도착으로 하면 도달 불가
-    with pytest.raises(nx.NetworkXNoPath):
-        nx.dijkstra_path(G, occupied, STANDBY_ID, weight="weight")
+    # standby → 점유 슬롯 경로가 존재해야 retrieval 로봇이 lift 하러 갈 수 있다
+    path = nx.dijkstra_path(G, STANDBY_ID, occupied, weight="weight")
+    assert path[0] == STANDBY_ID
+    assert path[-1] == occupied
+    # 경로의 마지막 직전 노드는 통로 노드여야 함 (슬롯끼리 진입은 금지됨)
+    last_hop = path[-2]
+    assert G.nodes[last_hop].get("zone") != "slot", (
+        f"점유 슬롯으로의 진입은 통로에서만 — 마지막 hop={last_hop} 이 슬롯이면 안 됨"
+    )
+
+
+def test_block_occupied_blocks_pass_through_between_slots():
+    """점유 슬롯을 관통하는 슬롯↔슬롯 경로는 우회되어야 한다."""
+    C = PARKING_COLS
+    G = build_mock_graph(cols=C)
+    ids = full_node_ids(C)
+
+    # P2[2] 가 점유 — 정상 그래프에서는 P3[2]→P2[2]→A1[2] 같은 관통 가능했음
+    occupied = ids["p2"][2]
+    db = _fake_db_with_occupied([occupied])
+    _block_occupied_slots(G, db)
+
+    # P3[2] → A1[2] 경로 — 정상이라면 P3→P2→A1 (3홉), 점유 시 우회 필요
+    path = nx.dijkstra_path(G, ids["p3"][2], ids["aisle1"][2], weight="weight")
+    assert occupied not in path, (
+        f"점유 슬롯 {occupied} 가 관통 경로에 포함되어선 안 됨. path={path}"
+    )
+
+
+def test_block_occupied_p1_p4_slot_has_no_slot_neighbors_noop():
+    """P1/P4 점유는 슬롯 이웃이 없어 제거할 엣지가 0 — 토폴로지 변화 0."""
+    C = PARKING_COLS
+    G = build_mock_graph(cols=C)
+    ids = full_node_ids(C)
+
+    edges_before = G.number_of_edges()
+    occupied = ids["p1"][3]
+    db = _fake_db_with_occupied([occupied])
+    _block_occupied_slots(G, db)
+
+    assert G.number_of_edges() == edges_before, (
+        "P1 점유는 슬롯↔슬롯 이웃 없음 → 제거 엣지 0"
+    )
 
 
 def test_block_occupied_unknown_node_id_is_noop():
