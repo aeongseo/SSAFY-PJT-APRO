@@ -34,6 +34,7 @@ from apro_mqtt_bridge.order_translator import (
 from apro_mqtt_bridge.state_aggregator import StateAggregator
 from apro_mqtt_bridge.vda5050_schemas import (
     AckType,
+    ActionType,
     ConnectionState,
     InstantAction,
     LastAck,
@@ -74,7 +75,12 @@ class MqttClientNode(Node):
         self.declare_parameter('broker_port', 1883)
         self.declare_parameter('keepalive_sec', 30)
         self.declare_parameter('robot_code', 'robot1')
-        self.declare_parameter('state_publish_hz', 1.0)
+        # state_publish_hz default 10.0 (S14P31A109-304):
+        #   1.0 면 task 전환이 100ms~수백 ms 단위라 RECEIVED→DONE→RECEIVED 사이클
+        #   안에서 lastAck 가 publish 기회 없이 덮임 → BE 가 done 일부 미수신.
+        #   본질 fix 는 _mark_done_and_advance 의 즉시 publish (아래) 이며,
+        #   이 hz 상향은 fallback (어떤 경로로든 ack 변경이 publish 누락 시 안전 마진).
+        self.declare_parameter('state_publish_hz', 10.0)
         self.declare_parameter('default_map_id', '')
 
         self.broker_host = str(self.get_parameter('broker_host').value)
@@ -325,6 +331,11 @@ class MqttClientNode(Node):
                 f'Task done: orderId={completed.orderId}, '
                 f'taskId={completed.taskId}, pending={self._queue.pending_count}'
             )
+            # S14P31A109-304: 다음 _dispatch_next 가 _last_ack 를 RECEIVED(next)
+            # 로 덮기 전에 DONE state 를 즉시 publish. 그렇지 않으면 BE 가 done
+            # 일부 미수신 → robots.current_node_id 갱신 누락 → standby 자동
+            # 복귀 task 미생성.
+            self._publish_state()
         self._dispatch_next()
 
     # ─────────────── InstantAction handler (8-3) ───────────────
