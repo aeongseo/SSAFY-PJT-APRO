@@ -62,6 +62,22 @@ export default function RobotMarker({
       />
       {/* 진행 방향 화살표 — 본체 앞 가장자리(x=0.15)에서 0.25 까지 */}
       <polygon points="0.15,-0.07 0.25,0 0.15,0.07" className="fill-white" />
+      {/* robotCode 라벨 — 마커 위쪽에 작게. 회전 보정해 항상 똑바로 표시. */}
+      {robotCode && (
+        <text
+          x={0}
+          y={-0.22}
+          textAnchor="middle"
+          dominantBaseline="middle"
+          transform={`rotate(${-deg} 0 -0.22)`}
+          className="fill-white"
+          fontSize={0.12}
+          fontWeight="bold"
+          pointerEvents="none"
+        >
+          {robotCode}
+        </text>
+      )}
     </g>
   );
 }

@@ -90,6 +90,9 @@ export function MapProvider({ children }: { children: ReactNode }) {
   return <MapContext.Provider value={value}>{children}</MapContext.Provider>;
 }
 
+// MapProvider 컴포넌트와 같은 파일에 두는 게 응집도 높음. 별도 파일 분리는 import
+// 그래프만 키우고 가독성에 손해. react-refresh 는 HMR 한정 경고라 prod 영향 없음.
+// eslint-disable-next-line react-refresh/only-export-components
 export function useMapContext(): MapContextValue {
   const ctx = useContext(MapContext);
   if (!ctx) {
