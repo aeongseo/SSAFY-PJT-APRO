@@ -13,6 +13,9 @@ S14P31A109-304 정정 (PoC 단순화 제거):
   현 구현:
   - 첫 edge 의 setMotionMode 로 path.reverse 결정 (없으면 default REVERSE).
   - 각 segment 의 페어 yaw 계산 (reverse 면 segment 방향 + π).
+  - waypoints 맨 앞에 시작 ROTATE 삽입 (first segment pair_yaw 기준) —
+    페어 spawn yaw 와 일치하면 _handle_rotate 가 즉시 done (noop).
+    일치 안 하면 자전 회전 후 first segment 진입 → 4륜차 곡선 보정 방지.
   - 인접 segment 의 페어 yaw 가 다르면 그 사이 노드에 ACTION_ROTATE waypoint
     자동 삽입 → follower_node._handle_rotate 가 페어 회전 처리.
 
@@ -115,6 +118,21 @@ def translate_order_to_waypoint_path(order: Order) -> Tuple[WaypointPath, bool]:
     path.reverse = (first_mode == MotionMode.REVERSE.value)
 
     pair_yaws = _segment_pair_yaws(sorted_nodes, path.reverse)
+
+    # 시작 ROTATE: 페어 spawn yaw 와 first segment 의 페어 yaw 가 다른 경우 대응.
+    # 일치하면 follower_node._handle_rotate 가 yaw_tolerance(~2°) 안으로 판정해
+    # 즉시 done → noop. 일치 안 하면 자전 회전 후 first segment 진입.
+    # 이 ROTATE 없으면 pure pursuit 이 시작부터 곡선 보정으로 yaw 정렬하면서
+    # path 추종 → "후진-ROTATE-전진" 분리가 외부에서 안 보이는 4륜차 곡선 동작.
+    if pair_yaws and sorted_nodes:
+        start_rotate = Waypoint()
+        start_rotate.node_id = sorted_nodes[0].nodeId + '_start_rotate'
+        start_rotate.pose.position.x = float(sorted_nodes[0].nodePosition.x)
+        start_rotate.pose.position.y = float(sorted_nodes[0].nodePosition.y)
+        start_rotate.pose.position.z = 0.0
+        start_rotate.pose.orientation = _yaw_to_quaternion(pair_yaws[0])
+        start_rotate.action = Waypoint.ACTION_ROTATE
+        path.waypoints.append(start_rotate)
 
     for i, node in enumerate(sorted_nodes):
         # MOVE waypoint (페어 중점 좌표, ADR-0019)
