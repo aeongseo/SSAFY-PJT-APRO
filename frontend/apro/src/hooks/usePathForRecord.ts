@@ -5,8 +5,12 @@
 // 흐름:
 //   1. GET /parking/records/{id} → tasks 배열 받음
 //   2. tasks 에서 task_type='move', destination=원하는 곳 (slot/exit) 찾기
-//   3. GET /tasks/{task_id} → path 받음  (예영 BE — 미구현 가능성 있음)
-//   4. 실패 시: AprilTag 좌표로 entry/slot/exit 두 점 잇는 직선 폴백
+//   3. GET /tasks/{task_id} → path 받음
+//   4. path 없음/매치 실패 → null 반환 (잘못된 직선 폴백을 그려 사용자에게 오해 주는 대신 미표시)
+//
+// 폴백 직선 (entry↔slot, slot↔exit) 로직은 이전에 시도됐다가 운영자 피드백으로 제거됨
+// — 실제 로봇 경로와 다른 직선이 잠깐 그려져 혼란 유발. 이제는 path 가 확보될 때까지
+// 폴링하며 PathPolyline 자체를 그리지 않는다.
 import { useEffect, useState } from 'react';
 
 import { useApriltags } from '@/api/apriltag';
@@ -20,39 +24,8 @@ type Destination = 'slot' | 'exit';
 interface UsePathResult {
   path: TaskPathPoint[] | null;
   isLoading: boolean;
-  /** 실제 BE path vs 폴백 여부 */
+  /** 실제 BE path vs 폴백 여부 (현재 폴백 미사용 — 항상 false). */
   isFallback: boolean;
-}
-
-function findFallbackPath(
-  destination: Destination,
-  slotApriltagId: number | null,
-  apriltagById: Map<number, { pos_x: number; pos_y: number; zone: string | null }>,
-): TaskPathPoint[] | null {
-  // zone 'entry' / 'exit' 노드 좌표를 찾는다 (대표 1개).
-  const findZone = (zone: string) => {
-    for (const tag of apriltagById.values()) {
-      if (tag.zone === zone) return tag;
-    }
-    return null;
-  };
-  const entry = findZone('entry');
-  const exit = findZone('exit');
-  const slot = slotApriltagId != null ? apriltagById.get(slotApriltagId) : null;
-
-  if (destination === 'slot' && entry && slot) {
-    return [
-      { pos_x: entry.pos_x, pos_y: entry.pos_y },
-      { pos_x: slot.pos_x, pos_y: slot.pos_y },
-    ];
-  }
-  if (destination === 'exit' && slot && exit) {
-    return [
-      { pos_x: slot.pos_x, pos_y: slot.pos_y },
-      { pos_x: exit.pos_x, pos_y: exit.pos_y },
-    ];
-  }
-  return null;
 }
 
 export function usePathForRecord(
@@ -82,16 +55,6 @@ export function usePathForRecord(
       setPath(null);
       return;
     }
-
-    // apriltag id → meta map
-    const apriltagById = new Map<number, { pos_x: number; pos_y: number; zone: string | null }>();
-    for (const t of apriltagsQuery.data.items) {
-      apriltagById.set(t.id, { pos_x: t.pos_x, pos_y: t.pos_y, zone: t.zone });
-    }
-
-    // 슬롯의 apriltag_id 찾기
-    const slot = slotsQuery.data.items.find((s) => s.slot_id === recordQuery.data!.slot_id);
-    const slotApriltagId = slot?.apriltag_id ?? null;
 
     // tasks 중 move + destination 매치 찾기.
     // 입차: tasks = [move→entry, lift, move→slot, lower] → destination='slot' 매치 = 두 번째 move

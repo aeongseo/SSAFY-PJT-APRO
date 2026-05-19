@@ -33,6 +33,9 @@ interface Props {
 }
 
 // 외부에서 동일 로직으로 base bounds 를 계산할 수 있게 유틸로 노출.
+// 별도 파일로 분리하면 import 그래프가 늘어나고 가독성이 떨어져 같은 파일에 둔다.
+// react-refresh 는 HMR 한정 경고라 prod 영향 없음 — 의도적으로 비활성화.
+// eslint-disable-next-line react-refresh/only-export-components
 export function computeBounds(
   apriltags: AprilTagItem[],
   padding = PADDING,
