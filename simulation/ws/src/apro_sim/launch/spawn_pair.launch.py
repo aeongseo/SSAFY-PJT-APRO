@@ -194,10 +194,11 @@ def generate_launch_description():
         package='apro_sim', executable='car_spawner', name='car_spawner',
         output='screen',
         parameters=[{
-            'be_base_url': 'http://k14a109.p.ssafy.io:8000',
             'world_name': 'parking',
             'sdf_dir': worlds_dir,
             'startup_delay_sec': 10.0,
+            'skip_apriltag_ids': [14, 29, 47],
+            'ioniq_apriltag_ids': [33],
             'use_sim_time': True,
         }],
     )
