@@ -53,8 +53,8 @@ export default function RobotControls({ robotId, currentStatus, currentTaskId }:
   };
 
   return (
-    <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 space-y-3">
-      <p className="text-xs text-zinc-500">긴급 제어</p>
+    <div className="bg-slate-800 border border-slate-700 rounded-xl p-5 space-y-3">
+      <p className="text-xs text-slate-500">긴급 제어</p>
 
       {isEstopped ? (
         <Button
@@ -97,7 +97,7 @@ export default function RobotControls({ robotId, currentStatus, currentTaskId }:
         <p className="text-xs text-rose-400">{errorMessage}</p>
       )}
 
-      <p className="text-xs text-zinc-600 leading-relaxed">
+      <p className="text-xs text-slate-600 leading-relaxed">
         {isEstopped
           ? 'Resume 호출 시 로봇이 idle 로 복귀하며 다음 태스크를 받을 준비를 한다.'
           : 'E-stop 즉시 모든 모터가 정지되고 emergency_log 가 기록된다.'}

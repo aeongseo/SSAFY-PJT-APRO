@@ -6,6 +6,7 @@ import './index.css'                    // Tailwind 적용
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools'
 import { BrowserRouter } from 'react-router-dom'
+import { Toaster } from 'sonner'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -24,6 +25,8 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <App />
       </BrowserRouter>
       <ReactQueryDevtools initialIsOpen={false} />
+      {/* 전역 토스트 — html.dark 클래스 따라 자동 테마 전환 (AdminLayout/KioskLayout 가 토글) */}
+      <Toaster richColors position="top-right" />
     </QueryClientProvider>
   </React.StrictMode>
 )

@@ -27,7 +27,7 @@ export default function RobotMarker({
 }: Props) {
   // SVG y 축은 아래쪽 양수, world y 는 위쪽 양수 → translate y 와 회전각 모두 부호 반전.
   const deg = -(heading * 180) / Math.PI;
-  const colorClass = status ? ROBOT_STATUS_META[status].fill : 'fill-zinc-400';
+  const colorClass = status ? ROBOT_STATUS_META[status].fill : 'fill-slate-400';
   const clickable = onClick != null;
 
   return (
@@ -50,28 +50,107 @@ export default function RobotMarker({
         cursor: clickable ? 'pointer' : undefined,
       }}
     >
-      {/* 본체 — 실 로봇 외형 0.3m × 0.3m 사각형 (m 단위) */}
-      <rect
-        x={-0.15}
-        y={-0.15}
-        width={0.3}
-        height={0.3}
-        rx={0.04}
+      {/* 실 로봇 외형 매칭:
+          - 단일 + path 본체 (세로/가로 막대 겹침 X)
+          - 4 메카넘 휠 — 바운딩 박스 4 코너 (NE/SE/SW/NW), 대각 stripe 표현
+          - 중앙 LiDAR / 카메라 큐브
+          - 전방 표시 chevron (방향성 표현 — 리프트 포크는 차량 측 리프팅이라 마커엔 미포함)
+          그리는 순서: 휠(맨 아래) → + 본체 → 센서 → chevron(맨 위). */}
+
+      {/* 4 메카넘 휠 — 검은 본체(크게) + 얇은 노란 대각 stripe 여러 개.
+          크기: 폭 0.13 × 높이 0.07. 스트라이프: 각 휠당 4개, 두께 0.008.
+          X-패턴 롤러: NW="/" · NE="\" · SW="\" · SE="/" */}
+      {(() => {
+        // 휠 박스: 가로 0.13 × 세로 0.07. 모든 stripe 는 박스 안에 완전히 들어오도록
+        // x/y margin 을 두고 stripe 길이/간격을 박스 폭에 맞춰 계산.
+        const WHEEL_W = 0.13;
+        const WHEEL_H = 0.07;
+        const STRIPE_COUNT = 4;
+        const STRIPE_LEN = 0.05;         // 대각 stripe 의 x 방향 span
+        const STRIPE_MARGIN_X = 0.01;    // 좌우 padding
+        const STRIPE_MARGIN_Y = 0.01;    // 상하 padding
+        const STRIPE_W = 0.008;
+        const STRIPE_COLOR = 'rgb(250 204 21)';
+        // stripe 들이 박스 안 [MARGIN_X, W - MARGIN_X - LEN] 범위에 균등 분포.
+        const STRIPE_START_OFFSET = STRIPE_MARGIN_X;
+        const STRIPE_GAP =
+          STRIPE_COUNT > 1
+            ? (WHEEL_W - 2 * STRIPE_MARGIN_X - STRIPE_LEN) / (STRIPE_COUNT - 1)
+            : 0;
+
+        // 휠별 (x0, y0) + stripe 방향 정의.
+        type Slash = '/' | '\\';
+        const wheels: { x0: number; y0: number; slash: Slash }[] = [
+          { x0: -0.205, y0: -0.20, slash: '/' }, // NW (FL)
+          { x0:  0.075, y0: -0.20, slash: '\\' }, // NE (FR)
+          { x0: -0.205, y0:  0.13, slash: '\\' }, // SW (RL)
+          { x0:  0.075, y0:  0.13, slash: '/' }, // SE (RR)
+        ];
+
+        return wheels.map((w, wi) => (
+          <g key={wi}>
+            <rect
+              x={w.x0}
+              y={w.y0}
+              width={WHEEL_W}
+              height={WHEEL_H}
+              rx={0.012}
+              className="fill-slate-900"
+            />
+            {Array.from({ length: STRIPE_COUNT }).map((_, si) => {
+              const xStart = w.x0 + STRIPE_START_OFFSET + si * STRIPE_GAP;
+              const xEnd = xStart + STRIPE_LEN;
+              const yTop = w.y0 + STRIPE_MARGIN_Y;
+              const yBot = w.y0 + WHEEL_H - STRIPE_MARGIN_Y;
+              const [x1, y1, x2, y2] =
+                w.slash === '/'
+                  ? [xStart, yBot, xEnd, yTop] // bottom-left → top-right
+                  : [xStart, yTop, xEnd, yBot]; // top-left → bottom-right
+              return (
+                <line
+                  key={si}
+                  x1={x1}
+                  y1={y1}
+                  x2={x2}
+                  y2={y2}
+                  stroke={STRIPE_COLOR}
+                  strokeWidth={STRIPE_W}
+                  strokeLinecap="round"
+                />
+              );
+            })}
+          </g>
+        ));
+      })()}
+
+      {/* + 본체 — 단일 path (세로/가로 막대 겹침 X). 4 코너는 휠 위치라 비워둠.
+          path: 중앙 큰 정사각형 + 4 방향 돌출 팔. */}
+      <path
+        d="M -0.06 -0.18 L 0.06 -0.18 L 0.06 -0.10 L 0.18 -0.10 L 0.18 0.10 L 0.06 0.10 L 0.06 0.18 L -0.06 0.18 L -0.06 0.10 L -0.18 0.10 L -0.18 -0.10 L -0.06 -0.10 Z"
         className={`${colorClass} stroke-white`}
-        strokeWidth={0.025}
+        strokeWidth={0.015}
+        strokeLinejoin="round"
       />
-      {/* 진행 방향 화살표 — 본체 앞 가장자리(x=0.15)에서 0.25 까지 */}
-      <polygon points="0.15,-0.07 0.25,0 0.15,0.07" className="fill-white" />
+
+      {/* 중앙 센서 모듈 (LiDAR / 카메라) */}
+      <rect x={-0.04} y={-0.04} width={0.08} height={0.08} rx={0.012}
+        className="fill-slate-900" />
+      <circle cx={0} cy={0} r={0.022} className="fill-slate-700" />
+      <circle cx={0} cy={0} r={0.01} className="fill-white" />
+
+      {/* 전방 chevron — local +x (heading 방향) 끝에 작은 삼각형. */}
+      <polygon points="0.10,-0.035 0.15,0 0.10,0.035" className="fill-white" />
+
       {/* robotCode 라벨 — 마커 위쪽에 작게. 회전 보정해 항상 똑바로 표시. */}
       {robotCode && (
         <text
           x={0}
-          y={-0.22}
+          y={-0.24}
           textAnchor="middle"
           dominantBaseline="middle"
-          transform={`rotate(${-deg} 0 -0.22)`}
+          transform={`rotate(${-deg} 0 -0.24)`}
           className="fill-white"
-          fontSize={0.12}
+          fontSize={0.11}
           fontWeight="bold"
           pointerEvents="none"
         >

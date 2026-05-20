@@ -35,7 +35,7 @@ export default function RobotPathOverlay({ path, location }: Props) {
   return (
     <g style={{ pointerEvents: 'none' }}>
       {split.traveled.length >= 2 && (
-        <PathPolyline path={split.traveled} className="stroke-zinc-500/40" />
+        <PathPolyline path={split.traveled} className="stroke-slate-500/40" />
       )}
       {split.upcoming.length >= 2 && (
         <PathPolyline path={split.upcoming} className="stroke-sky-400/80" />

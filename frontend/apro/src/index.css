@@ -2,9 +2,15 @@
 @tailwind components;
 @tailwind utilities;
 
-/* 기본 스타일 */
+/* 기본 스타일
+   - 라이트 기본 (키오스크 등 일반 진입점)
+   - html.dark 클래스가 있을 때 다크 변형 (어드민 라우트)
+   - 토글은 AdminLayout / KioskLayout 의 useEffect 가 담당 */
 body {
-  @apply bg-zinc-950 text-white font-sans antialiased;
+  @apply bg-slate-50 text-slate-900 font-sans antialiased;
+}
+.dark body {
+  @apply bg-slate-900 text-slate-100;
 }
 
 /* Kiosk용 큰 버튼 */

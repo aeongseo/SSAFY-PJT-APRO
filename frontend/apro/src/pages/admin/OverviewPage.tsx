@@ -11,9 +11,11 @@ import { useSlots } from '@/api/slot';
 
 import { FALLBACK_ROBOTS } from '@/constants/robots';
 
+import HourlyEntriesChart from './components/HourlyEntriesChart';
 import RecentEvents from './components/RecentEvents';
 import RobotStatusCardLive from './components/RobotStatusCardLive';
 import StatCard from './components/StatCard';
+import SystemHealthCard from './components/SystemHealthCard';
 
 /** 오늘 0시 (KST) 의 ISO 8601 문자열. */
 function todayStartIso(): string {
@@ -46,7 +48,7 @@ export default function OverviewPage() {
     <div className="space-y-6">
       <header className="flex items-baseline justify-between">
         <h2 className="text-2xl font-bold text-white">개요</h2>
-        <span className="inline-flex items-center gap-2 text-xs text-zinc-500">
+        <span className="inline-flex items-center gap-2 text-xs text-slate-500">
           <span className="relative flex w-2 h-2">
             <span className="absolute inline-flex w-full h-full rounded-full bg-emerald-400 opacity-60 animate-ping" />
             <span className="relative inline-flex w-2 h-2 rounded-full bg-emerald-400" />
@@ -100,18 +102,24 @@ export default function OverviewPage() {
         />
       </div>
 
-      {/* 로봇 상태 카드 */}
+      {/* 상황 인지 — 시스템 헬스 (1/3) + 로봇 현황 (각 1/3). 로봇 카드에 활성 태스크/배터리/heartbeat 모두 통합. */}
       <section>
         <h3 className="text-base font-semibold text-white mb-3">로봇 현황</h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <SystemHealthCard />
           {(robotsQuery.data?.items ?? FALLBACK_ROBOTS).map((r) => (
             <RobotStatusCardLive key={r.robot_id} robot={r} />
           ))}
         </div>
       </section>
 
-      {/* 최근 이벤트 */}
-      <RecentEvents />
+      {/* 트렌드 — 시간대별 입출차 (2/3) + 최근 이벤트 (1/3) */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="lg:col-span-2">
+          <HourlyEntriesChart />
+        </div>
+        <RecentEvents />
+      </div>
     </div>
   );
 }

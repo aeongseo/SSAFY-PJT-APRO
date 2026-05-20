@@ -19,7 +19,7 @@ import { useMapContext } from './MapContext';
 const STATUS_LABEL: Record<SlotStatus, { label: string; color: string }> = {
   available: { label: '사용 가능', color: 'text-emerald-400' },
   reserved: { label: '예약됨', color: 'text-amber-400' },
-  occupied: { label: '주차중', color: 'text-zinc-300' },
+  occupied: { label: '주차중', color: 'text-slate-300' },
 };
 
 export default function SlotsPage() {
@@ -46,16 +46,16 @@ export default function SlotsPage() {
           AdminMapBackground 가 동시에 right 를 줄여 맵이 가려지지 않게 한다.
           항상 마운트되며 selectedSlotId 가 없을 때는 translate-x-full 로 화면 밖에 숨음. */}
       <aside
-        className={`absolute top-0 right-0 bottom-0 w-80 pointer-events-auto bg-zinc-900/95 backdrop-blur-md border border-zinc-800 rounded-2xl shadow-2xl flex flex-col transition-transform duration-300 ease-out ${
+        className={`absolute top-0 right-0 bottom-0 w-80 pointer-events-auto bg-slate-800/95 backdrop-blur-md border border-slate-700 rounded-2xl shadow-2xl flex flex-col transition-transform duration-300 ease-out ${
           selectedSlotId != null ? 'translate-x-0' : 'translate-x-[calc(100%+1rem)]'
         }`}
       >
         <div className="flex items-start justify-between p-5 pb-3 shrink-0">
-          <h3 className="text-sm font-semibold text-zinc-400">슬롯 상세</h3>
+          <h3 className="text-sm font-semibold text-slate-400">슬롯 상세</h3>
           <button
             type="button"
             onClick={() => setSelectedSlotId(null)}
-            className="text-zinc-400 hover:text-white -m-1 p-1"
+            className="text-slate-400 hover:text-white -m-1 p-1"
             aria-label="닫기"
           >
             <X className="w-4 h-4" aria-hidden="true" />
@@ -64,7 +64,7 @@ export default function SlotsPage() {
 
         <div className="flex-1 overflow-auto px-5 pb-5">
           {slotDetailQuery.isLoading ? (
-            <p className="text-sm text-zinc-500">불러오는 중…</p>
+            <p className="text-sm text-slate-500">불러오는 중…</p>
           ) : slotDetailQuery.error ? (
             <p className="text-sm text-rose-400">불러올 수 없습니다.</p>
           ) : slotDetailQuery.data ? (
@@ -85,38 +85,38 @@ function SlotDetailPanel({
   return (
     <div className="space-y-4">
       <div>
-        <p className="text-xs text-zinc-500 mb-1">슬롯 코드</p>
+        <p className="text-xs text-slate-500 mb-1">슬롯 코드</p>
         <p className="text-2xl font-bold text-white">{data.slot_code}</p>
       </div>
 
       <div>
-        <p className="text-xs text-zinc-500 mb-1">상태</p>
+        <p className="text-xs text-slate-500 mb-1">상태</p>
         <p className={`text-sm font-semibold ${status.color}`}>{status.label}</p>
       </div>
 
       {data.record ? (
-        <div className="bg-zinc-800/50 rounded-lg p-4 space-y-3">
+        <div className="bg-slate-700/50 rounded-lg p-4 space-y-3">
           <div>
-            <p className="text-xs text-zinc-500 mb-1">차량번호</p>
+            <p className="text-xs text-slate-500 mb-1">차량번호</p>
             <p className="text-lg font-bold text-white">{data.record.license_plate}</p>
           </div>
           <div>
-            <p className="text-xs text-zinc-500 mb-1">입차 시각</p>
-            <p className="text-sm text-zinc-300">
+            <p className="text-xs text-slate-500 mb-1">입차 시각</p>
+            <p className="text-sm text-slate-300">
               {data.record.entry_time
                 ? new Date(data.record.entry_time).toLocaleString('ko-KR')
                 : '—'}
             </p>
           </div>
           <div>
-            <p className="text-xs text-zinc-500 mb-1">주차 시간</p>
-            <p className="text-sm text-zinc-300 tabular-nums">
+            <p className="text-xs text-slate-500 mb-1">주차 시간</p>
+            <p className="text-sm text-slate-300 tabular-nums">
               {data.record.duration_minutes}분
             </p>
           </div>
         </div>
       ) : (
-        <p className="text-sm text-zinc-500">현재 비어있습니다.</p>
+        <p className="text-sm text-slate-500">현재 비어있습니다.</p>
       )}
     </div>
   );

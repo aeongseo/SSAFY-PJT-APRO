@@ -26,6 +26,7 @@ import ParkingMap, {
 import { isMockSlotId } from '@/constants/fullmapMock';
 
 import { useMapContext } from '../MapContext';
+import EntryZoneCars from './EntryZoneCars';
 import PairLayer from './PairLayer';
 
 // zoom 한계: 초기 폭 대비 0.2x ~ 4x.
@@ -189,7 +190,7 @@ export default function AdminMapBackground() {
   }`;
 
   if (!apriltagsData || !slotsData || !effectiveBounds) {
-    return <div className={`${positionClass} bg-zinc-900/60 rounded-2xl`} />;
+    return <div className={`${positionClass} bg-slate-800/60 rounded-2xl`} />;
   }
 
   // override 가 있으면 사용자가 zoom/pan 한 상태.
@@ -197,7 +198,7 @@ export default function AdminMapBackground() {
 
   return (
     <div
-      className={`${positionClass} bg-zinc-900/60 rounded-2xl overflow-hidden cursor-grab active:cursor-grabbing`}
+      className={`${positionClass} bg-slate-800/60 rounded-2xl overflow-hidden cursor-grab active:cursor-grabbing`}
       onClick={() => setSelectedRobotId(null)}
       onClickCapture={handleClickCapture}
       onWheel={handleWheel}
@@ -240,6 +241,9 @@ export default function AdminMapBackground() {
               );
             })}
 
+            {/* 입차 zone 대기 차량 — 슬롯 클릭과 페어 마커 사이 z-order */}
+            <EntryZoneCars apriltags={apriltagsData.items} />
+
             {/* 페어 오버레이 — 선택된 로봇이 속한 페어를 맨 뒤에 그려 팝오버를 위로 */}
             {[...pairs]
               .sort((a, b) => {
@@ -270,7 +274,7 @@ export default function AdminMapBackground() {
             e.stopPropagation();
             handleResetView();
           }}
-          className="absolute top-3 right-3 bg-zinc-900/80 hover:bg-zinc-800 border border-zinc-700 hover:border-zinc-600 rounded-lg p-2 text-zinc-300 hover:text-white transition-colors shadow-lg"
+          className="absolute top-3 right-3 bg-slate-800/80 hover:bg-slate-700 border border-slate-600 hover:border-slate-600 rounded-lg p-2 text-slate-300 hover:text-white transition-colors shadow-lg"
           aria-label="맵 초기화"
           title="맵 초기 화면으로"
         >

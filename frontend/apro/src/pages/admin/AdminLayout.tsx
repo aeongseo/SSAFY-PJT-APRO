@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 
 import { useAuth } from '@/hooks/useAuth';
+import { useEmergencyNotifications } from '@/hooks/useEmergencyNotifications';
 import { useParkingStatusStream } from '@/hooks/useParkingStatusStream';
 import { WS_AUTH_FAILURE_EVENT } from '@/hooks/useWebSocket';
 import { cn } from '@/lib/utils';
@@ -11,6 +12,7 @@ import LoginPage from './LoginPage';
 import { MapProvider } from './MapContext';
 import OverviewPage from './OverviewPage';
 import RecordsPage from './RecordsPage';
+import ReportsPage from './ReportsPage';
 import RobotDetailPage from './RobotDetailPage';
 import RobotsPage from './RobotsPage';
 import SlotsPage from './SlotsPage';
@@ -30,6 +32,7 @@ const MAP_INTERACTIVE_ROUTES = new Set<string>(['/admin/slots']);
 const HIDE_MAP_PREFIXES = [
   '/admin/overview',
   '/admin/records',
+  '/admin/reports',
   '/admin/emergency',
   '/admin/robots',
 ];
@@ -49,6 +52,13 @@ function shouldHideMap(pathname: string): boolean {
 export default function AdminLayout() {
   const { isAuthenticated } = useAuth();
   const location = useLocation();
+
+  // 어드민 라우트는 다크 모드 — html 에 'dark' 클래스 토글.
+  // Tailwind darkMode: 'class' 설정 기반. 키오스크로 빠질 때 정상적으로 제거된다.
+  useEffect(() => {
+    document.documentElement.classList.add('dark');
+    return () => document.documentElement.classList.remove('dark');
+  }, []);
 
   return (
     <Routes>
@@ -80,6 +90,8 @@ function AuthenticatedShell() {
   // 어드민 진입 시 /ws/parking/status 를 전역 구독해 슬롯·기록 캐시를 자동 무효화한다.
   // 모든 하위 페이지(개요/슬롯/기록/...)가 같은 이벤트로 갱신되도록 레이아웃 레벨에 둔다.
   useParkingStatusStream();
+  // 새 긴급 로그 발생 시 어느 페이지에 있든 toast 알림.
+  useEmergencyNotifications();
   const location = useLocation();
   const navigate = useNavigate();
   const { logout } = useAuth();
@@ -111,17 +123,18 @@ function AuthenticatedShell() {
   //   Main:     top 88 (=16+56+16), left 272, right 16, bottom 16
   return (
     <MapProvider>
-      <div className="h-screen overflow-hidden bg-zinc-950 text-white relative">
+      <div className="h-screen overflow-hidden bg-slate-900 text-white relative">
         {/* 맵 배경 — main 영역에 깔린다. Overview 등은 숨김. */}
         {showMap && <AdminMapBackground />}
 
-        {/* 좌측 세로 플로팅 사이드바 */}
-        <div className="absolute top-4 left-4 bottom-4 w-60">
+        {/* 좌측 세로 플로팅 사이드바 — main 콘텐츠 위 (드롭다운/팝오버가 가려지지 않게) */}
+        <div className="absolute top-4 left-4 bottom-4 w-60 z-20">
           <Sidebar />
         </div>
 
-        {/* 상단 가로 플로팅 헤더 — 사이드바 우측부터 시작 */}
-        <div className="absolute top-4 left-[17rem] right-4 h-14">
+        {/* 상단 가로 플로팅 헤더 — 사이드바 우측부터 시작. 헤더 내부 팝오버(헬스 디테일 등)가
+            main 의 텍스트 위에 자연스럽게 떠야 하므로 main(default stacking) 보다 위 z-index. */}
+        <div className="absolute top-4 left-[17rem] right-4 h-14 z-20">
           <Header />
         </div>
 
@@ -137,6 +150,7 @@ function AuthenticatedShell() {
             <Route path="overview" element={<OverviewPage />} />
             <Route path="slots" element={<SlotsPage />} />
             <Route path="records" element={<RecordsPage />} />
+            <Route path="reports" element={<ReportsPage />} />
             <Route path="robots" element={<RobotsPage />} />
             <Route path="robots/:robotId" element={<RobotDetailPage />} />
             <Route path="emergency" element={<EmergencyPage />} />
