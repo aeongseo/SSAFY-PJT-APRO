@@ -54,18 +54,27 @@ class KinematicAttachNode(Node):
         super().__init__('kinematic_attach_node')
 
         self.declare_parameter('world_name', 'parking')
+        # 단일 차량 (역호환) — car_name 만 주면 단일 attach.
         self.declare_parameter('car_name', 'car')
+        # 다수 차량 — car_names + 각 알려진 spawn 좌표 (x,y) 리스트로 매칭.
+        #   parallel list: car_names[i] 의 위치 = (car_positions_x[i], car_positions_y[i])
+        self.declare_parameter('car_names', [''])
+        self.declare_parameter('car_positions_x', [0.0])
+        self.declare_parameter('car_positions_y', [0.0])
+        self.declare_parameter('attach_max_distance', 0.5)  # 페어 ~ 차량 거리 임계 (m)
         self.declare_parameter('z_offset', 0.20)
-        self.declare_parameter('update_rate', 60.0)  # 60Hz 로 lag 최소화
+        self.declare_parameter('update_rate', 60.0)
         self.declare_parameter('leader_pose_topic', '/robot1/amcl_pose')
         self.declare_parameter('follower_pose_topic', '/robot2/amcl_pose')
         self.declare_parameter('lift_cmd_topic', '/lift_cmd')
-        # LIFT 명령 → 실제 attach 까지 지연 (그리퍼 swing 모션 완료 대기).
-        # 그리퍼 P-gain 100, π/2 swing → 약 0.6~1.0s. 안전마진 포함 1.5s.
         self.declare_parameter('attach_delay_sec', 1.5)
 
         self.world_name = self.get_parameter('world_name').value
-        self.car_name = self.get_parameter('car_name').value
+        single_name = self.get_parameter('car_name').value
+        names = list(self.get_parameter('car_names').value)
+        xs = list(self.get_parameter('car_positions_x').value)
+        ys = list(self.get_parameter('car_positions_y').value)
+        self.attach_max_distance = self.get_parameter('attach_max_distance').value
         self.z_offset = self.get_parameter('z_offset').value
         rate = self.get_parameter('update_rate').value
         leader_topic = self.get_parameter('leader_pose_topic').value
@@ -73,8 +82,21 @@ class KinematicAttachNode(Node):
         cmd_topic = self.get_parameter('lift_cmd_topic').value
         self.attach_delay = self.get_parameter('attach_delay_sec').value
 
-        self.attached = False
-        self.pending_attach_until = None  # LIFT 받으면 (now + attach_delay) 저장
+        # 차량 목록 빌드: car_names 가 비어있으면 single car_name 사용 (역호환).
+        # car_positions 는 spawn 시 알려진 (x,y). attach 후엔 페어 위치로 업데이트.
+        self.cars = {}   # name -> [x, y] (mutable, attach 후 갱신)
+        if names and names[0]:
+            for i, name in enumerate(names):
+                if not name:
+                    continue
+                x = xs[i] if i < len(xs) else 0.0
+                y = ys[i] if i < len(ys) else 0.0
+                self.cars[name] = [x, y]
+        else:
+            self.cars[single_name] = [0.0, 0.0]
+
+        self.attached_car = None  # 현재 attach 된 차량 name
+        self.pending_attach_until = None
         self.leader_pose = None
         self.follower_pose = None
 
@@ -107,7 +129,7 @@ class KinematicAttachNode(Node):
 
         self.get_logger().info(
             f'kinematic_attach_node ready (rate={rate}Hz, world={self.world_name}, '
-            f'car={self.car_name}, gz_transport={GZ_TRANSPORT_AVAILABLE})'
+            f'cars={list(self.cars.keys())}, gz_transport={GZ_TRANSPORT_AVAILABLE})'
         )
 
     def _on_leader_pose(self, msg):
@@ -123,17 +145,39 @@ class KinematicAttachNode(Node):
     def _on_cmd(self, msg: Bool):
         # VDA5050 호환: True=lift(attach), False=lower(detach)
         if msg.data:
-            if not self.attached and self.pending_attach_until is None:
+            if self.attached_car is None and self.pending_attach_until is None:
                 now = self.get_clock().now().nanoseconds / 1e9
                 self.pending_attach_until = now + self.attach_delay
                 self.get_logger().info(
                     f'LIFT 명령 수신 — 그리퍼 닫힘 대기 ({self.attach_delay:.1f}s 후 attach)'
                 )
         else:
-            if self.attached:
-                self.attached = False
+            if self.attached_car is not None:
+                # 차량 마지막 위치를 cars 맵에 갱신 (다음 attach 후보로)
+                if self.leader_pose and self.follower_pose:
+                    cx = (self.leader_pose[0] + self.follower_pose[0]) / 2
+                    cy = (self.leader_pose[1] + self.follower_pose[1]) / 2
+                    self.cars[self.attached_car] = [cx, cy]
+                self.get_logger().info(
+                    f'LOWER — 차량 detach ({self.attached_car} 현재 위치에 남음)'
+                )
+                self.attached_car = None
                 self.pending_attach_until = None
-                self.get_logger().info('LOWER — 차량 detach (현재 위치에 남음)')
+
+    def _find_closest_car(self):
+        """페어 midpoint 와 가장 가까운 차량 name 반환 (임계 이내)."""
+        if not (self.leader_pose and self.follower_pose):
+            return None
+        cx = (self.leader_pose[0] + self.follower_pose[0]) / 2
+        cy = (self.leader_pose[1] + self.follower_pose[1]) / 2
+        best_name = None
+        best_d2 = self.attach_max_distance * self.attach_max_distance
+        for name, (x, y) in self.cars.items():
+            d2 = (x - cx) ** 2 + (y - cy) ** 2
+            if d2 < best_d2:
+                best_d2 = d2
+                best_name = name
+        return best_name
 
     def _pair_center(self):
         if self.leader_pose and self.follower_pose:
@@ -151,28 +195,37 @@ class KinematicAttachNode(Node):
         return None
 
     def _tick(self):
-        # 1) 대기 중인 LIFT — 지연 끝나면 attach 활성화
-        if self.pending_attach_until is not None and not self.attached:
+        # 1) 대기 중인 LIFT — 지연 끝나면 가장 가까운 차량 선택해서 attach
+        if self.pending_attach_until is not None and self.attached_car is None:
             now = self.get_clock().now().nanoseconds / 1e9
             if now >= self.pending_attach_until:
-                self.attached = True
-                self.pending_attach_until = None
-                self.get_logger().info('ATTACH 완료 — 차량 페어와 동기 운반 시작')
+                target = self._find_closest_car()
+                if target is None:
+                    self.get_logger().warn(
+                        f'LIFT 무시 — 페어 근처 차량 없음 (임계 {self.attach_max_distance}m)'
+                    )
+                    self.pending_attach_until = None
+                else:
+                    self.attached_car = target
+                    self.pending_attach_until = None
+                    self.get_logger().info(
+                        f'ATTACH 완료 — 차량 [{target}] 페어와 동기 운반 시작'
+                    )
 
-        if not self.attached:
+        if self.attached_car is None:
             return
         center = self._pair_center()
         if center is None:
             return
         x, y, yaw = center
-        self._set_car_pose(x, y, yaw)
+        self._set_car_pose(self.attached_car, x, y, yaw)
 
-    def _set_car_pose(self, x, y, yaw):
+    def _set_car_pose(self, car_name, x, y, yaw):
         _, _, qz, qw = _yaw_to_quat(yaw)
         if self.gz_node is not None:
             # gz.transport 직접 호출 (빠름)
             req = GzPose()
-            req.name = self.car_name
+            req.name = car_name
             req.position.x = float(x)
             req.position.y = float(y)
             req.position.z = float(self.z_offset)
@@ -190,7 +243,7 @@ class KinematicAttachNode(Node):
         else:
             # subprocess fallback (느림)
             req = (
-                f'name: "{self.car_name}", '
+                f'name: "{car_name}", '
                 f'position: {{x: {x:.4f}, y: {y:.4f}, z: {self.z_offset:.4f}}}, '
                 f'orientation: {{x: 0, y: 0, z: {qz:.6f}, w: {qw:.6f}}}'
             )

@@ -14,6 +14,7 @@ PairRole 은 시뮬 시작 시 자동 발행 (auto_publish_on_start=true) → �
 """
 import math
 import os
+import random
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
@@ -144,7 +145,21 @@ def generate_launch_description():
     pkg_ros_gz_sim = get_package_share_directory('ros_gz_sim')
 
     world_path = os.path.join(pkg_apro_sim, 'worlds', 'parking_full.sdf')
-    car_path = os.path.join(pkg_apro_sim, 'worlds', 'car.sdf')
+    car_path = os.path.join(pkg_apro_sim, 'worlds', 'car.sdf')   # entry slot — Ioniq 5
+    # 사전 주차 차량용 SDF 후보 (entry 차량과 다른 모델 3종)
+    parked_sdfs = [
+        os.path.join(pkg_apro_sim, 'worlds', 'car_ev6.sdf'),
+        os.path.join(pkg_apro_sim, 'worlds', 'car_gv70.sdf'),
+        os.path.join(pkg_apro_sim, 'worlds', 'car_model3.sdf'),
+    ]
+    # 사전 주차 위치 (parking lot 슬롯 좌표 중 일부, entry/standby/exit path 와 안 겹침)
+    parked_positions = [
+        ('car_p1', -0.875,  1.75),
+        ('car_p2',  0.875,  1.75),
+        ('car_p3',  1.575, -0.875),
+        ('car_p4', -2.075, -2.6),
+        ('car_p5',  1.575, -2.6),
+    ]
     xacro_path = os.path.join(pkg_apro_sim, 'urdf', 'robot.urdf.xacro')
     bridge_config = os.path.join(pkg_apro_sim, 'config', 'bridge_pair.yaml')
 
@@ -185,6 +200,24 @@ def generate_launch_description():
         ],
         output='screen',
     )
+
+    # 사전 주차 차량 spawn (5대, 랜덤 모델)
+    parked_spawn_nodes = []
+    for name, px, py in parked_positions:
+        sdf = random.choice(parked_sdfs)
+        parked_spawn_nodes.append(Node(
+            package='ros_gz_sim', executable='create', name=f'spawn_{name}',
+            arguments=[
+                '-file', sdf, '-name', name,
+                '-x', str(px), '-y', str(py), '-z', '0.20',
+            ],
+            output='screen',
+        ))
+
+    # kinematic_attach 에 전달할 차량 리스트 (entry car + 사전 주차)
+    all_car_names = ['car'] + [name for name, _, _ in parked_positions]
+    all_car_xs = [car_x] + [px for _, px, _ in parked_positions]
+    all_car_ys = [car_y] + [py for _, _, py in parked_positions]
 
     rsp1 = _rsp('robot1', robot1_description)
     rsp2 = _rsp('robot2', robot2_description)
@@ -266,7 +299,10 @@ def generate_launch_description():
         name='kinematic_attach_node', output='screen',
         parameters=[{
             'world_name': 'parking',
-            'car_name': 'car',
+            'car_names': all_car_names,
+            'car_positions_x': all_car_xs,
+            'car_positions_y': all_car_ys,
+            'attach_max_distance': 0.5,
             'z_offset': 0.20,
             'update_rate': 20.0,
             'leader_pose_topic': '/robot1/amcl_pose',
@@ -295,7 +331,7 @@ def generate_launch_description():
         gz_sim,
         bridge,
         rsp1, rsp2,
-        TimerAction(period=5.0, actions=[spawn_car]),
+        TimerAction(period=5.0, actions=[spawn_car] + parked_spawn_nodes),
         TimerAction(period=6.0, actions=[spawn_robot2]),
         TimerAction(period=8.0, actions=[spawn_robot1]),
         # 측위 + 컨트롤러 + 보조 노드들 (spawn 안정 후)
