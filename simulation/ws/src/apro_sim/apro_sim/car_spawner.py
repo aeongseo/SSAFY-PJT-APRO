@@ -2,15 +2,16 @@
 
 흐름:
 1. 시뮬 시작 시 builder.py 와 동일한 slot 좌표 계산
-2. 제외 apriltag (skip_apriltag_ids) 빼고 전체 슬롯에 차량 spawn
-3. 특정 슬롯 (apriltag=33, =P3-6) 은 Ioniq 5 강제, 나머지는 랜덤 (EV6/GV70/Model3)
-4. spawn 결과 → /cars/registry 토픽 (JSON, latched) 발행
-   → kinematic_attach 가 subscribe 해서 차량 목록 동적 갱신
+2. 지정된 apriltag IDs 에만 차량 spawn (allowlist)
+3. apriltag 33 (=P3-6) 은 Ioniq 5 강제, 나머지는 랜덤
+4. 모든 사전 주차 차량은 yaw=π/2 로 spawn (Y 축 정렬, 슬롯 방향)
+5. spawn 결과 → /cars/registry 토픽 (JSON, latched) 발행
 
-skip 기본값: apriltag 14, 29, 47 (= P1-5, P3-2, P4-6)
-Ioniq 강제: apriltag 33 (= P3-6)
+기본 allowlist: apriltag 1, 7, 15, 26, 27, 33 (총 6 슬롯)
+Ioniq 강제: apriltag 33
 """
 import json
+import math
 import os
 import random
 import subprocess
@@ -71,16 +72,21 @@ class CarSpawnerNode(Node):
         super().__init__('car_spawner')
 
         self.declare_parameter('world_name', 'parking')
-        self.declare_parameter('sdf_dir', '')   # share/apro_sim/worlds
+        self.declare_parameter('sdf_dir', '')
+        # 랜덤 선택용 SDF (Ioniq 5 + 작은 모델 1종) — texture 안정성 우선
         self.declare_parameter(
             'random_sdfs',
-            ['car_ev6.sdf', 'car_gv70.sdf', 'car_model3.sdf'],
+            ['car.sdf', 'car_model3.sdf'],
         )
         self.declare_parameter('ioniq_sdf', 'car.sdf')
-        # 제외 apriltag IDs (이 슬롯엔 차량 X)
-        self.declare_parameter('skip_apriltag_ids', [14, 29, 47])
-        # Ioniq 강제 apriltag IDs (Ioniq 5 spawn)
+        # 사전 주차 차량 spawn 대상 apriltag IDs (allowlist)
+        self.declare_parameter(
+            'allowed_apriltag_ids', [1, 7, 15, 26, 27, 33],
+        )
+        # Ioniq 강제 apriltag IDs
         self.declare_parameter('ioniq_apriltag_ids', [33])
+        # 사전 주차 차량 spawn yaw (Y 축 정렬, π/2). entry car 는 X 정렬 별도 spawn 됨.
+        self.declare_parameter('parked_yaw', math.pi / 2.0)
         self.declare_parameter('z_spawn', 0.20)
         self.declare_parameter('startup_delay_sec', 10.0)
 
@@ -88,8 +94,9 @@ class CarSpawnerNode(Node):
         self.sdf_dir = self.get_parameter('sdf_dir').value
         self.random_sdfs = list(self.get_parameter('random_sdfs').value)
         self.ioniq_sdf = self.get_parameter('ioniq_sdf').value
-        self.skip_ids = set(self.get_parameter('skip_apriltag_ids').value)
+        self.allowed_ids = set(self.get_parameter('allowed_apriltag_ids').value)
         self.ioniq_ids = set(self.get_parameter('ioniq_apriltag_ids').value)
+        self.parked_yaw = self.get_parameter('parked_yaw').value
         self.z_spawn = self.get_parameter('z_spawn').value
         startup_delay = self.get_parameter('startup_delay_sec').value
 
@@ -108,19 +115,18 @@ class CarSpawnerNode(Node):
         self.timer = self.create_timer(startup_delay, self._run_once)
         self.get_logger().info(
             f'car_spawner ready — startup delay {startup_delay}s, '
-            f'skip={sorted(self.skip_ids)}, ioniq={sorted(self.ioniq_ids)}'
+            f'allowed={sorted(self.allowed_ids)}, ioniq={sorted(self.ioniq_ids)}, '
+            f'yaw={self.parked_yaw:.3f}'
         )
 
     def _run_once(self):
         self.timer.cancel()
         y_map = _row_y_map()
         for row in ('P1', 'P2', 'P3', 'P4'):
-            for col in range(1, PARKING_COLS + 1):   # 1..7
+            for col in range(1, PARKING_COLS + 1):
                 slot_code = f'{row}-{col}'
                 tag = SLOT_TO_APRILTAG.get(slot_code)
-                if tag is None:
-                    continue
-                if tag in self.skip_ids:
+                if tag is None or tag not in self.allowed_ids:
                     continue
                 x = _slot_x(col - 1)
                 y = y_map[row]
@@ -128,17 +134,17 @@ class CarSpawnerNode(Node):
                     sdf = self.ioniq_sdf
                 else:
                     sdf = random.choice(self.random_sdfs)
-                name = f'car_{row}_{col}'   # car_P3_6
-                ok = self._spawn_car(sdf, name, x, y)
+                name = f'car_{row}_{col}'
+                ok = self._spawn_car(sdf, name, x, y, self.parked_yaw)
                 if ok:
                     self.spawned.append({'name': name, 'x': x, 'y': y})
                     self.get_logger().info(
-                        f'spawn {name} ({sdf}, tag={tag}) at ({x:.3f}, {y:.3f})'
+                        f'spawn {name} ({sdf}, tag={tag}) at ({x:.3f}, {y:.3f}) yaw={self.parked_yaw:.3f}'
                     )
 
         self._publish_registry()
 
-    def _spawn_car(self, sdf_filename: str, name: str, x: float, y: float) -> bool:
+    def _spawn_car(self, sdf_filename: str, name: str, x: float, y: float, yaw: float = 0.0) -> bool:
         sdf_path = os.path.join(self.sdf_dir, sdf_filename)
         if not os.path.exists(sdf_path):
             self.get_logger().error(f'SDF not found: {sdf_path}')
@@ -148,6 +154,7 @@ class CarSpawnerNode(Node):
             '-file', sdf_path,
             '-name', name,
             '-x', str(x), '-y', str(y), '-z', str(self.z_spawn),
+            '-Y', str(yaw),
         ]
         try:
             result = subprocess.run(
