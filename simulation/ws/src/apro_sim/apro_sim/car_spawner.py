@@ -140,18 +140,26 @@ class CarSpawnerNode(Node):
         self._publish_registry()
 
     def _fetch_parked_records(self) -> list[dict]:
-        """BE 의 주차 중 record 목록 조회.
+        """BE 에서 슬롯에 실재하는 차량 record 조회.
 
-        /api/v1/parking/records?status=parked
-        응답: {records: [{id, license_plate, parking_status, slot_code, ...}], ...}
+        - parked: 정상 주차 중
+        - retrieve_requested: 출차 요청 들어왔으나 아직 슬롯에 있음
+        둘 다 슬롯에 차량 있음 → 시뮬 spawn 대상.
         """
-        url = f'{self.be_base}/api/v1/parking/records?status=parked'
-        with urllib.request.urlopen(url, timeout=5.0) as resp:
-            data = json.loads(resp.read().decode('utf-8'))
-        # 응답 구조: dict with 'records' key or just list
-        if isinstance(data, dict):
-            return data.get('records') or data.get('items') or []
-        return data
+        records = []
+        for status in ('parked', 'retrieve_requested'):
+            url = f'{self.be_base}/api/v1/parking/records?status={status}'
+            try:
+                with urllib.request.urlopen(url, timeout=5.0) as resp:
+                    data = json.loads(resp.read().decode('utf-8'))
+                if isinstance(data, dict):
+                    items = data.get('records') or data.get('items') or []
+                else:
+                    items = data
+                records.extend(items)
+            except Exception as e:
+                self.get_logger().warn(f'fetch {status} 실패: {e}')
+        return records
 
     def _spawn_car(self, sdf_filename: str, name: str, x: float, y: float) -> bool:
         """Gazebo gz service 로 차량 spawn."""
