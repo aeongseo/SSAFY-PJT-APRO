@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 
 import { useAuth } from '@/hooks/useAuth';
+import { useEmergencyNotifications } from '@/hooks/useEmergencyNotifications';
 import { useParkingStatusStream } from '@/hooks/useParkingStatusStream';
 import { WS_AUTH_FAILURE_EVENT } from '@/hooks/useWebSocket';
 import { cn } from '@/lib/utils';
@@ -87,6 +88,8 @@ function AuthenticatedShell() {
   // 어드민 진입 시 /ws/parking/status 를 전역 구독해 슬롯·기록 캐시를 자동 무효화한다.
   // 모든 하위 페이지(개요/슬롯/기록/...)가 같은 이벤트로 갱신되도록 레이아웃 레벨에 둔다.
   useParkingStatusStream();
+  // 새 긴급 로그 발생 시 어느 페이지에 있든 toast 알림.
+  useEmergencyNotifications();
   const location = useLocation();
   const navigate = useNavigate();
   const { logout } = useAuth();
