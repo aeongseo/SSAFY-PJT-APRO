@@ -144,7 +144,8 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
     # lower 태스크 완료 시 발생하는 슬롯 상태 전이 broadcast 정보.
     # _mark_task_done 안의 _apply_parking_lower_transition 이 트랜잭션에서 채운다.
     slot_emit: tuple[int, str, str, int] | None = None
-    status_change: tuple[int, str] | None = None
+    # leader 변경 시 follower 까지 함께 갱신될 수 있어 리스트로 받는다.
+    status_changes: list[tuple[int, str]] = []
     location_inserted: tuple[int, float, float, float] | None = None
     # 이번 메시지에서 새로 발생/해제된 emergency 정보.
     # 트랜잭션 중에는 정보만 수집하고, commit 성공 후 후속 처리(태스크 중단/재할당/복귀)를 실행한다.
@@ -153,11 +154,11 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
     # commit 후 release_path() 와 영향 로봇 재할당 단계에서 사용한다.
     cancelled_task_snapshots: list[dict] = []
     try:
-        status_change = _update_robot_status(db, robot_code, robot_status)
+        status_changes = _update_robot_status(db, robot_code, robot_status)
 
         # 상태가 실제로 변경됐다면 시계열 로그에도 한 행 적재 (배치 insert 누적).
-        if status_change is not None:
-            sc_robot_id, sc_status = status_change
+        # follower 미러링이 발생했으면 페어 양쪽 각각에 대해 한 행씩 남긴다.
+        for sc_robot_id, sc_status in status_changes:
             insert_status_log(
                 db,
                 robot_id=sc_robot_id,
@@ -216,8 +217,7 @@ def handle_state_message(app, robot_code: str, raw_payload: bytes) -> None:
         rid, lx, ly, lh = location_inserted
         emit_location_update_threadsafe(app, rid, lx, ly, lh, msg_timestamp)
 
-    if status_change is not None:
-        rid, new_status = status_change
+    for rid, new_status in status_changes:
         emit_robot_status_changed_threadsafe(app, rid, new_status, current_task_id)
 
     # lower 태스크 완료로 인한 슬롯 상태 전이 broadcast.
@@ -441,34 +441,62 @@ def _insert_location_log(
     return (robot.id, pos_x, pos_y, heading)
 
 
-def _update_robot_status(db, robot_code: str, robot_status: str | None) -> tuple[int, str] | None:
+def _update_robot_status(db, robot_code: str, robot_status: str | None) -> list[tuple[int, str]]:
     """
     robotStatus 값을 robot 테이블에 반영한다.
 
     - 알 수 없는 status 값은 무시한다 (DB Enum 위반 방지).
     - 현재 값과 동일하면 UPDATE를 건너뛴다 (불필요한 쓰기 제거).
+    - follower 페어 미러링:
+        펌웨어 구조상 follower 는 자기 state machine 이 없어 mqtt_bridge 가 robotStatus="idle"
+        만 계속 발행한다 (시뮬·실로봇 공통). 따라서 follower 가 보낸 status 는 무시하고,
+        leader status 가 변할 때 같은 트랜잭션에서 페어 follower 도 동일 값으로 갱신해
+        FE 마커가 leader 와 함께 색이 바뀌도록 한다.
 
     Returns:
-        실제로 status 가 변경된 경우 (robot_id, new_status). 그 외 None.
+        이번 호출로 status 가 실제 변경된 (robot_id, new_status) 리스트.
+        leader+follower 둘 다 바뀌면 2개, 안 바뀌면 빈 리스트.
     """
     if robot_status not in _VALID_ROBOT_STATUSES:
         # 로봇이 알 수 없는 상태를 보내면 경고만 남기고 DB는 건드리지 않는다.
         logger.warning("[state] 알 수 없는 robotStatus=%s | robot=%s", robot_status, robot_code)
-        return None
+        return []
 
     robot = db.query(Robot).filter(Robot.robot_code == robot_code).first()
     if robot is None:
         logger.warning("[state] 미등록 로봇 | robot_code=%s", robot_code)
-        return None
+        return []
 
-    if robot.status == robot_status:
-        # 이미 동일한 상태이면 UPDATE 불필요
-        return None
+    # follower 가 직접 보낸 status 는 신뢰하지 않는다 (위 docstring 참고).
+    # leader 가 다음 state 메시지에서 페어 양쪽을 같이 갱신하므로 무시해도 안전.
+    if robot.robot_role == "follower":
+        logger.debug(
+            "[state] follower 자체 status 무시 | robot=%s reported=%s",
+            robot_code, robot_status,
+        )
+        return []
 
-    old_status = robot.status
-    robot.status = robot_status
-    logger.info("[state] robot.status 업데이트 | robot=%s %s→%s", robot_code, old_status, robot_status)
-    return (robot.id, robot_status)
+    changes: list[tuple[int, str]] = []
+
+    if robot.status != robot_status:
+        old_status = robot.status
+        robot.status = robot_status
+        logger.info("[state] robot.status 업데이트 | robot=%s %s→%s", robot_code, old_status, robot_status)
+        changes.append((robot.id, robot_status))
+
+    # leader 변경분을 페어 follower 에도 미러링.
+    # robot.pair 는 자기참조 relationship — pair_id 가 NULL 이면 None.
+    pair = robot.pair
+    if pair is not None and pair.status != robot_status:
+        old_pair_status = pair.status
+        pair.status = robot_status
+        logger.info(
+            "[state] follower mirror | robot=%s(leader) → robot=%s(follower) %s→%s",
+            robot_code, pair.robot_code, old_pair_status, robot_status,
+        )
+        changes.append((pair.id, robot_status))
+
+    return changes
 
 
 def _extract_task_id_from_references(error_references: list[dict] | None) -> int | None:
