@@ -50,6 +50,13 @@
   <xacro:property name="body_height" value="0.05"/>
   <xacro:property name="body_mass" value="2.0"/>
   <xacro:property name="plate_thickness" value="0.008"/>
+  <!--
+    body z offset: 사양 v6.1 의 하부 공간 (12cm @ 실측, 1:3 환산 4cm).
+    base_link 은 휠 중심 (wheel_radius) 에 유지, 모든 body visual / 그리퍼 / LiDAR 만 +0.025m 들어올림.
+    → body bottom = wheel center 라인 → 휠 상단이 body 옆으로 노출 (사진 매칭).
+    휠 joint origin z=0 그대로 → 접지 유지.
+  -->
+  <xacro:property name="body_z_offset" value="0.025"/>
 
   <!-- 휠 명세 (작은 휠로 차량 하단 통과) -->
   <xacro:property name="wheel_radius" value="0.04"/>
@@ -69,7 +76,8 @@
   <!-- v6.1 사양 매칭: 같은 측면 두 암 pivot 간격 좁힘 (±0.06 → ±0.03) -->
   <xacro:property name="gripper_pivot_x" value="0.03"/>
   <xacro:property name="gripper_pivot_y" value="0.11"/>
-  <xacro:property name="gripper_pivot_z" value="-0.018"/>
+  <!-- body_z_offset 만큼 함께 들어올림 (하판 부근 위치 유지) -->
+  <xacro:property name="gripper_pivot_z" value="${-0.018 + 0.025}"/>
 
   <!--
     base_footprint: 바닥 z=0 기준 표준 frame
@@ -80,7 +88,7 @@
   <link name="base_link">
     <!-- 상판 (top plate) — 그리퍼를 위에서 덮음 -->
     <visual name="top_plate">
-      <origin xyz="0 0 ${body_height/2 - plate_thickness/2}" rpy="0 0 0"/>
+      <origin xyz="0 0 ${body_height/2 - plate_thickness/2 + body_z_offset}" rpy="0 0 0"/>
       <geometry>
         <box size="${body_length} ${body_width} ${plate_thickness}"/>
       </geometry>
@@ -88,7 +96,7 @@
     </visual>
     <!-- 하판 (bottom plate) — 그리퍼 + 서보 mount -->
     <visual name="bottom_plate">
-      <origin xyz="0 0 ${-body_height/2 + plate_thickness/2}" rpy="0 0 0"/>
+      <origin xyz="0 0 ${-body_height/2 + plate_thickness/2 + body_z_offset}" rpy="0 0 0"/>
       <geometry>
         <box size="${body_length} ${body_width} ${plate_thickness}"/>
       </geometry>
@@ -96,28 +104,28 @@
     </visual>
     <!-- 4 모서리 기둥 (상/하판 연결, 옆에서 보이는 골조) -->
     <visual name="pillar_fl">
-      <origin xyz="${body_length/2 - 0.01} ${body_width/2 - 0.01} 0" rpy="0 0 0"/>
+      <origin xyz="${body_length/2 - 0.01} ${body_width/2 - 0.01} ${body_z_offset}" rpy="0 0 0"/>
       <geometry><box size="0.02 0.02 ${body_height}"/></geometry>
       <material name="apro_body"/>
     </visual>
     <visual name="pillar_fr">
-      <origin xyz="${body_length/2 - 0.01} ${-body_width/2 + 0.01} 0" rpy="0 0 0"/>
+      <origin xyz="${body_length/2 - 0.01} ${-body_width/2 + 0.01} ${body_z_offset}" rpy="0 0 0"/>
       <geometry><box size="0.02 0.02 ${body_height}"/></geometry>
       <material name="apro_body"/>
     </visual>
     <visual name="pillar_bl">
-      <origin xyz="${-body_length/2 + 0.01} ${body_width/2 - 0.01} 0" rpy="0 0 0"/>
+      <origin xyz="${-body_length/2 + 0.01} ${body_width/2 - 0.01} ${body_z_offset}" rpy="0 0 0"/>
       <geometry><box size="0.02 0.02 ${body_height}"/></geometry>
       <material name="apro_body"/>
     </visual>
     <visual name="pillar_br">
-      <origin xyz="${-body_length/2 + 0.01} ${-body_width/2 + 0.01} 0" rpy="0 0 0"/>
+      <origin xyz="${-body_length/2 + 0.01} ${-body_width/2 + 0.01} ${body_z_offset}" rpy="0 0 0"/>
       <geometry><box size="0.02 0.02 ${body_height}"/></geometry>
       <material name="apro_body"/>
     </visual>
-    <!-- collision: 단순 박스 -->
+    <!-- collision: 단순 박스 (들어올림 동일 적용) -->
     <collision>
-      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <origin xyz="0 0 ${body_z_offset}" rpy="0 0 0"/>
       <geometry>
         <box size="${body_length} ${body_width} ${body_height}"/>
       </geometry>
@@ -146,7 +154,7 @@
   <joint name="front_marker_joint" type="fixed">
     <parent link="base_link"/>
     <child link="front_marker_link"/>
-    <origin xyz="${body_length/2 - 0.01} 0 ${body_height/2 + 0.005}" rpy="0 0 0"/>
+    <origin xyz="${body_length/2 - 0.01} 0 ${body_height/2 + 0.005 + body_z_offset}" rpy="0 0 0"/>
   </joint>
 
   <!--
@@ -165,7 +173,7 @@
   <joint name="lidar_joint" type="fixed">
     <parent link="base_link"/>
     <child link="lidar_link"/>
-    <origin xyz="0 0 ${body_height/2 + 0.0125}" rpy="0 0 0"/>
+    <origin xyz="0 0 ${body_height/2 + 0.0125 + body_z_offset}" rpy="0 0 0"/>
   </joint>
 
   <!-- 4륜 메카넘 -->

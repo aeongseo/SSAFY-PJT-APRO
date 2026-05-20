@@ -33,12 +33,17 @@
   <xacro:property name="servo_body_y" value="0.03"/>
   <xacro:property name="servo_body_z" value="0.035"/>
 
+  <!--
+    서보 기둥 visual — STL mesh (서보기둥2최종.stl).
+    STL 원본 bbox 23.5×10×15mm. scale 0.0025 로 약 60×25×37mm 로 맞춤 (이전 box 와 유사).
+    body_z_offset 만큼 함께 들어올림 (하판 위 mount 위치 유지).
+  -->
   <xacro:macro name="apro_servo_body" params="side side_y">
     <link name="${side}_servo_body_link">
       <visual>
         <origin xyz="0 0 0" rpy="0 0 0"/>
         <geometry>
-          <box size="${servo_body_x} ${servo_body_y} ${servo_body_z}"/>
+          <mesh filename="../meshes/servo_pillar.stl" scale="0.0025 0.0025 0.0025"/>
         </geometry>
         <material name="apro_body"/>
       </visual>
@@ -46,7 +51,7 @@
     <joint name="${side}_servo_body_joint" type="fixed">
       <parent link="base_link"/>
       <child link="${side}_servo_body_link"/>
-      <origin xyz="0 ${side_y} 0" rpy="0 0 0"/>
+      <origin xyz="0 ${side_y} 0.025" rpy="0 0 0"/>
     </joint>
   </xacro:macro>
 
