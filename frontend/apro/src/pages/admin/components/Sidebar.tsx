@@ -1,4 +1,4 @@
-import { AlertTriangle, BarChart3, Bot, ClipboardList, Map, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, BarChart3, Bot, ClipboardList, LineChart, Map, type LucideIcon } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 
 import { useEmergencyLogs } from '@/api/emergency';
@@ -17,6 +17,7 @@ const MENU_ITEMS: MenuItem[] = [
   { to: '/admin/slots', label: '슬롯 맵', icon: Map },
   { to: '/admin/records', label: '주차 기록', icon: ClipboardList },
   { to: '/admin/robots', label: '로봇', icon: Bot },
+  { to: '/admin/reports', label: '리포트', icon: LineChart },
   { to: '/admin/emergency', label: '긴급 로그', icon: AlertTriangle, badge: 'emergency' },
 ];
 
