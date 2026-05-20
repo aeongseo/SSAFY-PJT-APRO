@@ -2,8 +2,8 @@
 <sdf version="1.10">
   <!--
     Kia EV6 (lowpoly .glb mesh).
-    사전 주차 차량용 — 모델 이름은 spawn 시 ros_gz_sim create -name 로 override.
-    scale 0.150 — Ioniq 5 와 동일 (~0.70m 길이).
+    자연 bbox 191.66 (long axis, cm 추정) → 0.70m 위해 scale 0.00365.
+    long axis = Y (mesh 본래), Ioniq5 와 다름 → rpy 보정 별도 (육안 확인 후).
   -->
   <model name="car_ev6">
     <static>true</static>
@@ -25,7 +25,7 @@
         <geometry>
           <mesh>
             <uri>../meshes/ev6.glb</uri>
-            <scale>0.150 0.150 0.150</scale>
+            <scale>0.00365 0.00365 0.00365</scale>
           </mesh>
         </geometry>
       </visual>
