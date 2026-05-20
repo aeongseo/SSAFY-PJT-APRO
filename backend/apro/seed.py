@@ -8,9 +8,10 @@
   1. apriltag             — 주차장 노드 좌표
   2. robot                — 로봇 2대 (robot1 ↔ robot2 상호 페어)
   3. parking_slot         — 주차 슬롯 (P1~P4, 각 PARKING_COLS 칸)
-  4. parking_record       — 입출차 기록 (unassigned/assigned/parked/retrieve_requested/retrieved)
-  5. robot_task           — 로봇 태스크 (done/cancelled 이력 + 진행 중 없음)
-  6. emergency_log        — 긴급 로그 (resolved 2건 + 미해결 2건)
+  4. parking_record       — 한달치 입출차 기록(시간대별 분포) + 현재 점유 상태
+                           (apriltag 1/7/15/26/27/33 노드 슬롯만 parked, 그 외 모두 available)
+  5. robot_task           — parking_record 와 연동된 done 태스크 + cancelled 1건
+  6. emergency_log        — 한달치 긴급 로그 (전부 resolved)
   7. robot_location_log   — 로봇별 최신 위치 1건 (TimescaleDB hypertable)
 
 실행:
@@ -21,6 +22,7 @@
 """
 
 import logging
+import random
 from datetime import datetime, timedelta, timezone
 
 logger = logging.getLogger(__name__)
@@ -147,77 +149,166 @@ def _seed_parking_slots(db) -> None:
 
 # ── 4) parking_record ─────────────────────────────────────────────────────────
 
-def _seed_parking_records(db) -> None:
-    """주차 기록을 모든 parking_status 단계별로 1건씩 삽입.
+# 현재 점유 중이어야 할 슬롯 (apriltag node id 기준) — 그 외는 모두 available.
+# C=7 풀맵 매핑: 1→P1-7, 7→P2-7, 15→P1-6, 26→P2-5, 27→P2-6, 33→P3-6.
+OCCUPIED_SLOT_NODE_IDS: set[int] = {1, 7, 15, 26, 27, 33}
 
-    동시에 해당 슬롯의 상태도 일관되게 갱신한다:
-      - assigned             → slot.status = reserved
-      - parked               → slot.status = occupied
-      - retrieve_requested   → slot.status = occupied (아직 빠지지 않음)
-      - retrieved            → slot.status = available (이미 빠짐, exit_time 채움)
+# 시간대별 입차 가중치 (0~23시). 출근(8~10) / 퇴근(18~20) 피크,
+# 새벽 한산. 시간대별 입출차 분포 그래프를 그릴 때 의미 있는 패턴이 나오도록 설계.
+HOUR_WEIGHTS: list[int] = [
+    1, 1, 1, 1, 1, 2,        # 00~05
+    3, 6, 12, 14, 10, 8,     # 06~11
+    7, 6, 5, 5, 6, 9,        # 12~17
+    13, 14, 11, 7, 4, 2,     # 18~23
+]
+
+PLATE_CONSONANTS = "가나다라마바사아자차카타파하허호"
+
+
+def _make_plate(rng: random.Random, n: int) -> str:
+    # 한국 번호판 양식 흉내 — 시드 데이터 식별용. UNIQUE 제약 없음.
+    return f"{rng.randint(10, 99):02d}{rng.choice(PLATE_CONSONANTS)}{n % 10000:04d}"
+
+
+def _seed_parking_records(db) -> None:
+    """한달치 주차기록 + 현재 점유 상태 일괄 시드.
+
+    설계:
+      - 과거 30일간 retrieved 기록을 시간대 가중치(HOUR_WEIGHTS)에 따라 분산 생성.
+        시간대별 입출차 분포 / 슬롯별 사용 빈도 차트를 의미 있게 만들기 위함.
+      - 현재 점유 슬롯: EMPTY_SLOT_NODE_IDS(14, 29, 47) 를 제외한 모든 슬롯에
+        parked 기록 1건씩 — entry_time 은 최근 1~7일 사이.
+      - 거부된 입차(rejected) 몇 건을 섞어 GET /parking-records 의 필터링 검증.
+      - assigned / retrieve_requested / unassigned 등 진행중 상태는 dispatcher 와
+        상태 일관성 문제를 만들 수 있어 시드 단계에서는 만들지 않는다.
     """
     existing = db.execute(text("SELECT COUNT(*) FROM parking_record")).scalar()
     if existing > 0:
         logger.info(f"  [SKIP] parking_record — 이미 {existing}개 존재")
         return
 
-    # 슬롯 4개를 미리 확보 (P1-1 ~ P1-4 사용).
     slot_rows = db.execute(
-        text(
-            "SELECT id, slot_code FROM parking_slot "
-            "WHERE slot_code IN ('P1-1','P1-2','P1-3','P1-4') "
-            "ORDER BY slot_code"
-        )
+        text("SELECT id, slot_code, apriltag_id FROM parking_slot ORDER BY id")
     ).fetchall()
-    slot_by_code = {row.slot_code: row.id for row in slot_rows}
+    if not slot_rows:
+        logger.warning("  [SKIP] parking_record — parking_slot 비어 있음")
+        return
 
+    occupied_slots = [s for s in slot_rows if s.apriltag_id in OCCUPIED_SLOT_NODE_IDS]
+
+    rng = random.Random(20260520)  # 재실행 결정성
     now = datetime.now(timezone.utc)
+    plate_counter = 0
 
-    # 시간은 entry_time DESC 순으로 보이도록 약간씩 과거로 분산.
-    records = [
-        # (license_plate, slot_id, entry_offset_min, exit_offset_min, entry_status, parking_status)
-        ("11가1111", None,                   -5,   None, "confirmed", "unassigned"),
-        ("22나2222", slot_by_code["P1-1"],  -30,   None, "confirmed", "assigned"),
-        ("33다3333", slot_by_code["P1-2"],  -60,   None, "confirmed", "parked"),
-        ("44라4444", slot_by_code["P1-3"],  -90,   None, "confirmed", "retrieve_requested"),
-        ("55마5555", slot_by_code["P1-4"], -180,    -10, "confirmed", "retrieved"),
-        ("99허9999", None,                  -45,   None, "rejected",  "unassigned"),
-    ]
+    rows: list[dict] = []
 
-    for plate, slot_id, entry_off, exit_off, entry_st, park_st in records:
-        entry_time = now + timedelta(minutes=entry_off)
-        exit_time = (now + timedelta(minutes=exit_off)) if exit_off is not None else None
-        db.execute(
-            text(
-                "INSERT INTO parking_record "
-                "(license_plate, slot_id, entry_time, exit_time, entry_status, parking_status) "
-                "VALUES (:plate, :slot, :entry, :exit, :estatus, :pstatus)"
-            ),
-            {
-                "plate": plate, "slot": slot_id,
-                "entry": entry_time, "exit": exit_time,
-                "estatus": entry_st, "pstatus": park_st,
-            },
+    # 1) 과거 30일치 retrieved 기록 — 일별 15~35건.
+    for day_back in range(30, 0, -1):
+        for _ in range(rng.randint(15, 35)):
+            hour = rng.choices(range(24), weights=HOUR_WEIGHTS, k=1)[0]
+            entry_time = (now - timedelta(days=day_back)).replace(
+                hour=hour,
+                minute=rng.randint(0, 59),
+                second=rng.randint(0, 59),
+                microsecond=0,
+            )
+            # 체류 20분 ~ 8시간 — 짧은 방문 / 장기 주차 모두 포함.
+            duration = timedelta(minutes=rng.randint(20, 480))
+            exit_time = entry_time + duration
+            if exit_time >= now - timedelta(minutes=10):
+                # 출차가 너무 최근이면 현재 점유와 헷갈리므로 잘라낸다.
+                exit_time = now - timedelta(minutes=rng.randint(10, 60))
+                if exit_time <= entry_time:
+                    continue
+            slot = rng.choice(slot_rows)  # 과거에는 EMPTY 슬롯도 사용된 적 있음
+            plate_counter += 1
+            rows.append({
+                "plate": _make_plate(rng, plate_counter),
+                "slot": slot.id,
+                "entry": entry_time,
+                "exit": exit_time,
+                "estatus": "confirmed",
+                "pstatus": "retrieved",
+            })
+
+    # 2) 현재 점유 — OCCUPIED 노드에 해당하는 슬롯에만 parked 1건.
+    for slot in occupied_slots:
+        days_ago = rng.randint(0, 6)
+        hour = rng.choices(range(24), weights=HOUR_WEIGHTS, k=1)[0]
+        entry_time = (now - timedelta(days=days_ago)).replace(
+            hour=hour,
+            minute=rng.randint(0, 59),
+            second=rng.randint(0, 59),
+            microsecond=0,
         )
+        if entry_time > now - timedelta(minutes=15):
+            entry_time = now - timedelta(hours=rng.randint(1, 24))
+        plate_counter += 1
+        rows.append({
+            "plate": _make_plate(rng, plate_counter),
+            "slot": slot.id,
+            "entry": entry_time,
+            "exit": None,
+            "estatus": "confirmed",
+            "pstatus": "parked",
+        })
 
-    # 슬롯 상태 동기화.
-    db.execute(text(
-        "UPDATE parking_slot SET status = 'reserved' WHERE id = :sid"
-    ), {"sid": slot_by_code["P1-1"]})
-    db.execute(text(
-        "UPDATE parking_slot SET status = 'occupied' WHERE id IN (:s1, :s2)"
-    ), {"s1": slot_by_code["P1-2"], "s2": slot_by_code["P1-3"]})
-    # P1-4 는 retrieved 이므로 available 그대로 둔다 (이미 기본값).
+    # 3) 거부된 입차 — 슬롯 없음.
+    for _ in range(6):
+        day_back = rng.randint(0, 29)
+        hour = rng.choices(range(24), weights=HOUR_WEIGHTS, k=1)[0]
+        entry_time = (now - timedelta(days=day_back)).replace(
+            hour=hour, minute=rng.randint(0, 59), second=0, microsecond=0,
+        )
+        plate_counter += 1
+        rows.append({
+            "plate": _make_plate(rng, plate_counter),
+            "slot": None,
+            "entry": entry_time,
+            "exit": None,
+            "estatus": "rejected",
+            "pstatus": "unassigned",
+        })
 
-    logger.info(f"  [OK]   parking_record — {len(records)}건 + 슬롯 상태 동기화")
+    db.execute(
+        text(
+            "INSERT INTO parking_record "
+            "(license_plate, slot_id, entry_time, exit_time, entry_status, parking_status) "
+            "VALUES (:plate, :slot, :entry, :exit, :estatus, :pstatus)"
+        ),
+        rows,
+    )
+
+    # 슬롯 상태 동기화 — OCCUPIED 노드(1, 7, 15, 26, 27, 33) 만 occupied, 나머지는 available 유지.
+    from sqlalchemy import bindparam
+    db.execute(
+        text(
+            "UPDATE parking_slot SET status = 'occupied' "
+            "WHERE apriltag_id IN :nodes"
+        ).bindparams(bindparam("nodes", expanding=True)),
+        {"nodes": list(OCCUPIED_SLOT_NODE_IDS)},
+    )
+
+    parked = sum(1 for r in rows if r["pstatus"] == "parked")
+    retrieved = sum(1 for r in rows if r["pstatus"] == "retrieved")
+    rejected = sum(1 for r in rows if r["estatus"] == "rejected")
+    logger.info(
+        f"  [OK]   parking_record — {len(rows)}건 삽입 "
+        f"(parked={parked}, retrieved={retrieved}, rejected={rejected}) "
+        f"+ 슬롯 상태 동기화 (occupied={len(occupied_slots)}, available={len(slot_rows) - len(occupied_slots)})"
+    )
 
 
 # ── 5) robot_task ─────────────────────────────────────────────────────────────
 
 def _seed_robot_tasks(db) -> None:
-    """과거 태스크 이력 몇 건을 done/cancelled 로 삽입.
+    """parking_record 시드와 연동된 done 태스크를 일괄 삽입.
 
-    in_progress 태스크는 만들지 않는다 — dispatcher 가 부팅 시 큐를 다시 채우는데
+    - 최근 retrieved 기록(최대 30건)에 대해 입차 4태스크 + 출차 5태스크 = 9건 생성
+    - 현재 parked 기록 모두에 대해 입차 4태스크 생성
+    - 운영 중 취소 1건(cancelled) 으로 상태 다양성 확보
+
+    in_progress 는 만들지 않는다 — dispatcher 가 부팅 시 큐를 다시 채우는데
     인위적으로 in_progress 를 심으면 상태 일관성이 깨질 수 있다.
     """
     existing = db.execute(text("SELECT COUNT(*) FROM robot_task")).scalar()
@@ -225,101 +316,151 @@ def _seed_robot_tasks(db) -> None:
         logger.info(f"  [SKIP] robot_task — 이미 {existing}개 존재")
         return
 
-    robot_rows = db.execute(
-        text("SELECT id, robot_code FROM robot ORDER BY id")
-    ).fetchall()
+    robot_rows = db.execute(text("SELECT id, robot_code FROM robot ORDER BY id")).fetchall()
     robot_by_code = {r.robot_code: r.id for r in robot_rows}
 
-    record_rows = db.execute(
-        text("SELECT id, license_plate FROM parking_record ORDER BY id")
-    ).fetchall()
-    record_by_plate = {r.license_plate: r.id for r in record_rows}
+    # 입차 흐름이 있는 기록만 (rejected/unassigned 제외).
+    recent_retrieved = db.execute(text(
+        "SELECT id, entry_time, exit_time FROM parking_record "
+        "WHERE parking_status = 'retrieved' AND slot_id IS NOT NULL "
+        "ORDER BY exit_time DESC LIMIT 30"
+    )).fetchall()
+    parked_records = db.execute(text(
+        "SELECT id, entry_time FROM parking_record "
+        "WHERE parking_status = 'parked'"
+    )).fetchall()
 
+    rng = random.Random(20260521)
     now = datetime.now(timezone.utc)
+    rows: list[dict] = []
 
-    # 55마5555(retrieved) 의 입차/출차 흐름을 done 으로, 33다3333(parked) 의 입차 흐름을 done 으로.
-    # 그리고 임의 cancelled 1건.
-    tasks = [
-        # (robot_code, record_plate, task_type, destination, seq, status, completed_offset_min)
-        ("robot1", "55마5555", "move",  "entry",    1, "done",      -175),
-        ("robot1", "55마5555", "lift",  None,       2, "done",      -170),
-        ("robot1", "55마5555", "move",  "slot",     3, "done",      -160),
-        ("robot1", "55마5555", "lower", None,       4, "done",      -155),
-        ("robot1", "55마5555", "move",  "exit",     5, "done",       -20),
-        ("robot2", "33다3333", "move",  "entry",    1, "done",       -55),
-        ("robot2", "33다3333", "lift",  None,       2, "done",       -50),
-        ("robot2", "33다3333", "move",  "slot",     3, "done",       -45),
-        ("robot2", "33다3333", "lower", None,       4, "done",       -40),
-        ("robot2", None,        "move",  "standby", 1, "cancelled", -10),
+    def push(rid: int, recid: int | None, ttype: str, dest: str | None,
+             seq: int, status: str, started: datetime, completed: datetime) -> None:
+        rows.append({
+            "rid": rid, "recid": recid, "ttype": ttype, "dest": dest,
+            "seq": seq, "status": status, "started": started, "completed": completed,
+        })
+
+    # (record_id, seq) UNIQUE 제약(이슈 251) 때문에 한 record 내에서 seq 가 유일해야 한다.
+    # 따라서 입차/출차를 같은 record 에 모두 만들 때는 seq 를 이어붙인다.
+    ENTRY_STEPS = [
+        ("move",  "entry", 60),
+        ("lift",  None,    20),
+        ("move",  "slot",  90),
+        ("lower", None,    20),
+    ]
+    RETRIEVAL_STEPS = [
+        ("move",  "slot",    80),
+        ("lift",  None,      20),
+        ("move",  "exit",    70),
+        ("lower", None,      20),
+        ("move",  "standby", 60),
     ]
 
-    for code, plate, ttype, dest, seq, status, off in tasks:
-        completed_at = now + timedelta(minutes=off)
-        # 시작은 완료 1분 전으로 단순화.
-        started_at = completed_at - timedelta(minutes=1)
-        db.execute(
-            text(
-                "INSERT INTO robot_task "
-                "(robot_id, record_id, task_type, destination, seq, status, "
-                " started_at, completed_at, order_update_id) "
-                "VALUES (:rid, :recid, :ttype, :dest, :seq, :status, "
-                ":started, :completed, 0)"
-            ),
-            {
-                "rid": robot_by_code[code],
-                "recid": record_by_plate.get(plate) if plate else None,
-                "ttype": ttype, "dest": dest, "seq": seq, "status": status,
-                "started": started_at, "completed": completed_at,
-            },
-        )
+    def emit_flow(rec_id: int, anchor_time: datetime, steps: list, seq_start: int) -> None:
+        rid = robot_by_code[rng.choice(["robot1", "robot2"])]
+        t = anchor_time
+        for offset, (ttype, dest, dur) in enumerate(steps):
+            started = t
+            completed = t + timedelta(seconds=dur)
+            push(rid, rec_id, ttype, dest, seq_start + offset, "done", started, completed)
+            t = completed
 
-    logger.info(f"  [OK]   robot_task — {len(tasks)}건 삽입 (done/cancelled)")
+    for r in recent_retrieved:
+        emit_flow(r.id, r.entry_time, ENTRY_STEPS, seq_start=1)
+        # 출차는 exit_time 직전에 묶음 완료되도록 anchor 를 역산.
+        retrieval_total = sum(s[2] for s in RETRIEVAL_STEPS)
+        emit_flow(r.id, r.exit_time - timedelta(seconds=retrieval_total),
+                  RETRIEVAL_STEPS, seq_start=len(ENTRY_STEPS) + 1)
+
+    for r in parked_records:
+        emit_flow(r.id, r.entry_time, ENTRY_STEPS, seq_start=1)
+
+    # 취소된 standby 복귀 1건 — record 무관.
+    cancelled_completed = now - timedelta(minutes=12)
+    push(
+        robot_by_code["robot2"], None, "move", "standby",
+        1, "cancelled",
+        cancelled_completed - timedelta(seconds=30),
+        cancelled_completed,
+    )
+
+    # order_update_id 는 디스패처가 관리하지만 시드에서는 단순 증가값.
+    for i, row in enumerate(rows):
+        row["ouid"] = i
+
+    db.execute(
+        text(
+            "INSERT INTO robot_task "
+            "(robot_id, record_id, task_type, destination, seq, status, "
+            " started_at, completed_at, order_update_id) "
+            "VALUES (:rid, :recid, :ttype, :dest, :seq, :status, "
+            ":started, :completed, :ouid)"
+        ),
+        rows,
+    )
+
+    logger.info(
+        f"  [OK]   robot_task — {len(rows)}건 삽입 "
+        f"(retrieved flow={len(recent_retrieved)}, parked entry={len(parked_records)}, cancelled=1)"
+    )
 
 
 # ── 6) emergency_log ──────────────────────────────────────────────────────────
 
 def _seed_emergency_logs(db) -> None:
-    """긴급 로그를 resolved 2건 + 미해결 2건으로 삽입.
+    """과거 한달치 긴급 로그를 모두 '해결' 상태로 삽입.
 
-    GET /emergency-logs 의 resolved 필터와 PATCH 의 200/409 케이스를
-    동시에 검증할 수 있도록 두 부류를 모두 둔다.
+    미해결(resolved_at IS NULL) 로그는 시뮬레이션 부팅 직후 운영 알람을 띄우게 되어
+    데모/시연 환경에서 노이즈가 된다. 시연용 시드에서는 해결 건만 채워 둔다.
     """
     existing = db.execute(text("SELECT COUNT(*) FROM emergency_log")).scalar()
     if existing > 0:
         logger.info(f"  [SKIP] emergency_log — 이미 {existing}개 존재")
         return
 
-    robot_rows = db.execute(
-        text("SELECT id, robot_code FROM robot ORDER BY id")
-    ).fetchall()
+    robot_rows = db.execute(text("SELECT id, robot_code FROM robot ORDER BY id")).fetchall()
     robot_by_code = {r.robot_code: r.id for r in robot_rows}
 
-    now = datetime.now(timezone.utc)
-
-    # (robot_code, reason, occurred_offset_min, resolved_offset_min or None, description)
-    logs = [
-        ("robot1", "apriltag_timeout", -120, -110, "AprilTag 인식 타임아웃 — 자동 복구"),
-        ("robot2", "sensor_error",     -200, -195, "라이다 일시 오류 — 자동 복구"),
-        ("robot1", "manual_stop",       -15, None, "운영자 수동 E-stop (미복구)"),
-        ("robot2", "path_deviation",     -8, None, "경로 이탈 감지 (미복구)"),
+    REASONS = [
+        ("apriltag_timeout", "AprilTag 인식 타임아웃 — 자동 복구"),
+        ("sensor_error",     "라이다 일시 오류 — 자동 복구"),
+        ("path_deviation",   "경로 이탈 감지 — 재계산 후 복구"),
+        ("manual_stop",      "운영자 수동 E-stop — 해제됨"),
+        ("low_battery",      "배터리 저전압 경고 — 충전 후 복구"),
     ]
 
-    for code, reason, occ_off, res_off, desc in logs:
-        occurred_at = now + timedelta(minutes=occ_off)
-        resolved_at = (now + timedelta(minutes=res_off)) if res_off is not None else None
-        db.execute(
-            text(
-                "INSERT INTO emergency_log "
-                "(robot_id, task_id, reason, description, occurred_at, resolved_at) "
-                "VALUES (:rid, NULL, :reason, :desc, :occ, :res)"
-            ),
-            {
-                "rid": robot_by_code[code], "reason": reason,
-                "desc": desc, "occ": occurred_at, "res": resolved_at,
-            },
+    rng = random.Random(20260522)
+    now = datetime.now(timezone.utc)
+    rows: list[dict] = []
+    for _ in range(15):
+        days_ago = rng.randint(0, 29)
+        hour = rng.randint(6, 22)
+        occ = (now - timedelta(days=days_ago)).replace(
+            hour=hour, minute=rng.randint(0, 59), second=0, microsecond=0
         )
+        res = occ + timedelta(minutes=rng.randint(2, 45))
+        if res > now:
+            res = now - timedelta(minutes=rng.randint(5, 60))
+            if res <= occ:
+                continue
+        reason, desc = rng.choice(REASONS)
+        code = rng.choice(["robot1", "robot2"])
+        rows.append({
+            "rid": robot_by_code[code], "reason": reason,
+            "desc": desc, "occ": occ, "res": res,
+        })
 
-    logger.info(f"  [OK]   emergency_log — {len(logs)}건 삽입 (resolved 2 / 미해결 2)")
+    db.execute(
+        text(
+            "INSERT INTO emergency_log "
+            "(robot_id, task_id, reason, description, occurred_at, resolved_at) "
+            "VALUES (:rid, NULL, :reason, :desc, :occ, :res)"
+        ),
+        rows,
+    )
+
+    logger.info(f"  [OK]   emergency_log — {len(rows)}건 삽입 (전부 resolved)")
 
 
 # ── 7) robot_location_log ─────────────────────────────────────────────────────
