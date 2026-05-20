@@ -12,19 +12,21 @@ gz.transport13 (Gazebo Harmonic) 패키지 필요:
   DETACHED — 차량 위치 안 건드림
   ATTACHED — 매 tick (60Hz) pair_center 에 텔레포트
 """
+import json
 import math
 import subprocess
 
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import (
+    QoSDurabilityPolicy,
     QoSHistoryPolicy,
     QoSProfile,
     QoSReliabilityPolicy,
 )
 
 from geometry_msgs.msg import PoseWithCovarianceStamped
-from std_msgs.msg import Bool
+from std_msgs.msg import Bool, String
 
 
 # gz.transport Python 우선 사용, 실패 시 subprocess fallback
@@ -125,11 +127,48 @@ class KinematicAttachNode(Node):
             PoseWithCovarianceStamped, follower_topic, self._on_follower_pose, pose_qos,
         )
         self.create_subscription(Bool, cmd_topic, self._on_cmd, 10)
+
+        # car_spawner 에서 발행하는 /cars/registry (latched) 구독 — 차량 목록 동적 갱신
+        registry_qos = QoSProfile(
+            reliability=QoSReliabilityPolicy.RELIABLE,
+            durability=QoSDurabilityPolicy.TRANSIENT_LOCAL,
+            history=QoSHistoryPolicy.KEEP_LAST,
+            depth=1,
+        )
+        self.create_subscription(
+            String, '/cars/registry', self._on_registry, registry_qos,
+        )
+
         self.timer = self.create_timer(1.0 / rate, self._tick)
 
         self.get_logger().info(
             f'kinematic_attach_node ready (rate={rate}Hz, world={self.world_name}, '
             f'cars={list(self.cars.keys())}, gz_transport={GZ_TRANSPORT_AVAILABLE})'
+        )
+
+    def _on_registry(self, msg: String):
+        """car_spawner 가 발행한 차량 목록 수신 → self.cars 갱신.
+
+        형식: {"cars": [{"name": "car_P4_4", "x": -3.075, "y": -3.475}, ...]}
+        attach 중인 차량은 유지.
+        """
+        try:
+            data = json.loads(msg.data)
+        except json.JSONDecodeError as e:
+            self.get_logger().warn(f'/cars/registry JSON 파싱 실패: {e}')
+            return
+        new_cars = {}
+        for c in data.get('cars', []):
+            name = c.get('name')
+            if not name:
+                continue
+            new_cars[name] = [float(c.get('x', 0.0)), float(c.get('y', 0.0))]
+        # 기존 attach 중인 차량은 위치 유지 (등록부에 없을 수도 있음)
+        if self.attached_car and self.attached_car in self.cars:
+            new_cars.setdefault(self.attached_car, self.cars[self.attached_car])
+        self.cars = new_cars
+        self.get_logger().info(
+            f'/cars/registry 갱신 — 총 {len(self.cars)}대 ({list(self.cars.keys())})'
         )
 
     def _on_leader_pose(self, msg):

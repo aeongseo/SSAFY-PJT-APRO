@@ -146,20 +146,7 @@ def generate_launch_description():
 
     world_path = os.path.join(pkg_apro_sim, 'worlds', 'parking_full.sdf')
     car_path = os.path.join(pkg_apro_sim, 'worlds', 'car.sdf')   # entry slot — Ioniq 5
-    # 사전 주차 차량용 SDF 후보 (entry 차량과 다른 모델 3종)
-    parked_sdfs = [
-        os.path.join(pkg_apro_sim, 'worlds', 'car_ev6.sdf'),
-        os.path.join(pkg_apro_sim, 'worlds', 'car_gv70.sdf'),
-        os.path.join(pkg_apro_sim, 'worlds', 'car_model3.sdf'),
-    ]
-    # 사전 주차 위치 (parking lot 슬롯 좌표 중 일부, entry/standby/exit path 와 안 겹침)
-    parked_positions = [
-        ('car_p1', -0.875,  1.75),
-        ('car_p2',  0.875,  1.75),
-        ('car_p3',  1.575, -0.875),
-        ('car_p4', -2.075, -2.6),
-        ('car_p5',  1.575, -2.6),
-    ]
+    worlds_dir = os.path.join(pkg_apro_sim, 'worlds')
     xacro_path = os.path.join(pkg_apro_sim, 'urdf', 'robot.urdf.xacro')
     bridge_config = os.path.join(pkg_apro_sim, 'config', 'bridge_pair.yaml')
 
@@ -201,23 +188,19 @@ def generate_launch_description():
         output='screen',
     )
 
-    # 사전 주차 차량 spawn (5대, 랜덤 모델)
-    parked_spawn_nodes = []
-    for name, px, py in parked_positions:
-        sdf = random.choice(parked_sdfs)
-        parked_spawn_nodes.append(Node(
-            package='ros_gz_sim', executable='create', name=f'spawn_{name}',
-            arguments=[
-                '-file', sdf, '-name', name,
-                '-x', str(px), '-y', str(py), '-z', '0.20',
-            ],
-            output='screen',
-        ))
-
-    # kinematic_attach 에 전달할 차량 리스트 (entry car + 사전 주차)
-    all_car_names = ['car'] + [name for name, _, _ in parked_positions]
-    all_car_xs = [car_x] + [px for _, px, _ in parked_positions]
-    all_car_ys = [car_y] + [py for _, _, py in parked_positions]
+    # 사전 주차 차량은 car_spawner 노드가 BE 조회 후 동적 spawn (parked records 기반).
+    # kinematic_attach 는 /cars/registry 토픽으로 차량 목록 받음.
+    car_spawner = Node(
+        package='apro_sim', executable='car_spawner', name='car_spawner',
+        output='screen',
+        parameters=[{
+            'be_base_url': 'http://k14a109.p.ssafy.io:8000',
+            'world_name': 'parking',
+            'sdf_dir': worlds_dir,
+            'startup_delay_sec': 10.0,
+            'use_sim_time': True,
+        }],
+    )
 
     rsp1 = _rsp('robot1', robot1_description)
     rsp2 = _rsp('robot2', robot2_description)
@@ -299,9 +282,10 @@ def generate_launch_description():
         name='kinematic_attach_node', output='screen',
         parameters=[{
             'world_name': 'parking',
-            'car_names': all_car_names,
-            'car_positions_x': all_car_xs,
-            'car_positions_y': all_car_ys,
+            # entry car ('car') 만 초기 등록. 사전 주차 차량은 /cars/registry 로 동적 수신.
+            'car_names': ['car'],
+            'car_positions_x': [car_x],
+            'car_positions_y': [car_y],
             'attach_max_distance': 0.5,
             'z_offset': 0.20,
             'update_rate': 20.0,
@@ -331,7 +315,7 @@ def generate_launch_description():
         gz_sim,
         bridge,
         rsp1, rsp2,
-        TimerAction(period=5.0, actions=[spawn_car] + parked_spawn_nodes),
+        TimerAction(period=5.0, actions=[spawn_car]),
         TimerAction(period=6.0, actions=[spawn_robot2]),
         TimerAction(period=8.0, actions=[spawn_robot1]),
         # 측위 + 컨트롤러 + 보조 노드들 (spawn 안정 후)
@@ -341,6 +325,7 @@ def generate_launch_description():
             pair_role,
             gripper_control,
             attach_node,
+            car_spawner,
         ]),
         # MQTT bridge — 다른 노드 다 뜬 후 (broker 안 떠있어도 시뮬 작동 보존). 2 인스턴스.
         TimerAction(period=14.0, actions=[mqtt_bridge_1, mqtt_bridge_2]),

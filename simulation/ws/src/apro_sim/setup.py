@@ -36,6 +36,7 @@ setup(
             'pair_role_publisher = apro_sim.pair_role_publisher:main',
             'sim_pair_controller = apro_sim.sim_pair_controller:main',
             'gripper_control_node = apro_sim.gripper_control_node:main',
+            'car_spawner = apro_sim.car_spawner:main',
         ],
     },
 )
