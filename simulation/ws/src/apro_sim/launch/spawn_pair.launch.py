@@ -197,7 +197,7 @@ def generate_launch_description():
             'world_name': 'parking',
             'sdf_dir': worlds_dir,
             'startup_delay_sec': 10.0,
-            'skip_apriltag_ids': [14, 29, 47],
+            'allowed_apriltag_ids': [1, 7, 15, 26, 27, 33],
             'ioniq_apriltag_ids': [33],
             'use_sim_time': True,
         }],
