@@ -27,10 +27,7 @@ from apro_interfaces.msg import FollowerStatus, WaypointPath
 
 from apro_mqtt_bridge.error_collector import ErrorCollector
 from apro_mqtt_bridge.order_queue import OrderQueue
-from apro_mqtt_bridge.order_translator import (
-    split_path_by_rotate,
-    translate_order_to_waypoint_path,
-)
+from apro_mqtt_bridge.order_translator import translate_order_to_sub_paths
 from apro_mqtt_bridge.state_aggregator import StateAggregator
 from apro_mqtt_bridge.vda5050_schemas import (
     AckType,
@@ -259,14 +256,15 @@ class MqttClientNode(Node):
             timestamp=utc_iso_now(),
         )
 
-        path, is_move = translate_order_to_waypoint_path(order)
-        path.header.stamp = self.get_clock().now().to_msg()
-        path.header.frame_id = 'map'
+        sub_paths, is_move = translate_order_to_sub_paths(order)
+        now = self.get_clock().now().to_msg()
+        for sp in sub_paths:
+            sp.header.stamp = now
+            sp.header.frame_id = 'map'
 
         if is_move:
-            # Task 304: ROTATE 경계로 분할 → 각 sub-path 가 단일 segment 추종.
-            # pure pursuit lookahead 가 코너 너머 segment 로 보간되는 발산 방지.
-            sub_paths = split_path_by_rotate(path)
+            # Task 304 B-3: translate 가 (mode 또는 진행 방향) 경계로 미리 분할.
+            # 각 sub-path 의 reverse 플래그가 그 sub-path 의 mode 로 정확히 설정됨.
             first = sub_paths[0]
             self._pending_sub_paths = deque(sub_paths[1:])
             self.pub_path.publish(first)

@@ -1,18 +1,18 @@
-"""order_translator 단위 테스트 (S14P31A109-304).
+"""order_translator 단위 테스트 (S14P31A109-304 B-3 mode-aware).
 
-시작 ROTATE + 코너 ROTATE 자동 삽입 + first_mode 기준 통일 검증.
+translate_order_to_sub_paths 가 segment 별 mode 와 진행 방향에 따라 sub-path 들로
+분할하고, 각 sub-path 의 reverse 플래그를 그 sub-path 의 mode 로 설정한다.
 
-waypoint 시퀀스 일반 형태 (move task):
-  [ROTATE@first(start_rotate), MOVE 0, MOVE 1, (ROTATE@corner), MOVE 2, ...]
+waypoint 시퀀스 일반 형태:
+  sub-path 0: [ROTATE@first(_start_rotate), MOVE 0, MOVE 1, ...]
+  sub-path 1: [ROTATE@corner(_rotate),       MOVE k, ...]
+  ...
 """
 import math
 
 import pytest
 
-from apro_mqtt_bridge.order_translator import (
-    split_path_by_rotate,
-    translate_order_to_waypoint_path,
-)
+from apro_mqtt_bridge.order_translator import translate_order_to_sub_paths
 from apro_mqtt_bridge.vda5050_schemas import Order
 
 
@@ -70,33 +70,33 @@ def _quat_to_yaw(q):
 
 # ─── lift/lower task ───
 
-def test_lift_task_returns_empty_path():
+def test_lift_task_returns_empty_sub_path():
     order = _make_order(task_type='lift', nodes=[_node('3', 1, 0.0, 0.875)])
-    path, is_move = translate_order_to_waypoint_path(order)
-    assert path.order_id == 'test-order'
-    assert len(path.waypoints) == 0
-    assert path.reverse is False
+    subs, is_move = translate_order_to_sub_paths(order)
     assert is_move is False
+    assert len(subs) == 1
+    assert subs[0].order_id == 'test-order'
+    assert len(subs[0].waypoints) == 0
+    assert subs[0].reverse is False
 
 
-def test_lower_task_returns_empty_path():
+def test_lower_task_is_not_move():
     order = _make_order(task_type='lower', nodes=[_node('3', 1, 0.0, 0.875)])
-    _, is_move = translate_order_to_waypoint_path(order)
+    _, is_move = translate_order_to_sub_paths(order)
     assert is_move is False
 
 
 # ─── 시작 ROTATE 자동 삽입 ───
 
 def test_start_rotate_inserted_at_head():
-    """move task: waypoints[0] 은 항상 시작 ROTATE (first segment pair_yaw)."""
+    """move task: sub-path 0 의 waypoints[0] 은 항상 시작 ROTATE."""
     # 6 → 5 reverse: first segment 방향 = π, pair_yaw = π + π = 0
     order = _make_order(
         nodes=[_node('6', 1, 0.0, 0.0), _node('5', 3, -0.875, 0.0)],
         edges=[_edge('6_5', 2, '6', '5', mode='reverse')],
     )
-    path, _ = translate_order_to_waypoint_path(order)
-
-    start = path.waypoints[0]
+    subs, _ = translate_order_to_sub_paths(order)
+    start = subs[0].waypoints[0]
     assert start.action == 1  # ACTION_ROTATE
     assert start.node_id == '6_start_rotate'
     assert start.pose.position.x == pytest.approx(0.0)
@@ -106,46 +106,45 @@ def test_start_rotate_inserted_at_head():
 
 def test_start_rotate_forward_target_matches_segment_dir():
     """forward 모드 시작 ROTATE: target_yaw = first segment 방향 (π 추가 없음)."""
-    # a → b +Y forward: pair_yaw = π/2
     order = _make_order(
         nodes=[_node('a', 1, 0.0, 0.0), _node('b', 3, 0.0, 1.0)],
         edges=[_edge('a_b', 2, 'a', 'b', mode='forward')],
     )
-    path, _ = translate_order_to_waypoint_path(order)
-    assert _quat_to_yaw(path.waypoints[0].pose.orientation) == pytest.approx(
+    subs, _ = translate_order_to_sub_paths(order)
+    assert _quat_to_yaw(subs[0].waypoints[0].pose.orientation) == pytest.approx(
         math.pi / 2, abs=1e-6,
     )
 
 
-# ─── 직선 (코너 없음) ───
+# ─── 직선 (코너 없음) — 단일 sub-path ───
 
-def test_straight_reverse_2_nodes_only_start_rotate():
-    """단순 직선 reverse path: 시작 ROTATE + 2 MOVE only, no corner ROTATE."""
+def test_straight_reverse_2_nodes_single_sub_path():
+    """단순 직선 reverse path: 1 sub-path = [ROTATE@start, MOVE, MOVE]."""
     order = _make_order(
         nodes=[_node('6', 1, 0.0, 0.0), _node('5', 3, -0.875, 0.0)],
         edges=[_edge('6_5', 2, '6', '5', mode='reverse')],
     )
-    path, is_move = translate_order_to_waypoint_path(order)
+    subs, is_move = translate_order_to_sub_paths(order)
     assert is_move is True
-    assert path.reverse is True
-    assert len(path.waypoints) == 3
-    assert [w.action for w in path.waypoints] == [1, 0, 0]
-    assert [w.node_id for w in path.waypoints] == ['6_start_rotate', '6', '5']
+    assert len(subs) == 1
+    assert subs[0].reverse is True
+    assert [w.action for w in subs[0].waypoints] == [1, 0, 0]
+    assert [w.node_id for w in subs[0].waypoints] == ['6_start_rotate', '6', '5']
 
 
-def test_straight_forward_2_nodes_only_start_rotate():
+def test_straight_forward_2_nodes_single_sub_path():
     order = _make_order(
         nodes=[_node('3', 1, 0.0, 0.0), _node('4', 3, 0.875, 0.0)],
         edges=[_edge('3_4', 2, '3', '4', mode='forward')],
     )
-    path, _ = translate_order_to_waypoint_path(order)
-    assert path.reverse is False
-    assert len(path.waypoints) == 3
-    assert [w.action for w in path.waypoints] == [1, 0, 0]
+    subs, _ = translate_order_to_sub_paths(order)
+    assert len(subs) == 1
+    assert subs[0].reverse is False
+    assert [w.action for w in subs[0].waypoints] == [1, 0, 0]
 
 
-def test_collinear_3_nodes_no_corner_rotate():
-    """일직선 3 nodes: 시작 ROTATE 만, 코너 ROTATE 없음."""
+def test_collinear_3_nodes_single_sub_path_no_corner():
+    """일직선 3 nodes 같은 mode: 1 sub-path, 코너 ROTATE 없음."""
     order = _make_order(
         nodes=[
             _node('a', 1, 0.0, 0.0),
@@ -154,22 +153,22 @@ def test_collinear_3_nodes_no_corner_rotate():
         ],
         edges=[
             _edge('a_b', 2, 'a', 'b', mode='forward'),
-            _edge('b_c', 4, 'b', 'c'),
+            _edge('b_c', 4, 'b', 'c'),  # mode 없음 → 이전 forward 유지
         ],
     )
-    path, _ = translate_order_to_waypoint_path(order)
-    assert len(path.waypoints) == 4
-    assert [w.action for w in path.waypoints] == [1, 0, 0, 0]
+    subs, _ = translate_order_to_sub_paths(order)
+    assert len(subs) == 1
+    assert subs[0].reverse is False
+    assert [w.action for w in subs[0].waypoints] == [1, 0, 0, 0]
 
 
-# ─── 코너 ROTATE 자동 삽입 ───
+# ─── 코너 (방향 변경) — sub-path 분할 ───
 
-def test_corner_reverse_inserts_rotate():
-    """90° 코너 reverse path: 시작 ROTATE + 중간 코너 ROTATE.
+def test_corner_reverse_splits_into_two_sub_paths():
+    """90° 코너 reverse (mode 동일): 2 sub-paths, 모두 reverse=True.
 
     6 (0,0) → 5 (-0.875, 0) reverse → 2 (-0.875, 0.875) reverse 유지.
-    페어 yaw: segment 6→5 = 0 (reverse → π+π). segment 5→2 = -π/2.
-    예상: [ROTATE@6_start(0), MOVE 6, MOVE 5, ROTATE@5(-π/2), MOVE 2]
+    페어 yaw: segment 6→5 = 0 (=-X+π). segment 5→2 = -π/2 (=+Y+π).
     """
     order = _make_order(
         nodes=[
@@ -179,32 +178,31 @@ def test_corner_reverse_inserts_rotate():
         ],
         edges=[
             _edge('6_5', 2, '6', '5', mode='reverse'),
-            _edge('5_2', 4, '5', '2'),
+            _edge('5_2', 4, '5', '2'),  # mode 없음 → 이전 reverse 유지
         ],
     )
-    path, _ = translate_order_to_waypoint_path(order)
-    assert path.reverse is True
-    assert len(path.waypoints) == 5
-    assert [w.action for w in path.waypoints] == [1, 0, 0, 1, 0]
-    assert [w.node_id for w in path.waypoints] == [
-        '6_start_rotate', '6', '5', '5_rotate', '2',
+    subs, _ = translate_order_to_sub_paths(order)
+    assert len(subs) == 2
+    # sub-path 0: [ROTATE@6_start(yaw=0), MOVE 6, MOVE 5]
+    assert subs[0].reverse is True
+    assert [w.action for w in subs[0].waypoints] == [1, 0, 0]
+    assert [w.node_id for w in subs[0].waypoints] == [
+        '6_start_rotate', '6', '5',
     ]
-
-    # 시작 ROTATE: first segment pair_yaw = 0
-    assert _quat_to_yaw(path.waypoints[0].pose.orientation) == pytest.approx(
+    assert _quat_to_yaw(subs[0].waypoints[0].pose.orientation) == pytest.approx(
         0.0, abs=1e-6,
     )
-    # 코너 ROTATE: target = -π/2
-    corner = path.waypoints[3]
-    assert _quat_to_yaw(corner.pose.orientation) == pytest.approx(
+    # sub-path 1: [ROTATE@5(yaw=-π/2), MOVE 2]
+    assert subs[1].reverse is True  # 이전 mode 유지
+    assert [w.action for w in subs[1].waypoints] == [1, 0]
+    assert [w.node_id for w in subs[1].waypoints] == ['5_rotate', '2']
+    assert _quat_to_yaw(subs[1].waypoints[0].pose.orientation) == pytest.approx(
         -math.pi / 2, abs=1e-6,
     )
-    assert corner.pose.position.x == pytest.approx(-0.875)
-    assert corner.pose.position.y == pytest.approx(0.0)
 
 
-def test_corner_forward_target_yaw():
-    """forward 모드 코너: target_yaw = segment 진행 방향."""
+def test_corner_forward_splits_into_two_sub_paths():
+    """90° 코너 forward (mode 동일): 2 sub-paths, 모두 reverse=False."""
     order = _make_order(
         nodes=[
             _node('a', 1, 0.0, 0.0),
@@ -216,24 +214,71 @@ def test_corner_forward_target_yaw():
             _edge('b_c', 4, 'b', 'c'),
         ],
     )
-    path, _ = translate_order_to_waypoint_path(order)
-    assert path.reverse is False
-    assert len(path.waypoints) == 5
-    assert path.waypoints[3].action == 1
-    assert _quat_to_yaw(path.waypoints[3].pose.orientation) == pytest.approx(
+    subs, _ = translate_order_to_sub_paths(order)
+    assert len(subs) == 2
+    assert subs[0].reverse is False
+    assert subs[1].reverse is False
+    # sub-path 1 코너 ROTATE target = +Y forward = π/2
+    assert _quat_to_yaw(subs[1].waypoints[0].pose.orientation) == pytest.approx(
         math.pi / 2, abs=1e-6,
     )
 
 
-# ─── mixed mode (사용자 보고한 무한 후진 케이스) ───
+# ─── B-3 핵심: mid-path mode-aware ───
 
-def test_mixed_mode_path_uses_first_mode_with_corner_rotates():
-    """4 nodes mixed mode → 시작 ROTATE + 2 코너 ROTATE.
+def test_mid_path_mode_change_sub_path_reverse_per_mode():
+    """task 11 시나리오: edge 별 mode 다를 때 sub-path 별 reverse 가 정확.
 
-    6 (0,0) -[reverse]→ 5 (-0.875,0) -[]→ 2 (-0.875,0.875) -[forward]→ 3 (0,0.875).
-    예상 waypoints (7):
-      ROTATE@6_start(0) → MOVE 6 → MOVE 5 → ROTATE@5(-π/2) → MOVE 2
-                       → ROTATE@2(π) → MOVE 3
+    6 (0,0) -[reverse]→ 5 (-0.875,0) -[forward]→ 2 (-0.875,0.875) -[forward 유지]→ 3 (0,0.875).
+    예상 sub-paths (3):
+      sub-path 0: reverse=True  [ROTATE@start(yaw=0), MOVE 6, MOVE 5]
+      sub-path 1: reverse=False [ROTATE@5(yaw=π/2),   MOVE 2]
+      sub-path 2: reverse=False [ROTATE@2(yaw=0),     MOVE 3]
+    """
+    order = _make_order(
+        nodes=[
+            _node('6', 1, 0.0, 0.0),
+            _node('5', 3, -0.875, 0.0),
+            _node('2', 5, -0.875, 0.875),
+            _node('3', 7, 0.0, 0.875),
+        ],
+        edges=[
+            _edge('6_5', 2, '6', '5', mode='reverse'),
+            _edge('5_2', 4, '5', '2', mode='forward'),
+            _edge('2_3', 6, '2', '3'),  # mode 없음 → 이전 forward 유지
+        ],
+    )
+    subs, _ = translate_order_to_sub_paths(order)
+    assert len(subs) == 3
+
+    # sub-path 0: reverse 첫 segment, 페어 정면 +X (= -X + π)
+    assert subs[0].reverse is True
+    assert [w.node_id for w in subs[0].waypoints] == [
+        '6_start_rotate', '6', '5',
+    ]
+    assert _quat_to_yaw(subs[0].waypoints[0].pose.orientation) == pytest.approx(
+        0.0, abs=1e-6,
+    )
+
+    # sub-path 1: forward, 페어 정면 +Y (= segment_dir)
+    assert subs[1].reverse is False
+    assert [w.node_id for w in subs[1].waypoints] == ['5_rotate', '2']
+    assert _quat_to_yaw(subs[1].waypoints[0].pose.orientation) == pytest.approx(
+        math.pi / 2, abs=1e-6,
+    )
+
+    # sub-path 2: forward 유지, 페어 정면 +X (= segment_dir)
+    assert subs[2].reverse is False
+    assert [w.node_id for w in subs[2].waypoints] == ['2_rotate', '3']
+    assert _quat_to_yaw(subs[2].waypoints[0].pose.orientation) == pytest.approx(
+        0.0, abs=1e-6,
+    )
+
+
+def test_mid_path_inherit_previous_mode_when_no_setMotionMode():
+    """edge 에 setMotionMode 없으면 이전 edge mode 유지 (BE 정책 일치).
+
+    6 → 5 (reverse) → 2 (생략) → 3 (생략): 모두 reverse.
     """
     order = _make_order(
         nodes=[
@@ -245,29 +290,32 @@ def test_mixed_mode_path_uses_first_mode_with_corner_rotates():
         edges=[
             _edge('6_5', 2, '6', '5', mode='reverse'),
             _edge('5_2', 4, '5', '2'),
-            _edge('2_3', 6, '2', '3', mode='forward'),
+            _edge('2_3', 6, '2', '3'),
         ],
     )
-    path, _ = translate_order_to_waypoint_path(order)
-    assert path.reverse is True
-    assert len(path.waypoints) == 7
-    assert [w.action for w in path.waypoints] == [1, 0, 0, 1, 0, 1, 0]
-    assert [w.node_id for w in path.waypoints] == [
-        '6_start_rotate', '6', '5', '5_rotate', '2', '2_rotate', '3',
-    ]
+    subs, _ = translate_order_to_sub_paths(order)
+    # 3 코너에서 sub-path 분할되지만 mode 는 모두 reverse 유지
+    assert len(subs) == 3
+    assert all(s.reverse is True for s in subs)
 
-    # 시작 ROTATE @ 6: first segment 6→5 (-X) reverse → 0
-    assert _quat_to_yaw(path.waypoints[0].pose.orientation) == pytest.approx(
-        0.0, abs=1e-6,
+
+def test_all_sub_paths_share_same_order_id():
+    """STATE_ARRIVED matching 호환: 모든 sub-path 가 원본 orderId 유지."""
+    order = _make_order(
+        order_id='mock-test-7',
+        nodes=[
+            _node('6', 1, 0.0, 0.0),
+            _node('5', 3, -0.875, 0.0),
+            _node('2', 5, -0.875, 0.875),
+        ],
+        edges=[
+            _edge('6_5', 2, '6', '5', mode='reverse'),
+            _edge('5_2', 4, '5', '2', mode='forward'),
+        ],
     )
-    # 코너 ROTATE @ 5: segment 5→2 (+Y) reverse → -π/2
-    assert _quat_to_yaw(path.waypoints[3].pose.orientation) == pytest.approx(
-        -math.pi / 2, abs=1e-6,
-    )
-    # 코너 ROTATE @ 2: segment 2→3 (+X) reverse → π
-    assert _quat_to_yaw(path.waypoints[5].pose.orientation) == pytest.approx(
-        math.pi, abs=1e-6,
-    )
+    subs, _ = translate_order_to_sub_paths(order)
+    assert len(subs) == 2
+    assert all(s.order_id == 'mock-test-7' for s in subs)
 
 
 # ─── 시뮬 spawn yaw=-π/2 호환 케이스 ───
@@ -281,8 +329,8 @@ def test_sim_first_segment_plus_y_reverse_matches_spawn_yaw():
         nodes=[_node('a', 1, 0.0, 0.0), _node('b', 3, 0.0, 0.875)],
         edges=[_edge('a_b', 2, 'a', 'b', mode='reverse')],
     )
-    path, _ = translate_order_to_waypoint_path(order)
-    assert _quat_to_yaw(path.waypoints[0].pose.orientation) == pytest.approx(
+    subs, _ = translate_order_to_sub_paths(order)
+    assert _quat_to_yaw(subs[0].waypoints[0].pose.orientation) == pytest.approx(
         -math.pi / 2, abs=1e-6,
     )
 
@@ -295,93 +343,28 @@ def test_default_mode_when_no_setMotionMode():
         nodes=[_node('a', 1, 0.0, 0.0), _node('b', 3, 1.0, 0.0)],
         edges=[_edge('a_b', 2, 'a', 'b')],
     )
-    path, _ = translate_order_to_waypoint_path(order)
-    assert path.reverse is True
+    subs, _ = translate_order_to_sub_paths(order)
+    assert subs[0].reverse is True
 
 
-# ─── split_path_by_rotate (Task 304 옵션 A) ───
+# ─── 방어 케이스 ───
 
-def test_split_single_segment_no_split():
-    """단일 segment path: ROTATE 1개 (시작) + MOVE → 분할 안 됨, 1 sub-path."""
-    order = _make_order(
-        nodes=[_node('a', 1, 0.0, 0.0), _node('b', 3, 1.0, 0.0)],
-        edges=[_edge('a_b', 2, 'a', 'b', mode='forward')],
-    )
-    path, _ = translate_order_to_waypoint_path(order)
-    # [ROTATE@start, MOVE a, MOVE b] — ROTATE 1 개라 분할 안 됨
-    subs = split_path_by_rotate(path)
+def test_empty_nodes_returns_empty_sub_path():
+    """nodes 없으면 빈 sub-path 1 개 (방어)."""
+    order = _make_order(task_type='move', nodes=[], edges=[])
+    subs, is_move = translate_order_to_sub_paths(order)
+    assert is_move is True
     assert len(subs) == 1
-    assert subs[0].order_id == 'test-order'
-    assert len(subs[0].waypoints) == 3
+    assert len(subs[0].waypoints) == 0
 
 
-def test_split_corner_path_into_two():
-    """90° 코너 path: 시작 ROTATE + 코너 ROTATE → 2 sub-path."""
+def test_single_node_no_edges_returns_empty_sub_path():
+    """nodes 1 개에 edges 없으면 빈 sub-path 1 개."""
     order = _make_order(
-        nodes=[
-            _node('a', 1, 0.0, 0.0),
-            _node('b', 3, 1.0, 0.0),
-            _node('c', 5, 1.0, 1.0),
-        ],
-        edges=[
-            _edge('a_b', 2, 'a', 'b', mode='forward'),
-            _edge('b_c', 4, 'b', 'c'),
-        ],
+        task_type='move',
+        nodes=[_node('a', 1, 0.0, 0.0)],
+        edges=[],
     )
-    path, _ = translate_order_to_waypoint_path(order)
-    # 입력: [ROTATE@start, MOVE a, MOVE b, ROTATE@b_rotate, MOVE c]
-    # 분할: [[ROTATE@start, MOVE a, MOVE b], [ROTATE@b_rotate, MOVE c]]
-    subs = split_path_by_rotate(path)
-    assert len(subs) == 2
-    assert [w.action for w in subs[0].waypoints] == [1, 0, 0]
-    assert [w.action for w in subs[1].waypoints] == [1, 0]
-    # 모든 sub-path 같은 order_id (STATE_ARRIVED matching 호환)
-    assert all(s.order_id == 'test-order' for s in subs)
-    # reverse 플래그 유지
-    assert all(s.reverse == path.reverse for s in subs)
-
-
-def test_split_mixed_mode_user_case_into_three():
-    """사용자 보고 무한 후진 case (4 nodes mixed mode):
-    [ROTATE@start, MOVE 6, MOVE 5, ROTATE@5, MOVE 2, ROTATE@2, MOVE 3]
-    → 3 sub-paths.
-    """
-    order = _make_order(
-        nodes=[
-            _node('6', 1, 0.0, 0.0),
-            _node('5', 3, -0.875, 0.0),
-            _node('2', 5, -0.875, 0.875),
-            _node('3', 7, 0.0, 0.875),
-        ],
-        edges=[
-            _edge('6_5', 2, '6', '5', mode='reverse'),
-            _edge('5_2', 4, '5', '2'),
-            _edge('2_3', 6, '2', '3', mode='forward'),
-        ],
-    )
-    path, _ = translate_order_to_waypoint_path(order)
-    subs = split_path_by_rotate(path)
-    assert len(subs) == 3
-    # sub-path 1: [ROTATE@start, MOVE 6, MOVE 5]
-    assert [w.action for w in subs[0].waypoints] == [1, 0, 0]
-    assert [w.node_id for w in subs[0].waypoints] == [
-        '6_start_rotate', '6', '5',
-    ]
-    # sub-path 2: [ROTATE@5_rotate, MOVE 2]
-    assert [w.action for w in subs[1].waypoints] == [1, 0]
-    assert [w.node_id for w in subs[1].waypoints] == ['5_rotate', '2']
-    # sub-path 3: [ROTATE@2_rotate, MOVE 3]
-    assert [w.action for w in subs[2].waypoints] == [1, 0]
-    assert [w.node_id for w in subs[2].waypoints] == ['2_rotate', '3']
-    # 모든 sub-path 같은 order_id
-    assert all(s.order_id == 'test-order' for s in subs)
-
-
-def test_split_empty_path_returns_single():
-    """empty path: 분할 없음, 단일 path 반환."""
-    from apro_interfaces.msg import WaypointPath
-    empty = WaypointPath()
-    empty.order_id = 'lift-task'
-    subs = split_path_by_rotate(empty)
+    subs, _ = translate_order_to_sub_paths(order)
     assert len(subs) == 1
-    assert subs[0] is empty
+    assert len(subs[0].waypoints) == 0
