@@ -12,6 +12,7 @@ import LoginPage from './LoginPage';
 import { MapProvider } from './MapContext';
 import OverviewPage from './OverviewPage';
 import RecordsPage from './RecordsPage';
+import ReportsPage from './ReportsPage';
 import RobotDetailPage from './RobotDetailPage';
 import RobotsPage from './RobotsPage';
 import SlotsPage from './SlotsPage';
@@ -31,6 +32,7 @@ const MAP_INTERACTIVE_ROUTES = new Set<string>(['/admin/slots']);
 const HIDE_MAP_PREFIXES = [
   '/admin/overview',
   '/admin/records',
+  '/admin/reports',
   '/admin/emergency',
   '/admin/robots',
 ];
@@ -148,6 +150,7 @@ function AuthenticatedShell() {
             <Route path="overview" element={<OverviewPage />} />
             <Route path="slots" element={<SlotsPage />} />
             <Route path="records" element={<RecordsPage />} />
+            <Route path="reports" element={<ReportsPage />} />
             <Route path="robots" element={<RobotsPage />} />
             <Route path="robots/:robotId" element={<RobotDetailPage />} />
             <Route path="emergency" element={<EmergencyPage />} />
