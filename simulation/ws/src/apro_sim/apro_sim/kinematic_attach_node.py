@@ -147,28 +147,25 @@ class KinematicAttachNode(Node):
         )
 
     def _on_registry(self, msg: String):
-        """car_spawner 가 발행한 차량 목록 수신 → self.cars 갱신.
+        """car_spawner 가 발행한 차량 목록 수신 → self.cars 에 merge.
 
         형식: {"cars": [{"name": "car_P4_4", "x": -3.075, "y": -3.475}, ...]}
-        attach 중인 차량은 유지.
+        기존 entry car ('car', launch param) 보존을 위해 replace 가 아닌 merge.
         """
         try:
             data = json.loads(msg.data)
         except json.JSONDecodeError as e:
             self.get_logger().warn(f'/cars/registry JSON 파싱 실패: {e}')
             return
-        new_cars = {}
+        added = 0
         for c in data.get('cars', []):
             name = c.get('name')
             if not name:
                 continue
-            new_cars[name] = [float(c.get('x', 0.0)), float(c.get('y', 0.0))]
-        # 기존 attach 중인 차량은 위치 유지 (등록부에 없을 수도 있음)
-        if self.attached_car and self.attached_car in self.cars:
-            new_cars.setdefault(self.attached_car, self.cars[self.attached_car])
-        self.cars = new_cars
+            self.cars[name] = [float(c.get('x', 0.0)), float(c.get('y', 0.0))]
+            added += 1
         self.get_logger().info(
-            f'/cars/registry 갱신 — 총 {len(self.cars)}대 ({list(self.cars.keys())})'
+            f'/cars/registry merge — +{added}대, 총 {len(self.cars)}대 ({list(self.cars.keys())})'
         )
 
     def _on_leader_pose(self, msg):

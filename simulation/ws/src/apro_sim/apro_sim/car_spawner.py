@@ -73,18 +73,14 @@ class CarSpawnerNode(Node):
 
         self.declare_parameter('world_name', 'parking')
         self.declare_parameter('sdf_dir', '')
-        # 랜덤 선택용 SDF (Ioniq 5 + 작은 모델 1종) — texture 안정성 우선
-        self.declare_parameter(
-            'random_sdfs',
-            ['car.sdf', 'car_model3.sdf'],
-        )
         self.declare_parameter('ioniq_sdf', 'car.sdf')
+        self.declare_parameter('tesla_sdf', 'car_model3.sdf')
         # 사전 주차 차량 spawn 대상 apriltag IDs (allowlist)
-        self.declare_parameter(
-            'allowed_apriltag_ids', [1, 7, 15, 26, 27, 33],
-        )
+        self.declare_parameter('allowed_apriltag_ids', [1, 7, 43])
         # Ioniq 강제 apriltag IDs
-        self.declare_parameter('ioniq_apriltag_ids', [33])
+        self.declare_parameter('ioniq_apriltag_ids', [7, 43])
+        # Tesla 강제 apriltag IDs
+        self.declare_parameter('tesla_apriltag_ids', [1])
         # 사전 주차 차량 spawn yaw (Y 축 정렬, π/2). entry car 는 X 정렬 별도 spawn 됨.
         self.declare_parameter('parked_yaw', math.pi / 2.0)
         self.declare_parameter('z_spawn', 0.20)
@@ -92,10 +88,11 @@ class CarSpawnerNode(Node):
 
         self.world_name = self.get_parameter('world_name').value
         self.sdf_dir = self.get_parameter('sdf_dir').value
-        self.random_sdfs = list(self.get_parameter('random_sdfs').value)
         self.ioniq_sdf = self.get_parameter('ioniq_sdf').value
+        self.tesla_sdf = self.get_parameter('tesla_sdf').value
         self.allowed_ids = set(self.get_parameter('allowed_apriltag_ids').value)
         self.ioniq_ids = set(self.get_parameter('ioniq_apriltag_ids').value)
+        self.tesla_ids = set(self.get_parameter('tesla_apriltag_ids').value)
         self.parked_yaw = self.get_parameter('parked_yaw').value
         self.z_spawn = self.get_parameter('z_spawn').value
         startup_delay = self.get_parameter('startup_delay_sec').value
@@ -123,36 +120,27 @@ class CarSpawnerNode(Node):
         self.timer.cancel()
         y_map = _row_y_map()
 
-        # 1) allowed apriltag 중 spawn 대상 slot 목록 빌드
-        slot_specs = []   # [(slot_code, tag, x, y), ...]
         for row in ('P1', 'P2', 'P3', 'P4'):
             for col in range(1, PARKING_COLS + 1):
                 slot_code = f'{row}-{col}'
                 tag = SLOT_TO_APRILTAG.get(slot_code)
                 if tag is None or tag not in self.allowed_ids:
                     continue
-                slot_specs.append((slot_code, tag, _slot_x(col - 1), y_map[row]))
-
-        # 2) 차종 분배: ioniq_ids 는 ioniq 강제, 나머지는 model_3 2대 + ioniq 나머지.
-        non_ioniq_specs = [s for s in slot_specs if s[1] not in self.ioniq_ids]
-        random.shuffle(non_ioniq_specs)
-        model3_set = set(s[0] for s in non_ioniq_specs[:2])   # 처음 2개 → Tesla
-
-        for slot_code, tag, x, y in slot_specs:
-            if tag in self.ioniq_ids:
-                sdf = self.ioniq_sdf
-            elif slot_code in model3_set:
-                sdf = 'car_model3.sdf'
-            else:
-                sdf = self.ioniq_sdf
-            row, col = slot_code.split('-')
-            name = f'car_{row}_{col}'
-            ok = self._spawn_car(sdf, name, x, y, self.parked_yaw)
-            if ok:
-                self.spawned.append({'name': name, 'x': x, 'y': y})
-                self.get_logger().info(
-                    f'spawn {name} ({sdf}, tag={tag}) at ({x:.3f}, {y:.3f}) yaw={self.parked_yaw:.3f}'
-                )
+                x = _slot_x(col - 1)
+                y = y_map[row]
+                if tag in self.tesla_ids:
+                    sdf = self.tesla_sdf
+                elif tag in self.ioniq_ids:
+                    sdf = self.ioniq_sdf
+                else:
+                    sdf = self.ioniq_sdf   # default
+                name = f'car_{row}_{col}'
+                ok = self._spawn_car(sdf, name, x, y, self.parked_yaw)
+                if ok:
+                    self.spawned.append({'name': name, 'x': x, 'y': y})
+                    self.get_logger().info(
+                        f'spawn {name} ({sdf}, tag={tag}) at ({x:.3f}, {y:.3f}) yaw={self.parked_yaw:.3f}'
+                    )
 
         self._publish_registry()
 
