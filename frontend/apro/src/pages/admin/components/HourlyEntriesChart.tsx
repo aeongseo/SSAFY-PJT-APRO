@@ -3,9 +3,11 @@
 // 오늘 0시 ~ 현재까지 records 를 받아 시간(hour) 별로 입차/출차 count 집계.
 // recharts BarChart 로 표시.
 //
-// 데이터 소스: GET /parking/records?date_from=today (size=200 으로 넉넉히)
-// — 새 BE 엔드포인트 없이 기존 데이터 클라이언트 집계.
+// 데이터 소스: GET /parking/records?date_from=today (size=100) → 각 record_id 로
+// GET /parking/records/{id} 병렬 보강. list 응답은 entry_time/exit_time 을 포함하지
+// 않아 detail 호출이 필수 (BE RecordListItem 스키마 한계, ReportsPage 와 동일 패턴).
 import { useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   Bar,
   BarChart,
@@ -17,7 +19,7 @@ import {
   YAxis,
 } from 'recharts';
 
-import { useRecords } from '@/api/record';
+import { getRecord, getRecords } from '@/api/record';
 
 function todayStartIso(): string {
   const now = new Date();
@@ -35,10 +37,18 @@ interface HourBucket {
 export default function HourlyEntriesChart() {
   // BE size 제약 최대 100. 하루 100건 넘는 환경이면 BE 집계 endpoint 가 필요하지만
   // 현재 시연 규모에선 충분. 한계 도달 시 별도 BE TODO.
+  // list + 각 record detail 병렬 보강 — list 응답에 entry_time/exit_time 이 없어
+  // 단순 list 만으론 hour 집계가 모두 0 으로 떨어지던 버그 회피 (ReportsPage 와 동일).
   const todayIso = useMemo(() => todayStartIso(), []);
-  const { data, isLoading, error } = useRecords({
-    date_from: todayIso,
-    size: 100,
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['hourly-entries-detailed', todayIso],
+    queryFn: async () => {
+      const list = await getRecords({ date_from: todayIso, size: 100 });
+      const items = await Promise.all(
+        list.items.map((r) => getRecord(r.record_id)),
+      );
+      return { total: list.total, items };
+    },
   });
 
   const buckets = useMemo<HourBucket[]>(() => {

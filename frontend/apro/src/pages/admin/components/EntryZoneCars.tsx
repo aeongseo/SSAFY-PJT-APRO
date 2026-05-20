@@ -1,7 +1,9 @@
 // 입차 대기 차량 — 입차 zone 좌표에 스폰.
 //
-// "대기" 정의: entry_time 이 있고 parking_status 가 'unassigned' 또는 'assigned' 인 record
+// "대기" 정의: parking_status 가 'unassigned' 또는 'assigned' 인 record
 //   = 입차 요청은 들어왔으나 아직 슬롯에 도착(parked) 하지 않은 차량.
+//   (이 상태에 있다는 것 자체가 /parking/entry 가 이미 호출돼 entry_time 이 set 됐음을 의미.
+//   BE RecordListItem 은 entry_time 을 노출하지 않으므로 별도 필터는 불가/불필요.)
 //   lift 이후 ~ lower 전까진 BE 상태가 'assigned' 일 수 있어 화면상 페어 운반 차량과 겹칠 수
 //   있지만, PairLayer 의 CarBetweenRobots 가 마커 위로 올라오면서 시각적 우선순위가 잡힌다.
 //
@@ -35,9 +37,7 @@ export default function EntryZoneCars({ apriltags }: Props) {
   const waiting = useMemo(() => {
     if (!data) return [];
     return data.items.filter(
-      (r) =>
-        r.entry_time != null &&
-        (r.parking_status === 'unassigned' || r.parking_status === 'assigned'),
+      (r) => r.parking_status === 'unassigned' || r.parking_status === 'assigned',
     );
   }, [data]);
 
