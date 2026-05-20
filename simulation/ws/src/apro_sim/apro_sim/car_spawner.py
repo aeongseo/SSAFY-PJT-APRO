@@ -81,6 +81,8 @@ class CarSpawnerNode(Node):
         self.declare_parameter('ioniq_apriltag_ids', [7, 43])
         # Tesla 강제 apriltag IDs
         self.declare_parameter('tesla_apriltag_ids', [1])
+        # 180° 회전된 차량 (통로 반대편 행 차량 — 통로 향해 보게)
+        self.declare_parameter('rotated_apriltag_ids', [-1])
         # 사전 주차 차량 spawn yaw (Y 축 정렬, π/2). entry car 는 X 정렬 별도 spawn 됨.
         self.declare_parameter('parked_yaw', math.pi / 2.0)
         self.declare_parameter('z_spawn', 0.20)
@@ -93,6 +95,7 @@ class CarSpawnerNode(Node):
         self.allowed_ids = set(self.get_parameter('allowed_apriltag_ids').value)
         self.ioniq_ids = set(self.get_parameter('ioniq_apriltag_ids').value)
         self.tesla_ids = set(self.get_parameter('tesla_apriltag_ids').value)
+        self.rotated_ids = set(self.get_parameter('rotated_apriltag_ids').value)
         self.parked_yaw = self.get_parameter('parked_yaw').value
         self.z_spawn = self.get_parameter('z_spawn').value
         startup_delay = self.get_parameter('startup_delay_sec').value
@@ -134,12 +137,13 @@ class CarSpawnerNode(Node):
                     sdf = self.ioniq_sdf
                 else:
                     sdf = self.ioniq_sdf   # default
+                yaw = self.parked_yaw + math.pi if tag in self.rotated_ids else self.parked_yaw
                 name = f'car_{row}_{col}'
-                ok = self._spawn_car(sdf, name, x, y, self.parked_yaw)
+                ok = self._spawn_car(sdf, name, x, y, yaw)
                 if ok:
                     self.spawned.append({'name': name, 'x': x, 'y': y})
                     self.get_logger().info(
-                        f'spawn {name} ({sdf}, tag={tag}) at ({x:.3f}, {y:.3f}) yaw={self.parked_yaw:.3f}'
+                        f'spawn {name} ({sdf}, tag={tag}) at ({x:.3f}, {y:.3f}) yaw={yaw:.3f}'
                     )
 
         self._publish_registry()
