@@ -260,7 +260,11 @@ class WaypointFollower(Node):
         )
         omega = max(-self.max_angular_velocity, min(self.max_angular_velocity, omega))
 
-        self._publish_cmd(vx, omega)
+        # pair_center body-frame lateral = vy - h*omega (h = pair_axis_distance).
+        # vy=0 일 때 omega 가 pair_center 를 옆으로 끌어 직선 path 에서 cte 발산.
+        # vy = h*omega 로 상쇄 → pair_center 가 unicycle 가정 부합 (메카넘 활용).
+        vy = self.pair_axis_distance * omega
+        self._publish_cmd(vx, omega, vy)
         self._publish_status('')
         self._publish_lookahead(lookahead)
 
