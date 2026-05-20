@@ -20,7 +20,7 @@
       </inertial>
 
       <visual name="body">
-        <pose>0 0 -0.14 1.5707963 0 -1.5707963</pose>
+        <pose>0 0 -0.10 1.5707963 0 -1.5707963</pose>
         <geometry>
           <mesh>
             <uri>../meshes/model_3.glb</uri>
