@@ -11,6 +11,7 @@ import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { useTaskDetail } from '@/api/task';
+import CarBetweenRobots from '@/components/map/CarBetweenRobots';
 import RobotMarker from '@/components/map/RobotMarker';
 import type { ParkingMapBounds } from '@/components/map/ParkingMap';
 import RobotPathOverlay from '@/components/map/RobotPathOverlay';
@@ -80,6 +81,19 @@ export default function PairLayer({
     <>
       {/* 경로 — 마커보다 먼저 렌더해서 마커가 위에 위치 */}
       <RobotPathOverlay path={path} location={leaderLocation} />
+
+      {/* 운반 중 — 두 로봇 사이에 차량 SVG. 마커보다 먼저 렌더해 마커가 위로 올라온다.
+          colorKey 는 leader.robot_id (TaskDetailResponse 에 record_id 가 없어 task 단위
+          색 매칭 불가 — 같은 페어는 같은 색으로 유지되는 정도로 만족). */}
+      {carrying && leaderLocation && followerLocation && (
+        <CarBetweenRobots
+          leaderX={leaderLocation.pos_x}
+          leaderY={leaderLocation.pos_y}
+          followerX={followerLocation.pos_x}
+          followerY={followerLocation.pos_y}
+          colorKey={leader?.robot_id}
+        />
+      )}
 
       {/* 로봇 마커 — 위치 미수신이면 표시 안 함. 클릭 시 팝오버 표시. */}
       {leader && leaderLocation && (

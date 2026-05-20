@@ -75,6 +75,21 @@ const SLOT_STATUS_FILL: Record<string, string> = {
   occupied: 'fill-transparent',
 };
 
+// 차량 색상 팔레트 — slot_id 기반으로 deterministic 하게 선택.
+// 일반 도색(은/흰/검) + 강조색(red/blue) 으로 시각 다양성.
+const CAR_BODY_COLORS = [
+  'fill-slate-300',   // 은색
+  'fill-slate-100',   // 흰색
+  'fill-slate-700',   // 짙은 회색/검정
+  'fill-rose-700',    // 빨강
+  'fill-sky-700',     // 파랑
+];
+function pickCarColor(slotId: number): string {
+  // 음수(목 슬롯) 도 안정적으로 매핑.
+  const i = Math.abs(slotId) % CAR_BODY_COLORS.length;
+  return CAR_BODY_COLORS[i];
+}
+
 export default function ParkingMap({
   apriltags,
   slots,
@@ -126,15 +141,16 @@ export default function ParkingMap({
               y={-a.pos_y - ZONE_H / 2}
               width={ZONE_W}
               height={ZONE_H}
-              rx={0.05}
-              className={ZONE_COLORS[a.zone as string] ?? 'fill-slate-600'}
+              rx={0.06}
+              className={`${ZONE_COLORS[a.zone as string] ?? 'fill-slate-600'} stroke-white/40`}
+              strokeWidth={0.012}
             />
             <text
               x={a.pos_x}
               y={-a.pos_y + 0.05}
               textAnchor="middle"
-              className="fill-white pointer-events-none"
-              style={{ fontSize: 0.16 }}
+              className="fill-white pointer-events-none font-semibold"
+              style={{ fontSize: 0.15 }}
             >
               {a.zone}
             </text>
@@ -167,36 +183,55 @@ export default function ParkingMap({
               strokeWidth={0.022}
             />
 
-            {/* 점유 시 차량 — 실제 차량처럼 본체 + 앞유리 */}
+            {/* 점유 시 차량 — slot_id 별 색 + 본체 + 앞/뒷유리 + 휠 + 사이드미러 */}
             {slot.status === 'occupied' && (
               <g pointerEvents="none">
-                {/* 차 본체 */}
-                <rect
-                  x={cx - 0.18}
-                  y={cy - 0.32}
-                  width={0.36}
-                  height={0.64}
-                  rx={0.08}
-                  className="fill-slate-300"
-                />
-                {/* 앞유리 — 위쪽(전방) */}
-                <rect
-                  x={cx - 0.13}
-                  y={cy - 0.24}
-                  width={0.26}
-                  height={0.14}
-                  rx={0.03}
-                  className="fill-slate-600"
-                />
-                {/* 뒷유리 — 아래쪽(후방) */}
-                <rect
-                  x={cx - 0.12}
-                  y={cy + 0.08}
-                  width={0.24}
-                  height={0.1}
-                  rx={0.02}
-                  className="fill-slate-700"
-                />
+                {(() => {
+                  const body = pickCarColor(slot.slot_id);
+                  // 윈도우 색은 다크 톤 고정 (선팅 느낌). 차체 색과 무관.
+                  return (
+                    <>
+                      {/* 휠 — 4개. 본체 밖으로 살짝 노출되어 윤곽감 강조. */}
+                      <rect x={cx - 0.2} y={cy - 0.26} width={0.04} height={0.1} rx={0.015} className="fill-slate-900" />
+                      <rect x={cx + 0.16} y={cy - 0.26} width={0.04} height={0.1} rx={0.015} className="fill-slate-900" />
+                      <rect x={cx - 0.2} y={cy + 0.16} width={0.04} height={0.1} rx={0.015} className="fill-slate-900" />
+                      <rect x={cx + 0.16} y={cy + 0.16} width={0.04} height={0.1} rx={0.015} className="fill-slate-900" />
+
+                      {/* 차 본체 */}
+                      <rect
+                        x={cx - 0.18}
+                        y={cy - 0.32}
+                        width={0.36}
+                        height={0.64}
+                        rx={0.1}
+                        className={body}
+                      />
+
+                      {/* 사이드미러 — 본체 어깨선 (앞유리 옆) */}
+                      <rect x={cx - 0.21} y={cy - 0.2} width={0.04} height={0.04} rx={0.012} className={body} />
+                      <rect x={cx + 0.17} y={cy - 0.2} width={0.04} height={0.04} rx={0.012} className={body} />
+
+                      {/* 앞유리 — 위쪽(전방), 다크 선팅 */}
+                      <rect
+                        x={cx - 0.13}
+                        y={cy - 0.24}
+                        width={0.26}
+                        height={0.14}
+                        rx={0.04}
+                        className="fill-slate-900/70"
+                      />
+                      {/* 뒷유리 — 아래쪽(후방) */}
+                      <rect
+                        x={cx - 0.12}
+                        y={cy + 0.08}
+                        width={0.24}
+                        height={0.1}
+                        rx={0.03}
+                        className="fill-slate-900/60"
+                      />
+                    </>
+                  );
+                })()}
               </g>
             )}
 
