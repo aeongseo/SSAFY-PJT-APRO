@@ -200,7 +200,7 @@ def generate_launch_description():
             # 사전 주차 6 슬롯 — 모두 Ioniq 5 로 통일
             'allowed_apriltag_ids': [1, 7, 15, 26, 27, 33],
             'ioniq_apriltag_ids': [1, 7, 15, 26, 27, 33],
-            'tesla_apriltag_ids': [],
+            'tesla_apriltag_ids': [-1],   # placeholder (실제 apriltag 와 매칭 X)
             'use_sim_time': True,
         }],
     )
