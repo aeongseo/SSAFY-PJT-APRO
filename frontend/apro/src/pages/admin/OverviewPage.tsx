@@ -11,6 +11,7 @@ import { useSlots } from '@/api/slot';
 
 import { FALLBACK_ROBOTS } from '@/constants/robots';
 
+import HourlyEntriesChart from './components/HourlyEntriesChart';
 import RecentEvents from './components/RecentEvents';
 import RobotStatusCardLive from './components/RobotStatusCardLive';
 import StatCard from './components/StatCard';
@@ -101,22 +102,23 @@ export default function OverviewPage() {
         />
       </div>
 
-      {/* 로봇 상태 카드 */}
+      {/* 상황 인지 — 시스템 헬스 (1/3) + 로봇 현황 (각 1/3). 로봇 카드에 활성 태스크/배터리/heartbeat 모두 통합. */}
       <section>
         <h3 className="text-base font-semibold text-white mb-3">로봇 현황</h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <SystemHealthCard />
           {(robotsQuery.data?.items ?? FALLBACK_ROBOTS).map((r) => (
             <RobotStatusCardLive key={r.robot_id} robot={r} />
           ))}
         </div>
       </section>
 
-      {/* 하단 2-col: 시스템 헬스 (1/3) + 최근 이벤트 (2/3) */}
+      {/* 트렌드 — 시간대별 입출차 (2/3) + 최근 이벤트 (1/3) */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <SystemHealthCard />
         <div className="lg:col-span-2">
-          <RecentEvents />
+          <HourlyEntriesChart />
         </div>
+        <RecentEvents />
       </div>
     </div>
   );

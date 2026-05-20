@@ -73,6 +73,22 @@ export interface RecordListResponse {
   items: RecordListItem[];
 }
 
+// GET /tasks 리스트용 — RecordTaskItem 과 달리 시각/destination 미포함, record_id 포함.
+export interface TaskListItem {
+  task_id: number;
+  robot_id: number;
+  record_id: number | null;
+  task_type: TaskType;
+  seq: number;
+  /** BE 가 현재 항상 0 으로 반환 (priority 컬럼 미구현). */
+  priority: number;
+  status: TaskStatus;
+}
+
+export interface TaskListResponse {
+  items: TaskListItem[];
+}
+
 export interface RecordTaskItem {
   task_id: number;
   robot_id: number;
