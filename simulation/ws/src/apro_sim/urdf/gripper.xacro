@@ -21,12 +21,10 @@
       - extended 시 cradle 이 휠 위치 근처에 오도록 offset 조정
   -->
 
-  <!-- bracket length 0.09 → pivot 가 ±0.06 일 때 stowed tip 이 body 끝(±0.15) 에 닿음 -->
-  <!-- v6.1 사양서 매칭: 얇은 암만, 끝 롤러 제거 -->
-  <xacro:property name="bracket_length" value="0.09"/>
-  <xacro:property name="bracket_width"  value="0.015"/>
-  <xacro:property name="bracket_height" value="0.012"/>
-  <xacro:property name="bracket_mass"   value="0.02"/>
+  <!-- 사진 매칭: 긴 가는 흰 cylinder 막대 (Ø10mm × 길이 100mm) -->
+  <xacro:property name="bracket_length" value="0.10"/>
+  <xacro:property name="bracket_radius" value="0.005"/>
+  <xacro:property name="bracket_mass"   value="0.015"/>
 
   <!-- 측면 서보 박스 (cosmetic) — 실로봇 측면 중앙 서보 위치 표시 -->
   <xacro:property name="servo_body_x" value="0.06"/>
@@ -65,38 +63,32 @@
                params="corner_name pivot_x pivot_y pivot_z arm_dir axis_z">
 
     <link name="gripper_${corner_name}_link">
-      <!-- 메인 브래킷 막대 -->
+      <!-- 메인 암: 흰색 cylinder 막대. 기본 cylinder 축 = Z → rpy(0,π/2,0) 로 X 축에 눕힘 -->
       <visual>
-        <origin xyz="${arm_dir * bracket_length / 2} 0 0" rpy="0 0 0"/>
+        <origin xyz="${arm_dir * bracket_length / 2} 0 0" rpy="0 ${pi/2} 0"/>
         <geometry>
-          <box size="${bracket_length} ${bracket_width} ${bracket_height}"/>
+          <cylinder radius="${bracket_radius}" length="${bracket_length}"/>
         </geometry>
-        <material name="apro_roller"/>
+        <material name="apro_marker"/>
       </visual>
 
-      <!-- collision (visual 동일) — 없으면 일부 Gazebo 버전에서 link 가 disabled -->
+      <!-- collision (visual 동일) -->
       <collision>
-        <origin xyz="${arm_dir * bracket_length / 2} 0 0" rpy="0 0 0"/>
+        <origin xyz="${arm_dir * bracket_length / 2} 0 0" rpy="0 ${pi/2} 0"/>
         <geometry>
-          <box size="${bracket_length} ${bracket_width} ${bracket_height}"/>
+          <cylinder radius="${bracket_radius}" length="${bracket_length}"/>
         </geometry>
       </collision>
 
-      <!--
-        inertial: COM 을 브래킷 중심 (arm_dir * bracket_length/2) 으로 명시.
-        box_inertia 매크로는 origin 없이 생성하므로 default (0,0,0) = link pivot 이 되어
-        parallel-axis 보정 누락 → Gazebo 가 잘못된 inertia 로 simulation.
-        명시적 origin 지정 + 직접 inertia 계산.
-      -->
       <inertial>
         <origin xyz="${arm_dir * bracket_length / 2} 0 0" rpy="0 0 0"/>
         <mass value="${bracket_mass}"/>
         <inertia
-          ixx="${bracket_mass * (bracket_width * bracket_width + bracket_height * bracket_height) / 12}"
+          ixx="${bracket_mass * bracket_radius * bracket_radius / 2}"
           ixy="0" ixz="0"
-          iyy="${bracket_mass * (bracket_length * bracket_length + bracket_height * bracket_height) / 12}"
+          iyy="${bracket_mass * (3 * bracket_radius * bracket_radius + bracket_length * bracket_length) / 12}"
           iyz="0"
-          izz="${bracket_mass * (bracket_length * bracket_length + bracket_width * bracket_width) / 12}"/>
+          izz="${bracket_mass * (3 * bracket_radius * bracket_radius + bracket_length * bracket_length) / 12}"/>
       </inertial>
     </link>
 
