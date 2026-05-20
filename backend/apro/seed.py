@@ -427,7 +427,6 @@ def _seed_emergency_logs(db) -> None:
         ("sensor_error",     "라이다 일시 오류 — 자동 복구"),
         ("path_deviation",   "경로 이탈 감지 — 재계산 후 복구"),
         ("manual_stop",      "운영자 수동 E-stop — 해제됨"),
-        ("low_battery",      "배터리 저전압 경고 — 충전 후 복구"),
     ]
 
     rng = random.Random(20260522)
