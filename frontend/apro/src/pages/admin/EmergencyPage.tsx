@@ -70,10 +70,10 @@ export default function EmergencyPage() {
         header: '설명',
         cell: (info) => {
           const v = info.getValue();
-          if (!v) return <span className="text-zinc-600">—</span>;
+          if (!v) return <span className="text-slate-600">—</span>;
           // 다른 셀과 동일한 text-sm. 길이만 truncate 처리.
           return (
-            <span className="text-zinc-300" title={v}>
+            <span className="text-slate-300" title={v}>
               {v.length > 40 ? `${v.slice(0, 40)}…` : v}
             </span>
           );
@@ -86,14 +86,14 @@ export default function EmergencyPage() {
           return v != null ? (
             <span className="tabular-nums">#{v}</span>
           ) : (
-            <span className="text-zinc-600">—</span>
+            <span className="text-slate-600">—</span>
           );
         },
       }),
       columnHelper.accessor('occurred_at', {
         header: '발생 시각',
         cell: (info) => (
-          <span className="text-zinc-300 tabular-nums">
+          <span className="text-slate-300 tabular-nums">
             {new Date(info.getValue()).toLocaleString('ko-KR')}
           </span>
         ),
@@ -110,7 +110,7 @@ export default function EmergencyPage() {
             );
           }
           return (
-            <span className="text-zinc-400 tabular-nums">
+            <span className="text-slate-400 tabular-nums">
               {new Date(v).toLocaleString('ko-KR')}
             </span>
           );
@@ -133,21 +133,21 @@ export default function EmergencyPage() {
       <header className="flex items-baseline justify-between">
         <h2 className="text-2xl font-bold text-white">긴급 로그</h2>
         {data && (
-          <span className="text-sm text-zinc-400">총 {data.items.length}건</span>
+          <span className="text-sm text-slate-400">총 {data.items.length}건</span>
         )}
       </header>
 
       {error ? (
-        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-10 text-center">
-          <p className="text-zinc-400 mb-1">BE 준비 중</p>
-          <p className="text-xs text-zinc-600">
+        <div className="bg-slate-800 border border-slate-700 rounded-xl p-10 text-center">
+          <p className="text-slate-400 mb-1">BE 준비 중</p>
+          <p className="text-xs text-slate-600">
             GET /emergency-logs 엔드포인트가 아직 구현되지 않았습니다.
           </p>
         </div>
       ) : (
         <>
           {/* 필터 */}
-          <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 flex gap-2">
+          <div className="bg-slate-800 border border-slate-700 rounded-xl p-4 flex gap-2">
             {(['all', 'open', 'resolved'] as const).map((v) => (
               <button
                 key={v}
@@ -155,7 +155,7 @@ export default function EmergencyPage() {
                 className={`px-3 py-1.5 rounded-lg text-sm border transition-colors ${
                   filterResolved === v
                     ? 'bg-sky-500/10 border-sky-500/40 text-sky-300'
-                    : 'bg-zinc-800 border-zinc-700 text-zinc-300 hover:bg-zinc-700'
+                    : 'bg-slate-700 border-slate-600 text-slate-300 hover:bg-slate-600'
                 }`}
               >
                 {v === 'all' ? '전체' : v === 'open' ? '미해결' : '복구됨'}

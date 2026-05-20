@@ -28,7 +28,7 @@ export default function RobotStatusCardLive({ robot }: Props) {
   return (
     <button
       onClick={() => navigate(`/admin/robots/${robot.robot_id}`)}
-      className="text-left bg-zinc-900 border border-zinc-800 hover:border-sky-500/40 rounded-xl p-5 transition-colors"
+      className="text-left bg-slate-800 border border-slate-700 hover:border-sky-500/40 rounded-xl p-5 transition-colors"
     >
       <div className="flex items-center justify-between mb-3">
         <span className="text-lg font-bold text-white">{robot.robot_code}</span>
@@ -39,7 +39,7 @@ export default function RobotStatusCardLive({ robot }: Props) {
       </div>
 
       <div className="flex items-center justify-between text-xs">
-        <span className="text-zinc-500">
+        <span className="text-slate-500">
           {liveLocation ? (
             <span className="tabular-nums">
               ({liveLocation.pos_x.toFixed(1)}, {liveLocation.pos_y.toFixed(1)})

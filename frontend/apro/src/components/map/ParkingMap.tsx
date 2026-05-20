@@ -127,7 +127,7 @@ export default function ParkingMap({
               width={ZONE_W}
               height={ZONE_H}
               rx={0.05}
-              className={ZONE_COLORS[a.zone as string] ?? 'fill-zinc-600'}
+              className={ZONE_COLORS[a.zone as string] ?? 'fill-slate-600'}
             />
             <text
               x={a.pos_x}
@@ -177,7 +177,7 @@ export default function ParkingMap({
                   width={0.36}
                   height={0.64}
                   rx={0.08}
-                  className="fill-zinc-300"
+                  className="fill-slate-300"
                 />
                 {/* 앞유리 — 위쪽(전방) */}
                 <rect

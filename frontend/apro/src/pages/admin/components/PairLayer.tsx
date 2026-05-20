@@ -119,7 +119,7 @@ export default function PairLayer({
           statusColor={
             leaderEffectiveStatus
               ? ROBOT_STATUS_META[leaderEffectiveStatus].text
-              : 'text-zinc-400'
+              : 'text-slate-400'
           }
           taskId={leaderStatus?.task_id ?? null}
           bounds={bounds}
@@ -142,7 +142,7 @@ export default function PairLayer({
           statusColor={
             followerEffectiveStatus
               ? ROBOT_STATUS_META[followerEffectiveStatus].text
-              : 'text-zinc-400'
+              : 'text-slate-400'
           }
           taskId={followerStatus?.task_id ?? null}
           bounds={bounds}

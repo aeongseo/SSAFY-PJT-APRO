@@ -109,7 +109,7 @@ export default function RobotPopover({
         <div
           xmlns="http://www.w3.org/1999/xhtml"
           onClick={stop}
-          className="relative bg-zinc-900/95 backdrop-blur-sm border border-zinc-700 rounded-lg shadow-xl text-white p-3 text-sm leading-relaxed"
+          className="relative bg-slate-800/95 backdrop-blur-sm border border-slate-600 rounded-lg shadow-xl text-white p-3 text-sm leading-relaxed"
           style={{ pointerEvents: 'auto' }}
         >
           {/* 헤더 */}
@@ -118,7 +118,7 @@ export default function RobotPopover({
             <button
               type="button"
               onClick={onClose}
-              className="text-zinc-400 hover:text-white shrink-0 p-0.5 -m-0.5"
+              className="text-slate-400 hover:text-white shrink-0 p-0.5 -m-0.5"
               aria-label="닫기"
             >
               <X className="w-4 h-4" aria-hidden="true" />
@@ -127,24 +127,24 @@ export default function RobotPopover({
 
           {/* 상태 */}
           <div className="flex items-baseline gap-2 mb-1">
-            <span className="text-zinc-500 w-10 shrink-0">상태</span>
+            <span className="text-slate-500 w-10 shrink-0">상태</span>
             <span className={`font-semibold ${statusColor}`}>{statusLabel}</span>
           </div>
 
           {/* Task */}
           <div className="flex items-baseline gap-2 mb-1">
-            <span className="text-zinc-500 w-10 shrink-0">작업</span>
+            <span className="text-slate-500 w-10 shrink-0">작업</span>
             {taskId != null ? (
-              <span className="text-zinc-200 tabular-nums">#{taskId}</span>
+              <span className="text-slate-200 tabular-nums">#{taskId}</span>
             ) : (
-              <span className="text-zinc-600">없음</span>
+              <span className="text-slate-600">없음</span>
             )}
           </div>
 
           {/* 위치 */}
           <div className="flex items-baseline gap-2 mb-3">
-            <span className="text-zinc-500 w-10 shrink-0">위치</span>
-            <span className="text-zinc-200 tabular-nums">
+            <span className="text-slate-500 w-10 shrink-0">위치</span>
+            <span className="text-slate-200 tabular-nums">
               ({pos_x.toFixed(2)}, {pos_y.toFixed(2)}) · {headingDeg}°
             </span>
           </div>

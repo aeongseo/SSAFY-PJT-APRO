@@ -48,10 +48,10 @@ export default function RobotLocationMiniMap({
     <button
       type="button"
       onClick={() => navigate(`/admin/slots?robot=${robotId}`)}
-      className="block w-full bg-zinc-900 border border-zinc-800 hover:border-sky-500/40 rounded-xl p-3 transition-colors group text-left"
+      className="block w-full bg-slate-800 border border-slate-700 hover:border-sky-500/40 rounded-xl p-3 transition-colors group text-left"
     >
       <div className="flex items-baseline justify-between mb-2 px-2 pt-1">
-        <p className="text-xs text-zinc-500">현재 위치</p>
+        <p className="text-xs text-slate-500">현재 위치</p>
         <p className="text-xs text-sky-400 group-hover:text-sky-300">→ 전체 맵 보기</p>
       </div>
       <div className="aspect-square w-full bg-slate-800 rounded-lg overflow-hidden">
@@ -72,7 +72,7 @@ export default function RobotLocationMiniMap({
             )}
           </ParkingMap>
         ) : (
-          <div className="w-full h-full flex items-center justify-center text-xs text-zinc-500">
+          <div className="w-full h-full flex items-center justify-center text-xs text-slate-500">
             맵 로딩 중…
           </div>
         )}

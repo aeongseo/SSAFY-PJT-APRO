@@ -50,6 +50,13 @@ export default function AdminLayout() {
   const { isAuthenticated } = useAuth();
   const location = useLocation();
 
+  // 어드민 라우트는 다크 모드 — html 에 'dark' 클래스 토글.
+  // Tailwind darkMode: 'class' 설정 기반. 키오스크로 빠질 때 정상적으로 제거된다.
+  useEffect(() => {
+    document.documentElement.classList.add('dark');
+    return () => document.documentElement.classList.remove('dark');
+  }, []);
+
   return (
     <Routes>
       <Route
@@ -111,7 +118,7 @@ function AuthenticatedShell() {
   //   Main:     top 88 (=16+56+16), left 272, right 16, bottom 16
   return (
     <MapProvider>
-      <div className="h-screen overflow-hidden bg-zinc-950 text-white relative">
+      <div className="h-screen overflow-hidden bg-slate-900 text-white relative">
         {/* 맵 배경 — main 영역에 깔린다. Overview 등은 숨김. */}
         {showMap && <AdminMapBackground />}
 

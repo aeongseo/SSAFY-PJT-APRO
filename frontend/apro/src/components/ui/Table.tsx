@@ -26,11 +26,11 @@ export default function Table<T>({
   const rows = table.getRowModel().rows;
 
   return (
-    <div className={cn('bg-zinc-900 border border-zinc-800 rounded-xl overflow-hidden', className)}>
+    <div className={cn('bg-slate-800 border border-slate-700 rounded-xl overflow-hidden', className)}>
       {/* table-fixed: 컬럼 폭을 첫 렌더 기준으로 고정 → 정렬·필터 후 콘텐츠 길이 변화로
           컬럼이 들쭉날쭉 재배치되는 현상 방지. 컬럼별 폭은 Tanstack column.size 로 지정. */}
       <table className="w-full text-sm table-fixed">
-        <thead className="bg-zinc-800/50">
+        <thead className="bg-slate-700/50">
           {table.getHeaderGroups().map((hg) => (
             <tr key={hg.id}>
               {hg.headers.map((header) => {
@@ -40,7 +40,7 @@ export default function Table<T>({
                   <th
                     key={header.id}
                     className={cn(
-                      'text-left font-semibold text-zinc-300 px-4 py-3 select-none',
+                      'text-left font-semibold text-slate-300 px-4 py-3 select-none',
                       canSort && 'cursor-pointer hover:text-white',
                     )}
                     onClick={canSort ? header.column.getToggleSortingHandler() : undefined}
@@ -60,13 +60,13 @@ export default function Table<T>({
         <tbody>
           {isLoading ? (
             <tr>
-              <td colSpan={table.getAllColumns().length} className="text-center py-10 text-zinc-500">
+              <td colSpan={table.getAllColumns().length} className="text-center py-10 text-slate-500">
                 불러오는 중…
               </td>
             </tr>
           ) : rows.length === 0 ? (
             <tr>
-              <td colSpan={table.getAllColumns().length} className="text-center py-10 text-zinc-500">
+              <td colSpan={table.getAllColumns().length} className="text-center py-10 text-slate-500">
                 {emptyMessage ?? '데이터가 없습니다.'}
               </td>
             </tr>
@@ -76,12 +76,12 @@ export default function Table<T>({
                 key={row.id}
                 onClick={onRowClick ? () => onRowClick(row.original) : undefined}
                 className={cn(
-                  'border-t border-zinc-800 hover:bg-zinc-800/40',
+                  'border-t border-slate-700 hover:bg-slate-700/40',
                   onRowClick && 'cursor-pointer',
                 )}
               >
                 {row.getVisibleCells().map((cell) => (
-                  <td key={cell.id} className="px-4 py-3 text-zinc-200">
+                  <td key={cell.id} className="px-4 py-3 text-slate-200">
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
                   </td>
                 ))}

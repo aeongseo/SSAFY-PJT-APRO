@@ -50,16 +50,16 @@ export default function LicensePlateInput({
   };
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-white flex items-center justify-center p-6">
+    <div className="min-h-screen bg-slate-50 text-slate-900 flex items-center justify-center p-6">
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-2xl bg-zinc-900 rounded-2xl p-10 shadow-2xl"
+        className="w-full max-w-2xl bg-white rounded-2xl p-10 shadow-xl border border-slate-200"
       >
         <h2 className="text-3xl font-bold mb-2">{title}</h2>
-        <p className="text-zinc-400 mb-8">차량번호를 입력해주세요 (예: 12가3456)</p>
+        <p className="text-slate-500 mb-8">차량번호를 입력해주세요 (예: 12가3456)</p>
 
         {/* 실제 차량번호판 모양 — 흰 배경 + 검은 글자, 두꺼운 외곽선.
-            입력 직관성을 높이고 키오스크 화면에서 시선이 자연스럽게 모인다. */}
+            라이트 페이지 안에서도 짙은 외곽선이 시선을 모아 입력 위치를 강조한다. */}
         <input
           type="text"
           value={value}
@@ -67,31 +67,39 @@ export default function LicensePlateInput({
           autoFocus
           inputMode="text"
           placeholder="12가3456"
-          className="w-full h-24 px-6 text-4xl text-center tracking-[0.15em] font-bold rounded-2xl bg-white text-zinc-900 placeholder:text-zinc-400 border-4 border-zinc-800 focus:border-sky-500 focus:outline-none focus:ring-4 focus:ring-sky-500/20 transition-all disabled:opacity-60"
+          className="w-full h-24 px-6 text-4xl text-center tracking-[0.15em] font-bold rounded-2xl bg-white text-slate-900 placeholder:text-slate-400 border-4 border-slate-800 focus:border-sky-600 focus:outline-none focus:ring-4 focus:ring-sky-500/20 transition-all disabled:opacity-60"
           disabled={isSubmitting}
         />
 
         <div className="min-h-6 mt-2">
           {errorMessage ? (
-            <p className="text-rose-400 text-sm">{errorMessage}</p>
+            <p className="text-rose-600 text-sm font-medium">{errorMessage}</p>
           ) : showFormatHint ? (
-            <p className="text-amber-300 text-xs">
+            <p className="text-amber-600 text-xs">
               번호판 형식이 일반적이지 않습니다 (예: 12가3456, 서울12가3456). 그대로 진행할 수 있습니다.
             </p>
           ) : null}
         </div>
 
         <div className="grid grid-cols-2 gap-4 mt-8">
+          {/* 취소 — 라이트 페이지용 outline (Button ghost 기본은 다크 톤이라 override). */}
           <Button
             type="button"
             variant="ghost"
             size="lg"
             onClick={onCancel}
             disabled={isSubmitting}
+            className="bg-transparent hover:bg-slate-100 text-slate-700 border border-slate-300"
           >
             취소
           </Button>
-          <Button type="submit" variant="primary" size="lg" disabled={!canSubmit}>
+          <Button
+            type="submit"
+            variant="primary"
+            size="lg"
+            disabled={!canSubmit}
+            className="bg-sky-600 hover:bg-sky-700"
+          >
             {isSubmitting ? '처리 중…' : submitLabel}
           </Button>
         </div>

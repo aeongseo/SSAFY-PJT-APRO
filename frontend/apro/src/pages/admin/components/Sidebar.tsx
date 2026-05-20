@@ -21,8 +21,8 @@ export default function Sidebar() {
   return (
     // 플로팅 카드 — 외부 위치/사이즈는 AdminLayout 의 absolute positioning 으로 결정.
     // h-full / w-full 로 부모 컨테이너를 가득 채우며, 카드 자체 스타일(둥근 모서리·테두리·그림자)만 책임진다.
-    <aside className="h-full w-full bg-zinc-900/90 backdrop-blur-md border border-zinc-800 rounded-2xl shadow-2xl flex flex-col overflow-hidden">
-      <div className="px-6 h-14 flex items-center border-b border-zinc-800/80">
+    <aside className="h-full w-full bg-slate-800/90 backdrop-blur-md border border-slate-700 rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+      <div className="px-6 h-14 flex items-center border-b border-slate-700/80">
         <h1 className="text-lg font-bold text-white">apro 관제</h1>
       </div>
 
@@ -38,7 +38,7 @@ export default function Sidebar() {
                   'flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors',
                   isActive
                     ? 'bg-sky-500/10 text-sky-400'
-                    : 'text-zinc-400 hover:text-white hover:bg-zinc-800',
+                    : 'text-slate-400 hover:text-white hover:bg-slate-700',
                 )
               }
             >
@@ -49,7 +49,7 @@ export default function Sidebar() {
         })}
       </nav>
 
-      <div className="px-6 py-3 border-t border-zinc-800/80 text-xs text-zinc-500">
+      <div className="px-6 py-3 border-t border-slate-700/80 text-xs text-slate-500">
         v0.1.0
       </div>
     </aside>

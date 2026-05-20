@@ -39,9 +39,9 @@ export default function KioskExit() {
         onPrimary={() => navigate('/')}
       >
         <div className="grid grid-cols-2 gap-4 items-stretch">
-          <div className="bg-zinc-800 rounded-xl p-6 flex flex-col justify-center">
-            <p className="text-sm text-zinc-400 mb-1">차량번호</p>
-            <p className="text-2xl font-bold">{license_plate}</p>
+          <div className="bg-slate-100 rounded-xl p-6 flex flex-col justify-center">
+            <p className="text-sm text-slate-500 mb-1">차량번호</p>
+            <p className="text-2xl font-bold text-slate-900">{license_plate}</p>
           </div>
           <KioskMapPreview recordId={record_id} destination="exit" slotId={null} />
         </div>
