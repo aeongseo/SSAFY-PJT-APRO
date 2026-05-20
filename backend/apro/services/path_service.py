@@ -115,10 +115,15 @@ def select_best_robot(
         robots = candidates
     elif prefer_idle:
         # idle 로봇을 우선 후보로 삼고, 없으면 전체 로봇을 대상으로 한다.
+        # fallback 시에도 follower 는 제외한다. follower 는 서버에서 직접 태스크를 받지 않고
+        # leader 의 cmd_vel 만 추종하므로 후보로 잡으면 발행은 되지만 로봇이 안 움직여
+        # 침묵 실패(MQTT 는 나갔는데 ack 영영 없음)가 발생한다. get_idle_robots 의 leader
+        # 필터와 의도를 일치시킨다.
         idle = get_idle_robots(db)
-        robots = idle if idle else db.query(Robot).all()
+        robots = idle if idle else db.query(Robot).filter(Robot.robot_role == "leader").all()
     else:
-        robots = db.query(Robot).all()
+        # prefer_idle=False 경로도 동일 이유로 leader 만 후보.
+        robots = db.query(Robot).filter(Robot.robot_role == "leader").all()
 
     best_robot = None
     min_score = float("inf")
