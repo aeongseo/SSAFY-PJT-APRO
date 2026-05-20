@@ -21,8 +21,8 @@
       - extended 시 cradle 이 휠 위치 근처에 오도록 offset 조정
   -->
 
-  <!-- 사진 매칭: 긴 가는 흰 cylinder 막대 (Ø10mm × 길이 100mm) -->
-  <xacro:property name="bracket_length" value="0.10"/>
+  <!-- 사진 매칭: 가는 흰 cylinder 막대 (Ø10mm × 길이 80mm) -->
+  <xacro:property name="bracket_length" value="0.08"/>
   <xacro:property name="bracket_radius" value="0.005"/>
   <xacro:property name="bracket_mass"   value="0.015"/>
 
