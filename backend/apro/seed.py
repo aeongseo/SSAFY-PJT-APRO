@@ -150,8 +150,7 @@ def _seed_parking_slots(db) -> None:
 # ── 4) parking_record ─────────────────────────────────────────────────────────
 
 # 현재 점유 중이어야 할 슬롯 (apriltag node id 기준) — 그 외는 모두 available.
-# C=7 풀맵 매핑: 1→P1-7, 7→P2-7, 15→P1-6, 26→P2-5, 27→P2-6, 33→P3-6.
-OCCUPIED_SLOT_NODE_IDS: set[int] = {1, 7, 15, 26, 27, 33}
+OCCUPIED_SLOT_NODE_IDS: set[int] = {1, 7, 43}
 
 # 시간대별 입차 가중치 (0~23시). 출근(8~10) / 퇴근(18~20) 피크,
 # 새벽 한산. 시간대별 입출차 분포 그래프를 그릴 때 의미 있는 패턴이 나오도록 설계.
@@ -279,7 +278,7 @@ def _seed_parking_records(db) -> None:
         rows,
     )
 
-    # 슬롯 상태 동기화 — OCCUPIED 노드(1, 7, 15, 26, 27, 33) 만 occupied, 나머지는 available 유지.
+    # 슬롯 상태 동기화 — OCCUPIED_SLOT_NODE_IDS 만 occupied, 나머지는 available 유지.
     from sqlalchemy import bindparam
     db.execute(
         text(
