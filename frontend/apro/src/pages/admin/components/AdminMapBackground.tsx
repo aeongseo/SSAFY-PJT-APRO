@@ -26,6 +26,7 @@ import ParkingMap, {
 import { isMockSlotId } from '@/constants/fullmapMock';
 
 import { useMapContext } from '../MapContext';
+import EntryZoneCars from './EntryZoneCars';
 import PairLayer from './PairLayer';
 
 // zoom 한계: 초기 폭 대비 0.2x ~ 4x.
@@ -239,6 +240,9 @@ export default function AdminMapBackground() {
                 />
               );
             })}
+
+            {/* 입차 zone 대기 차량 — 슬롯 클릭과 페어 마커 사이 z-order */}
+            <EntryZoneCars apriltags={apriltagsData.items} />
 
             {/* 페어 오버레이 — 선택된 로봇이 속한 페어를 맨 뒤에 그려 팝오버를 위로 */}
             {[...pairs]
