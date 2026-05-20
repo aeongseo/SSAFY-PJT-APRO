@@ -71,6 +71,10 @@ class KeyboardPairDemoNode(Node):
         self.declare_parameter('sequence_timeout_factor', 1.5)
         self.declare_parameter('lift_settle_s', 0.6)
         self.declare_parameter('follower_align_scale', 0.5)
+        # follower 단독 보정 — HW 캘리브레이션 차이 보상 (vx, vy 만; wz 는 페어 yaw 동기화 위해 양쪽 동일).
+        self.declare_parameter('follower_vx_scale', 1.0)
+        self.declare_parameter('follower_vy_scale', 1.0)
+        self.declare_parameter('follower_scale_step', 0.05)
         self.declare_parameter('leader_ns', '/leader')
         self.declare_parameter('follower_ns', '/follower')
         self.declare_parameter('sequence_file', '')
@@ -85,6 +89,9 @@ class KeyboardPairDemoNode(Node):
         self.timeout_factor = float(gp('sequence_timeout_factor').value)
         self.lift_settle_s = float(gp('lift_settle_s').value)
         self.follower_align_scale = float(gp('follower_align_scale').value)
+        self.follower_vx_scale = float(gp('follower_vx_scale').value)
+        self.follower_vy_scale = float(gp('follower_vy_scale').value)
+        self.follower_scale_step = float(gp('follower_scale_step').value)
         leader_ns = gp('leader_ns').value
         follower_ns = gp('follower_ns').value
         seq_file = gp('sequence_file').value
@@ -144,12 +151,18 @@ class KeyboardPairDemoNode(Node):
 
     def _print_help(self):
         bar = '=' * 60
-        sys.stdout.write(f'\r\n{bar}\r\n  MODE: {self.mode}   scale={self.scale:.2f}   D={self.D:.2f}m\r\n')
+        sys.stdout.write(
+            f'\r\n{bar}\r\n  MODE: {self.mode}   scale={self.scale:.2f}   '
+            f'D={self.D:.2f}m   '
+            f'follower_vx={self.follower_vx_scale:.2f} '
+            f'follower_vy={self.follower_vy_scale:.2f}\r\n'
+        )
         if self.mode == 'COMBO':
             sys.stdout.write(
                 '  w/s: forward/back   a/d: strafe L/R\r\n'
                 '  q/e: pair rotate L/R   z/c: scale -/+\r\n'
                 '  1/2: lift/lower (both)   space: STOP\r\n'
+                "  ,/.: follower_vx -/+   ;/': follower_vy -/+\r\n"
                 '  Enter: run sequence   m: -> FOLLOWER\r\n'
             )
         else:
@@ -162,14 +175,16 @@ class KeyboardPairDemoNode(Node):
         sys.stdout.flush()
 
     def _build_combo_twists(self):
+        # follower 의 vx, vy 에만 HW 캘리브레이션 scale 적용. wz 는 양쪽 동일
+        # (페어 yaw 동기화 유지 — 회전 보정 비대칭하면 페어 비틀림).
         leader = Twist()
         follower = Twist()
         s = self.scale
         wz_s = self.wz * s
         leader.linear.x = self.vx * s
-        follower.linear.x = self.vx * s
+        follower.linear.x = self.vx * s * self.follower_vx_scale
         leader.linear.y = self.vy * s - wz_s * self.D / 2.0
-        follower.linear.y = self.vy * s + wz_s * self.D / 2.0
+        follower.linear.y = (self.vy * s + wz_s * self.D / 2.0) * self.follower_vy_scale
         leader.angular.z = wz_s
         follower.angular.z = wz_s
         return leader, follower
@@ -180,8 +195,8 @@ class KeyboardPairDemoNode(Node):
         else:
             leader = Twist()
             follower = Twist()
-            follower.linear.x = self.f_vx
-            follower.linear.y = self.f_vy
+            follower.linear.x = self.f_vx * self.follower_vx_scale
+            follower.linear.y = self.f_vy * self.follower_vy_scale
             follower.angular.z = self.f_wz
         self.pub_leader_cmd.publish(leader)
         self.pub_follower_cmd.publish(follower)
@@ -247,6 +262,22 @@ class KeyboardPairDemoNode(Node):
             self._publish_lift(True)
         elif key == '2':
             self._publish_lift(False)
+        elif key == ',':
+            self.follower_vx_scale = max(0.1, self.follower_vx_scale - self.follower_scale_step)
+            sys.stdout.write(f'  follower_vx_scale={self.follower_vx_scale:.2f}\r\n')
+            sys.stdout.flush()
+        elif key == '.':
+            self.follower_vx_scale = min(2.0, self.follower_vx_scale + self.follower_scale_step)
+            sys.stdout.write(f'  follower_vx_scale={self.follower_vx_scale:.2f}\r\n')
+            sys.stdout.flush()
+        elif key == ';':
+            self.follower_vy_scale = max(0.1, self.follower_vy_scale - self.follower_scale_step)
+            sys.stdout.write(f'  follower_vy_scale={self.follower_vy_scale:.2f}\r\n')
+            sys.stdout.flush()
+        elif key == "'":
+            self.follower_vy_scale = min(2.0, self.follower_vy_scale + self.follower_scale_step)
+            sys.stdout.write(f'  follower_vy_scale={self.follower_vy_scale:.2f}\r\n')
+            sys.stdout.flush()
         elif key in ('\r', '\n'):
             self.run_sequence()
 

@@ -26,6 +26,13 @@ keyboard_pair_demo_node:
     # FOLLOWER 미세 정렬 모드 속도 배수 (max_linear_speed × 이 값)
     follower_align_scale: 0.5
 
+    # follower 단독 보정 — HW 캘리브레이션 차이 (모터/휠 직경/슬립) 보상.
+    # vx, vy 에만 적용; wz 는 페어 yaw 동기화 위해 양쪽 동일 (보정 X).
+    # 시연 중 ,/. 키로 vx, ;/' 키로 vy 를 follower_scale_step 단위 조정.
+    follower_vx_scale: 1.0
+    follower_vy_scale: 1.0
+    follower_scale_step: 0.05
+
     # cmd_vel / lift_cmd / odom 네임스페이스 — 양쪽 RPi5 의
     # can_bridge_node 를 --ros-args -r __ns:=/leader 처럼 띄울 때 매칭.
     leader_ns: /leader
