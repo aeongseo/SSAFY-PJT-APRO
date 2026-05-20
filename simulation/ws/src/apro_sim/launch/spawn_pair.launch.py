@@ -70,6 +70,8 @@ def _rsp(robot_id, robot_description):
             'robot_description': robot_description,
             'use_sim_time': True,
         }],
+        # "Moved backwards in time" 워닝 폭주 억제 (sim time jitter 무해함)
+        arguments=['--ros-args', '--log-level', 'robot_state_publisher:=ERROR'],
     )
 
 
