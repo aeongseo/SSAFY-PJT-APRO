@@ -2,7 +2,7 @@
 <sdf version="1.10">
   <!--
     Genesis GV70 (lowpoly .glb mesh).
-    사전 주차 차량용 — scale 0.150.
+    natural world bbox 0.047 → 0.70m 위해 scale 14.9.
   -->
   <model name="car_gv70">
     <static>true</static>
@@ -24,7 +24,7 @@
         <geometry>
           <mesh>
             <uri>../meshes/gv70.glb</uri>
-            <scale>0.150 0.150 0.150</scale>
+            <scale>14.9 14.9 14.9</scale>
           </mesh>
         </geometry>
       </visual>
