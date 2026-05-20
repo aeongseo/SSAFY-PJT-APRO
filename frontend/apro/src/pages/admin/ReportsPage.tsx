@@ -1,7 +1,10 @@
 // 어드민 리포트 페이지 — 기간 선택 후 주요 KPI / 트렌드 집계.
 //
-// 데이터 소스: GET /parking/records (date_from/date_to + size=100 페이지네이션),
-// GET /emergency-logs (전체). 새 BE 엔드포인트 없이 클라이언트 집계.
+// 데이터 소스: GET /parking/records (date_from/date_to + size=100 페이지네이션) →
+// 각 record_id 로 GET /parking/records/{id} 병렬 보강, GET /emergency-logs (전체).
+// list 응답은 entry_time/exit_time 을 포함하지 않으므로 detail 호출이 필수
+// (BE RecordListItem 스키마: record_id/license_plate/slot_code/parking_status 4개).
+// 새 BE 엔드포인트 없이 클라이언트 집계.
 //
 // 구성
 //   - 기간 선택 (오늘 / 7일 / 30일 / 사용자 정의)
@@ -10,8 +13,9 @@
 //   - 슬롯별 사용 빈도 (table)
 //   - 긴급 로그 사유별 분포
 //
-// 한계: BE size 최대 100, 최대 10페이지(1000건)까지 집계. 그 이상은 BE 집계 endpoint 필요.
+// 한계: BE size 최대 100 → list 1 + detail N(≤100) 호출. 시연 규모 가정.
 import { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   Bar,
   BarChart,
@@ -24,8 +28,8 @@ import {
 } from 'recharts';
 
 import { useEmergencyLogs } from '@/api/emergency';
-import { useRecords } from '@/api/record';
-import type { EmergencyReason, ParkingStatus } from '@/types/api';
+import { getRecord, getRecords } from '@/api/record';
+import type { EmergencyReason, ParkingStatus, RecordDetailResponse } from '@/types/api';
 
 type Preset = 'today' | '7d' | '30d' | 'custom';
 
@@ -87,18 +91,31 @@ export default function ReportsPage() {
     };
   }, [preset, customFrom, customTo]);
 
-  // 단일 페이지 max=100 호출 — 1000건 이상 환경에선 BE 집계가 필요하지만 시연 규모엔 충분.
-  // 향후 페이지네이션 루프 또는 BE 집계 endpoint 추가 검토.
-  const { data: recordsData, isLoading } = useRecords(
-    range
-      ? {
-          date_from: range.from,
-          date_to: range.to,
-          size: 100,
-        }
-      : { size: 100 },
+  // list + 각 record detail 병렬 보강. list 응답에는 entry_time/exit_time 이 없어
+  // KPI/차트 계산이 0 으로 떨어지던 버그를 detail 호출로 보강.
+  // 단일 페이지 max=100 → detail 도 최대 100 (시연 규모). 그 이상은 BE 집계 endpoint 필요.
+  const listParams = useMemo(
+    () =>
+      range
+        ? { date_from: range.from, date_to: range.to, size: 100 as const }
+        : { size: 100 as const },
+    [range],
   );
-  const records = useMemo(() => recordsData?.items ?? [], [recordsData?.items]);
+
+  const { data: recordsData, isLoading } = useQuery({
+    queryKey: ['reports-records-detailed', listParams],
+    queryFn: async () => {
+      const list = await getRecords(listParams);
+      const details = await Promise.all(
+        list.items.map((r) => getRecord(r.record_id)),
+      );
+      return { total: list.total, items: details };
+    },
+  });
+  const records: RecordDetailResponse[] = useMemo(
+    () => recordsData?.items ?? [],
+    [recordsData?.items],
+  );
 
   // 긴급 로그는 전체 기간 (BE 가 date filter 미지원). 사유별 카운트만 표시.
   const { data: emergencyData } = useEmergencyLogs({ resolved: null });
