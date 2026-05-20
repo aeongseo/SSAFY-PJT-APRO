@@ -10,7 +10,7 @@
 //   - 기간 선택 (오늘 / 7일 / 30일 / 사용자 정의)
 //   - 4 KPI 카드 (입차/출차/평균 주차 시간/피크 시간대)
 //   - 시간대별 입출차 차트
-//   - 슬롯별 사용 빈도 (table)
+//   - 슬롯별 사용 빈도 (맵 heatmap)
 //   - 긴급 로그 사유별 분포
 //
 // 한계: BE size 최대 100 → list 1 + detail N(≤100) 호출. 시연 규모 가정.
@@ -29,7 +29,10 @@ import {
 
 import { useEmergencyLogs } from '@/api/emergency';
 import { getRecord, getRecords } from '@/api/record';
-import type { EmergencyReason, ParkingStatus, RecordDetailResponse } from '@/types/api';
+import { useSlots } from '@/api/slot';
+import ParkingMap from '@/components/map/ParkingMap';
+import { FULLMAP_MOCK_APRILTAGS } from '@/constants/fullmapMock';
+import type { EmergencyReason, RecordDetailResponse } from '@/types/api';
 
 type Preset = 'today' | '7d' | '30d' | 'custom';
 
@@ -39,14 +42,6 @@ const PRESET_OPTIONS: { value: Preset; label: string }[] = [
   { value: '30d', label: '최근 30일' },
   { value: 'custom', label: '직접 선택' },
 ];
-
-const STATUS_LABEL: Record<ParkingStatus, string> = {
-  unassigned: '미배정',
-  assigned: '배정',
-  parked: '주차중',
-  retrieve_requested: '출차요청',
-  retrieved: '출차완료',
-};
 
 const REASON_LABEL: Record<EmergencyReason, string> = {
   sensor_error: '센서 오류',
@@ -318,33 +313,9 @@ export default function ReportsPage() {
         </div>
       </div>
 
-      {/* 슬롯 빈도 + 긴급 분포 (2-col) */}
+      {/* 슬롯 빈도 (맵 heatmap) + 긴급 분포 (2-col) */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="bg-slate-800 border border-slate-700 rounded-xl p-5">
-          <h3 className="text-base font-semibold text-white mb-4">슬롯별 사용 빈도</h3>
-          {slotUsage.length === 0 ? (
-            <p className="text-sm text-slate-500">기간 내 배정된 슬롯이 없습니다.</p>
-          ) : (
-            <div className="overflow-auto max-h-64">
-              <table className="w-full text-sm">
-                <thead className="text-xs text-slate-500 sticky top-0 bg-slate-800">
-                  <tr>
-                    <th className="text-left font-medium pb-2">슬롯</th>
-                    <th className="text-right font-medium pb-2">사용 횟수</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {slotUsage.map((s) => (
-                    <tr key={s.code} className="border-t border-slate-700">
-                      <td className="py-1.5 text-slate-200 tabular-nums">{s.code}</td>
-                      <td className="py-1.5 text-slate-200 tabular-nums text-right">{s.count}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
+        <SlotUsageHeatmap usage={slotUsage} />
 
         <div className="bg-slate-800 border border-slate-700 rounded-xl p-5">
           <div className="flex items-baseline justify-between mb-4">
@@ -375,27 +346,6 @@ export default function ReportsPage() {
           )}
         </div>
       </div>
-
-      {/* 상태별 분포 (참고) */}
-      <div className="bg-slate-800 border border-slate-700 rounded-xl p-5">
-        <h3 className="text-base font-semibold text-white mb-4">기록 상태별 분포</h3>
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-          {(['unassigned', 'assigned', 'parked', 'retrieve_requested', 'retrieved'] as ParkingStatus[]).map(
-            (st) => {
-              const n = records.filter((r) => r.parking_status === st).length;
-              return (
-                <div
-                  key={st}
-                  className="bg-slate-700/50 rounded-lg p-3 text-center"
-                >
-                  <p className="text-xs text-slate-400 mb-1">{STATUS_LABEL[st]}</p>
-                  <p className="text-xl font-bold text-white tabular-nums">{n}</p>
-                </div>
-              );
-            },
-          )}
-        </div>
-      </div>
     </div>
   );
 }
@@ -418,6 +368,85 @@ function KpiCard({ label, value, suffix, loading }: KpiCardProps) {
           {value}
           {suffix && <span className="text-base text-slate-400 ml-1">{suffix}</span>}
         </p>
+      )}
+    </div>
+  );
+}
+
+// ─── 슬롯별 사용 빈도 — ParkingMap 위에 단일 색(sky) 투명도 heatmap 으로 표시 ──
+interface SlotUsageHeatmapProps {
+  usage: { code: string; count: number }[];
+}
+
+function SlotUsageHeatmap({ usage }: SlotUsageHeatmapProps) {
+  const slotsQuery = useSlots();
+
+  // 코드 → count 매핑
+  const usageByCode = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const u of usage) m.set(u.code, u.count);
+    return m;
+  }, [usage]);
+
+  const maxCount = useMemo(
+    () => usage.reduce((mx, u) => Math.max(mx, u.count), 0),
+    [usage],
+  );
+
+  return (
+    <div className="bg-slate-800 border border-slate-700 rounded-xl p-5">
+      <div className="flex items-baseline justify-between mb-4">
+        <h3 className="text-base font-semibold text-white">슬롯별 사용 빈도</h3>
+        <span className="text-xs text-slate-500">
+          {usage.length === 0 ? '데이터 없음' : `최대 ${maxCount}회`}
+        </span>
+      </div>
+
+      {!slotsQuery.data ? (
+        <p className="text-sm text-slate-500">불러오는 중…</p>
+      ) : (
+        <div className="bg-slate-900/60 rounded-lg overflow-hidden aspect-[16/10]">
+          <ParkingMap
+            apriltags={FULLMAP_MOCK_APRILTAGS}
+            slots={slotsQuery.data.items}
+            className="w-full h-full"
+          >
+            {() => (
+              <>
+                {slotsQuery.data.items.map((slot) => {
+                  if (slot.apriltag_id == null) return null;
+                  const tag = FULLMAP_MOCK_APRILTAGS.find((a) => a.id === slot.apriltag_id);
+                  if (!tag) return null;
+                  const count = usageByCode.get(slot.slot_code) ?? 0;
+                  // opacity 범위: 0건 → 0 (덧칠 없음), 최대치 → 0.85.
+                  const opacity = maxCount > 0 ? (count / maxCount) * 0.85 : 0;
+                  if (opacity === 0) return null;
+                  return (
+                    <rect
+                      key={`heat-${slot.slot_id}`}
+                      x={tag.pos_x - 0.25}
+                      y={-tag.pos_y - 0.425}
+                      width={0.5}
+                      height={0.85}
+                      fill="#38bdf8"
+                      opacity={opacity}
+                      pointerEvents="none"
+                    />
+                  );
+                })}
+              </>
+            )}
+          </ParkingMap>
+        </div>
+      )}
+
+      {/* 범례 — 색 강도 의미. 데이터 없을 땐 숨김. */}
+      {maxCount > 0 && (
+        <div className="mt-3 flex items-center gap-2 text-xs text-slate-400">
+          <span>0회</span>
+          <div className="flex-1 h-2 rounded-full bg-gradient-to-r from-sky-400/0 to-sky-400/85" />
+          <span>{maxCount}회</span>
+        </div>
       )}
     </div>
   );

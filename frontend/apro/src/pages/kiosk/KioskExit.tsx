@@ -29,7 +29,7 @@ export default function KioskExit() {
   };
 
   if (view.type === 'success') {
-    const { record_id, license_plate, message } = view.data;
+    const { license_plate, message } = view.data;
     return (
       <ResultCard
         variant="success"
@@ -43,7 +43,7 @@ export default function KioskExit() {
             <p className="text-sm text-slate-500 mb-1">차량번호</p>
             <p className="text-2xl font-bold text-slate-900">{license_plate}</p>
           </div>
-          <KioskMapPreview recordId={record_id} destination="exit" slotId={null} />
+          <KioskMapPreview destination="exit" slotId={null} />
         </div>
       </ResultCard>
     );
