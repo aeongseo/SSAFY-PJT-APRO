@@ -2,7 +2,7 @@
 <sdf version="1.10">
   <!--
     Tesla Model 3 (lowpoly .glb mesh).
-    사전 주차 차량용 — scale 0.150.
+    natural world bbox 525.8 (node transform 적용) → 0.70m 위해 scale 0.00133.
   -->
   <model name="car_model3">
     <static>true</static>
@@ -24,7 +24,7 @@
         <geometry>
           <mesh>
             <uri>../meshes/model_3.glb</uri>
-            <scale>0.150 0.150 0.150</scale>
+            <scale>0.00133 0.00133 0.00133</scale>
           </mesh>
         </geometry>
       </visual>
