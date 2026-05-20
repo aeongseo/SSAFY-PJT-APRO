@@ -14,6 +14,7 @@ import { FALLBACK_ROBOTS } from '@/constants/robots';
 import RecentEvents from './components/RecentEvents';
 import RobotStatusCardLive from './components/RobotStatusCardLive';
 import StatCard from './components/StatCard';
+import SystemHealthCard from './components/SystemHealthCard';
 
 /** 오늘 0시 (KST) 의 ISO 8601 문자열. */
 function todayStartIso(): string {
@@ -110,8 +111,13 @@ export default function OverviewPage() {
         </div>
       </section>
 
-      {/* 최근 이벤트 */}
-      <RecentEvents />
+      {/* 하단 2-col: 시스템 헬스 (1/3) + 최근 이벤트 (2/3) */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <SystemHealthCard />
+        <div className="lg:col-span-2">
+          <RecentEvents />
+        </div>
+      </div>
     </div>
   );
 }

@@ -125,13 +125,14 @@ function AuthenticatedShell() {
         {/* 맵 배경 — main 영역에 깔린다. Overview 등은 숨김. */}
         {showMap && <AdminMapBackground />}
 
-        {/* 좌측 세로 플로팅 사이드바 */}
-        <div className="absolute top-4 left-4 bottom-4 w-60">
+        {/* 좌측 세로 플로팅 사이드바 — main 콘텐츠 위 (드롭다운/팝오버가 가려지지 않게) */}
+        <div className="absolute top-4 left-4 bottom-4 w-60 z-20">
           <Sidebar />
         </div>
 
-        {/* 상단 가로 플로팅 헤더 — 사이드바 우측부터 시작 */}
-        <div className="absolute top-4 left-[17rem] right-4 h-14">
+        {/* 상단 가로 플로팅 헤더 — 사이드바 우측부터 시작. 헤더 내부 팝오버(헬스 디테일 등)가
+            main 의 텍스트 위에 자연스럽게 떠야 하므로 main(default stacking) 보다 위 z-index. */}
+        <div className="absolute top-4 left-[17rem] right-4 h-14 z-20">
           <Header />
         </div>
 
