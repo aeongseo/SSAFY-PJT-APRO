@@ -13,8 +13,8 @@ interface Props extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const variantClasses: Record<Variant, string> = {
   primary: 'bg-sky-500 hover:bg-sky-400 text-white',
-  secondary: 'bg-zinc-700 hover:bg-zinc-600 text-white',
-  ghost: 'bg-transparent hover:bg-zinc-800 text-zinc-200',
+  secondary: 'bg-slate-600 hover:bg-slate-600 text-white',
+  ghost: 'bg-transparent hover:bg-slate-700 text-slate-200',
   danger: 'bg-rose-500 hover:bg-rose-400 text-white',
 };
 

@@ -19,21 +19,21 @@ export default function RobotsPage() {
       <header className="flex items-baseline justify-between">
         <h2 className="text-2xl font-bold text-white">로봇</h2>
         {robotsQuery.data && (
-          <span className="text-sm text-zinc-400">총 {robotsQuery.data.items.length}대</span>
+          <span className="text-sm text-slate-400">총 {robotsQuery.data.items.length}대</span>
         )}
       </header>
 
       {robotsQuery.error ? (
-        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-10 text-center">
-          <p className="text-zinc-400 mb-1">BE 준비 중</p>
-          <p className="text-xs text-zinc-600">
+        <div className="bg-slate-800 border border-slate-700 rounded-xl p-10 text-center">
+          <p className="text-slate-400 mb-1">BE 준비 중</p>
+          <p className="text-xs text-slate-600">
             GET /robots 엔드포인트가 아직 구현되지 않았습니다.
           </p>
         </div>
       ) : robotsQuery.isLoading ? (
-        <p className="text-sm text-zinc-500">불러오는 중…</p>
+        <p className="text-sm text-slate-500">불러오는 중…</p>
       ) : !robotsQuery.data || robotsQuery.data.items.length === 0 ? (
-        <p className="text-sm text-zinc-500">등록된 로봇이 없습니다.</p>
+        <p className="text-sm text-slate-500">등록된 로봇이 없습니다.</p>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {robotsQuery.data.items.map((r) => (
@@ -58,11 +58,11 @@ function RobotCard({ robot, onClick }: { robot: RobotListItem; onClick: () => vo
   return (
     <button
       onClick={onClick}
-      className="text-left bg-zinc-900 border border-zinc-800 hover:border-sky-500/40 hover:bg-zinc-800/50 rounded-xl p-5 transition-colors"
+      className="text-left bg-slate-800 border border-slate-700 hover:border-sky-500/40 hover:bg-slate-700/50 rounded-xl p-5 transition-colors"
     >
       <div className="flex items-baseline justify-between mb-3">
         <span className="text-lg font-bold text-white">{robot.robot_code}</span>
-        <span className="text-xs text-zinc-500 tabular-nums">#{robot.robot_id}</span>
+        <span className="text-xs text-slate-500 tabular-nums">#{robot.robot_id}</span>
       </div>
       <div className="flex items-center justify-between">
         <span className={`text-sm font-semibold ${status.text}`}>{status.label}</span>

@@ -23,11 +23,11 @@ const STATUS_OPTIONS: { value: ParkingStatus | ''; label: string }[] = [
 ];
 
 const STATUS_LABEL: Record<ParkingStatus, { label: string; color: string }> = {
-  unassigned: { label: '미배정', color: 'text-zinc-400' },
+  unassigned: { label: '미배정', color: 'text-slate-400' },
   assigned: { label: '배정', color: 'text-sky-400' },
   parked: { label: '주차중', color: 'text-emerald-400' },
   retrieve_requested: { label: '출차요청', color: 'text-amber-400' },
-  retrieved: { label: '출차완료', color: 'text-zinc-400' },
+  retrieved: { label: '출차완료', color: 'text-slate-400' },
 };
 
 const PAGE_SIZE = 20;
@@ -87,7 +87,7 @@ export default function RecordsPage() {
       }),
       columnHelper.accessor('slot_code', {
         header: '슬롯',
-        cell: (info) => info.getValue() ?? <span className="text-zinc-600">—</span>,
+        cell: (info) => info.getValue() ?? <span className="text-slate-600">—</span>,
         // null('—') 은 항상 맨 뒤로 — 기본 정렬은 null 비교를 정의 안 해 위치가 들쭉날쭉.
         sortingFn: (a, b, columnId) => {
           const av = a.getValue<string | null>(columnId);
@@ -104,7 +104,7 @@ export default function RecordsPage() {
           const s = STATUS_LABEL[info.getValue()];
           return (
             <span
-              className={`inline-block px-2 py-0.5 rounded-full bg-zinc-800 text-xs font-semibold ${s.color}`}
+              className={`inline-block px-2 py-0.5 rounded-full bg-slate-700 text-xs font-semibold ${s.color}`}
             >
               {s.label}
             </span>
@@ -132,20 +132,20 @@ export default function RecordsPage() {
     <div className="space-y-6">
       <header className="flex items-baseline justify-between">
         <h2 className="text-2xl font-bold text-white">주차 기록</h2>
-        <span className="text-sm text-zinc-400">총 {data?.total ?? 0}건</span>
+        <span className="text-sm text-slate-400">총 {data?.total ?? 0}건</span>
       </header>
 
       {/* 필터 영역 */}
-      <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 flex flex-wrap gap-3 items-end">
+      <div className="bg-slate-800 border border-slate-700 rounded-xl p-4 flex flex-wrap gap-3 items-end">
         <div className="flex flex-col gap-1">
-          <label className="text-xs text-zinc-400">상태</label>
+          <label className="text-xs text-slate-400">상태</label>
           <select
             value={status}
             onChange={(e) => {
               setStatus(e.target.value as ParkingStatus | '');
               setPage(1);
             }}
-            className="h-10 bg-zinc-800 border border-zinc-700 rounded-lg px-3 text-sm text-white focus:outline-none focus:border-sky-500"
+            className="h-10 bg-slate-700 border border-slate-600 rounded-lg px-3 text-sm text-white focus:outline-none focus:border-sky-500"
           >
             {STATUS_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -156,14 +156,14 @@ export default function RecordsPage() {
         </div>
 
         <div className="flex flex-col gap-1 flex-1 min-w-[200px]">
-          <label className="text-xs text-zinc-400">차량번호 검색</label>
+          <label className="text-xs text-slate-400">차량번호 검색</label>
           <input
             type="text"
             value={licensePlateInput}
             onChange={(e) => setLicensePlateInput(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && applySearch()}
             placeholder="12가1234"
-            className="h-10 bg-zinc-800 border border-zinc-700 rounded-lg px-3 text-sm text-white focus:outline-none focus:border-sky-500"
+            className="h-10 bg-slate-700 border border-slate-600 rounded-lg px-3 text-sm text-white focus:outline-none focus:border-sky-500"
           />
         </div>
 
@@ -174,9 +174,9 @@ export default function RecordsPage() {
 
       {/* 테이블 — 에러 시 별도 카드로 명시. (그렇지 않으면 Table 이 "데이터 없음" 으로 잘못 표시) */}
       {error ? (
-        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-10 text-center">
+        <div className="bg-slate-800 border border-slate-700 rounded-xl p-10 text-center">
           <p className="text-rose-400 mb-1">조회에 실패했습니다</p>
-          <p className="text-xs text-zinc-500">
+          <p className="text-xs text-slate-500">
             잠시 후 다시 시도하거나 네트워크 상태를 확인해 주세요.
           </p>
         </div>
@@ -197,7 +197,7 @@ export default function RecordsPage() {
       )}
 
       {/* 페이지네이션 */}
-      <div className="flex items-center justify-between text-sm text-zinc-400">
+      <div className="flex items-center justify-between text-sm text-slate-400">
         <span>
           {page} / {totalPages} 페이지
         </span>

@@ -27,7 +27,7 @@ export default function RobotMarker({
 }: Props) {
   // SVG y 축은 아래쪽 양수, world y 는 위쪽 양수 → translate y 와 회전각 모두 부호 반전.
   const deg = -(heading * 180) / Math.PI;
-  const colorClass = status ? ROBOT_STATUS_META[status].fill : 'fill-zinc-400';
+  const colorClass = status ? ROBOT_STATUS_META[status].fill : 'fill-slate-400';
   const clickable = onClick != null;
 
   return (

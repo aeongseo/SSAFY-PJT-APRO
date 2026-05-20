@@ -45,15 +45,15 @@ export default function RobotEmergencyLogs({
   const items = (data?.items ?? []).slice(0, limit);
 
   return (
-    <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5">
-      <p className="text-xs text-zinc-500 mb-3">
+    <div className="bg-slate-800 border border-slate-700 rounded-xl p-5">
+      <p className="text-xs text-slate-500 mb-3">
         {unresolvedOnly ? '미해결 긴급 로그' : '최근 긴급 로그'}
       </p>
 
       {isLoading ? (
-        <p className="text-xs text-zinc-500">불러오는 중…</p>
+        <p className="text-xs text-slate-500">불러오는 중…</p>
       ) : items.length === 0 ? (
-        <p className="text-xs text-zinc-500">
+        <p className="text-xs text-slate-500">
           {unresolvedOnly ? '미해결 로그 없음' : '최근 로그 없음'}
         </p>
       ) : (
@@ -62,7 +62,7 @@ export default function RobotEmergencyLogs({
             <li key={log.id}>
               <button
                 onClick={() => setSelectedLog(log)}
-                className="w-full text-left bg-zinc-800/50 hover:bg-zinc-800 rounded-lg p-3 transition-colors"
+                className="w-full text-left bg-slate-700/50 hover:bg-slate-700 rounded-lg p-3 transition-colors"
               >
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-sm font-semibold text-rose-300">
@@ -74,7 +74,7 @@ export default function RobotEmergencyLogs({
                     </span>
                   )}
                 </div>
-                <time className="text-xs text-zinc-500">
+                <time className="text-xs text-slate-500">
                   {new Date(log.occurred_at).toLocaleString('ko-KR')}
                 </time>
               </button>

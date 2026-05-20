@@ -31,7 +31,7 @@ export default function RobotDetailPage() {
   const carrying = usePairCarrying(currentStatus);
 
   if (robotId == null || Number.isNaN(robotId)) {
-    return <p className="text-zinc-400">잘못된 로봇 ID 입니다.</p>;
+    return <p className="text-slate-400">잘못된 로봇 ID 입니다.</p>;
   }
 
   const statusInfo = currentStatus ? ROBOT_STATUS_META[currentStatus] : null;
@@ -41,7 +41,7 @@ export default function RobotDetailPage() {
       <header className="space-y-2">
         <Link
           to="/admin/robots"
-          className="text-sm text-zinc-400 hover:text-white inline-flex items-center gap-1"
+          className="text-sm text-slate-400 hover:text-white inline-flex items-center gap-1"
         >
           ← 로봇 목록
         </Link>
@@ -51,30 +51,30 @@ export default function RobotDetailPage() {
       </header>
 
       {robotQuery.error ? (
-        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-10 text-center">
-          <p className="text-zinc-400 mb-1">BE 준비 중</p>
-          <p className="text-xs text-zinc-600">
+        <div className="bg-slate-800 border border-slate-700 rounded-xl p-10 text-center">
+          <p className="text-slate-400 mb-1">BE 준비 중</p>
+          <p className="text-xs text-slate-600">
             GET /robots/{robotId} 엔드포인트가 아직 구현되지 않았습니다.
           </p>
         </div>
       ) : robotQuery.isLoading ? (
-        <p className="text-sm text-zinc-500">불러오는 중…</p>
+        <p className="text-sm text-slate-500">불러오는 중…</p>
       ) : robot ? (
         <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4">
           {/* 좌측: 기본 정보 + 타임라인 */}
           <div className="space-y-4">
-            <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 space-y-3">
+            <div className="bg-slate-800 border border-slate-700 rounded-xl p-5 space-y-3">
               <div className="flex items-baseline gap-3">
-                <span className="text-xs text-zinc-500">상태</span>
+                <span className="text-xs text-slate-500">상태</span>
                 {statusInfo ? (
                   <span className={`text-base font-semibold ${statusInfo.text}`}>
                     {statusInfo.label}
                   </span>
                 ) : (
-                  <span className="text-base text-zinc-500">—</span>
+                  <span className="text-base text-slate-500">—</span>
                 )}
                 {liveStatus?.task_id != null && (
-                  <span className="text-xs text-zinc-500 tabular-nums">
+                  <span className="text-xs text-slate-500 tabular-nums">
                     task #{liveStatus.task_id}
                   </span>
                 )}
@@ -87,16 +87,16 @@ export default function RobotDetailPage() {
               </div>
 
               <div className="flex items-baseline gap-3">
-                <span className="text-xs text-zinc-500">실시간 위치</span>
+                <span className="text-xs text-slate-500">실시간 위치</span>
                 {liveLocation ? (
-                  <span className="text-sm text-zinc-200 tabular-nums">
+                  <span className="text-sm text-slate-200 tabular-nums">
                     ({liveLocation.pos_x.toFixed(2)}, {liveLocation.pos_y.toFixed(2)}){' '}
-                    <span className="text-zinc-500 ml-2">
+                    <span className="text-slate-500 ml-2">
                       heading {(liveLocation.heading).toFixed(2)} rad
                     </span>
                   </span>
                 ) : (
-                  <span className="text-sm text-zinc-500">데이터 대기 중…</span>
+                  <span className="text-sm text-slate-500">데이터 대기 중…</span>
                 )}
               </div>
             </div>
@@ -107,7 +107,7 @@ export default function RobotDetailPage() {
               currentTaskId={liveStatus?.task_id}
             />
 
-            <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5">
+            <div className="bg-slate-800 border border-slate-700 rounded-xl p-5">
               <h3 className="text-base font-semibold text-white mb-4">상태 이력</h3>
               <RobotStatusTimeline robotId={robotId} />
             </div>
@@ -135,22 +135,22 @@ export default function RobotDetailPage() {
             <RobotEmergencyLogs robotId={robotId} unresolvedOnly />
 
             {robot.current_task && Object.keys(robot.current_task).length > 0 && (
-              <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5">
-                <p className="text-xs text-zinc-500 mb-2">현재 태스크</p>
-                <pre className="text-xs text-zinc-300 overflow-auto">
+              <div className="bg-slate-800 border border-slate-700 rounded-xl p-5">
+                <p className="text-xs text-slate-500 mb-2">현재 태스크</p>
+                <pre className="text-xs text-slate-300 overflow-auto">
                   {JSON.stringify(robot.current_task, null, 2)}
                 </pre>
               </div>
             )}
 
             {robot.last_location && (
-              <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5">
-                <p className="text-xs text-zinc-500 mb-2">서버 기록 위치</p>
-                <p className="text-sm text-zinc-300 tabular-nums">
+              <div className="bg-slate-800 border border-slate-700 rounded-xl p-5">
+                <p className="text-xs text-slate-500 mb-2">서버 기록 위치</p>
+                <p className="text-sm text-slate-300 tabular-nums">
                   ({robot.last_location.pos_x.toFixed(2)},{' '}
                   {robot.last_location.pos_y.toFixed(2)})
                 </p>
-                <p className="text-xs text-zinc-500 mt-1">
+                <p className="text-xs text-slate-500 mt-1">
                   {new Date(robot.last_location.time).toLocaleString('ko-KR')}
                 </p>
               </div>
@@ -181,30 +181,30 @@ function PartnerCard({
   return (
     <Link
       to={`/admin/robots/${pairRobotId}`}
-      className="block bg-zinc-900 border border-zinc-800 hover:border-sky-500/40 rounded-xl p-5 transition-colors"
+      className="block bg-slate-800 border border-slate-700 hover:border-sky-500/40 rounded-xl p-5 transition-colors"
     >
-      <p className="text-xs text-zinc-500 mb-2">페어 파트너</p>
+      <p className="text-xs text-slate-500 mb-2">페어 파트너</p>
       <p className="text-lg font-bold text-white mb-3">
         {pairRobotCode ?? `로봇 #${pairRobotId}`}
       </p>
 
       <div className="space-y-1 text-xs">
         <div className="flex items-baseline gap-2">
-          <span className="text-zinc-500 w-12 shrink-0">상태</span>
+          <span className="text-slate-500 w-12 shrink-0">상태</span>
           {statusInfo ? (
             <span className={`font-semibold ${statusInfo.text}`}>{statusInfo.label}</span>
           ) : (
-            <span className="text-zinc-500">—</span>
+            <span className="text-slate-500">—</span>
           )}
         </div>
         <div className="flex items-baseline gap-2">
-          <span className="text-zinc-500 w-12 shrink-0">위치</span>
+          <span className="text-slate-500 w-12 shrink-0">위치</span>
           {liveLocation ? (
-            <span className="text-zinc-300 tabular-nums">
+            <span className="text-slate-300 tabular-nums">
               ({liveLocation.pos_x.toFixed(2)}, {liveLocation.pos_y.toFixed(2)})
             </span>
           ) : (
-            <span className="text-zinc-500">데이터 대기 중…</span>
+            <span className="text-slate-500">데이터 대기 중…</span>
           )}
         </div>
       </div>

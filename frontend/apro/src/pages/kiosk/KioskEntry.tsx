@@ -47,11 +47,11 @@ export default function KioskEntry() {
         onPrimary={() => navigate('/')}
       >
         <div className="grid grid-cols-2 gap-4 items-stretch">
-          <div className="bg-zinc-800 rounded-xl p-6 flex flex-col justify-center">
-            <p className="text-sm text-zinc-400 mb-1">차량번호</p>
-            <p className="text-2xl font-bold mb-4">{license_plate}</p>
-            <p className="text-sm text-zinc-400 mb-1">배정 슬롯</p>
-            <p className="text-2xl font-bold text-sky-400">{slot_code}</p>
+          <div className="bg-slate-100 rounded-xl p-6 flex flex-col justify-center">
+            <p className="text-sm text-slate-500 mb-1">차량번호</p>
+            <p className="text-2xl font-bold mb-4 text-slate-900">{license_plate}</p>
+            <p className="text-sm text-slate-500 mb-1">배정 슬롯</p>
+            <p className="text-2xl font-bold text-sky-600">{slot_code}</p>
           </div>
           <KioskMapPreview recordId={id} destination="slot" slotId={slot_id} />
         </div>

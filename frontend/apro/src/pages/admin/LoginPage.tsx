@@ -39,37 +39,37 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-white flex items-center justify-center p-6">
+    <div className="min-h-screen bg-slate-900 text-white flex items-center justify-center p-6">
       <form
         onSubmit={handleSubmit}
-        className="bg-zinc-900 border border-zinc-800 rounded-2xl p-8 w-full max-w-sm space-y-5"
+        className="bg-slate-800 border border-slate-700 rounded-2xl p-8 w-full max-w-sm space-y-5"
       >
         <header className="space-y-1">
           <h1 className="text-2xl font-bold">apro 관제 시스템</h1>
-          <p className="text-sm text-zinc-400">운영자 로그인</p>
+          <p className="text-sm text-slate-400">운영자 로그인</p>
         </header>
 
         <label className="block">
-          <span className="text-xs text-zinc-400 block mb-1">ID</span>
+          <span className="text-xs text-slate-400 block mb-1">ID</span>
           <input
             type="text"
             autoFocus
             autoComplete="username"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
-            className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 outline-none focus:border-sky-500"
+            className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 outline-none focus:border-sky-500"
             required
           />
         </label>
 
         <label className="block">
-          <span className="text-xs text-zinc-400 block mb-1">비밀번호</span>
+          <span className="text-xs text-slate-400 block mb-1">비밀번호</span>
           <input
             type="password"
             autoComplete="current-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 outline-none focus:border-sky-500"
+            className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 outline-none focus:border-sky-500"
             required
           />
         </label>

@@ -23,14 +23,15 @@ export default function KioskMapPreview({ recordId, destination, slotId }: Props
 
   if (isLoading || !apriltagsQuery.data || !slotsQuery.data) {
     return (
-      <div className="w-full aspect-square bg-zinc-800 rounded-xl flex items-center justify-center">
-        <p className="text-zinc-400">맵 불러오는 중…</p>
+      <div className="w-full aspect-square bg-slate-800 rounded-xl flex items-center justify-center shadow-md">
+        <p className="text-slate-400">맵 불러오는 중…</p>
       </div>
     );
   }
 
+  // 맵 자체는 아스팔트 톤(다크) 유지 — 키오스크 라이트 페이지 안에서도 "별도 모니터 뷰" 느낌.
   return (
-    <div className="w-full aspect-square bg-zinc-800 rounded-xl overflow-hidden">
+    <div className="w-full aspect-square bg-slate-800 rounded-xl overflow-hidden shadow-md">
       <ParkingMap
         apriltags={apriltagsQuery.data.items}
         slots={slotsQuery.data.items}
