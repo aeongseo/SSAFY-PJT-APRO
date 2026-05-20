@@ -187,7 +187,7 @@
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0"/>
       <geometry>
-        <cylinder radius="0.015" length="0.025"/>
+        <cylinder radius="0.025" length="0.030"/>
       </geometry>
       <material name="apro_lidar"/>
     </visual>
@@ -195,7 +195,7 @@
   <joint name="lidar_joint" type="fixed">
     <parent link="base_link"/>
     <child link="lidar_link"/>
-    <origin xyz="0 0 ${body_height/2 + 0.0125 + body_z_offset}" rpy="0 0 0"/>
+    <origin xyz="0 0 ${body_height/2 + 0.015 + body_z_offset}" rpy="0 0 0"/>
   </joint>
 
   <!-- 4륜 메카넘 -->
