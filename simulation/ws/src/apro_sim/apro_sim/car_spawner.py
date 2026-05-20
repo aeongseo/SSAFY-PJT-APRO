@@ -122,25 +122,37 @@ class CarSpawnerNode(Node):
     def _run_once(self):
         self.timer.cancel()
         y_map = _row_y_map()
+
+        # 1) allowed apriltag 중 spawn 대상 slot 목록 빌드
+        slot_specs = []   # [(slot_code, tag, x, y), ...]
         for row in ('P1', 'P2', 'P3', 'P4'):
             for col in range(1, PARKING_COLS + 1):
                 slot_code = f'{row}-{col}'
                 tag = SLOT_TO_APRILTAG.get(slot_code)
                 if tag is None or tag not in self.allowed_ids:
                     continue
-                x = _slot_x(col - 1)
-                y = y_map[row]
-                if tag in self.ioniq_ids:
-                    sdf = self.ioniq_sdf
-                else:
-                    sdf = random.choice(self.random_sdfs)
-                name = f'car_{row}_{col}'
-                ok = self._spawn_car(sdf, name, x, y, self.parked_yaw)
-                if ok:
-                    self.spawned.append({'name': name, 'x': x, 'y': y})
-                    self.get_logger().info(
-                        f'spawn {name} ({sdf}, tag={tag}) at ({x:.3f}, {y:.3f}) yaw={self.parked_yaw:.3f}'
-                    )
+                slot_specs.append((slot_code, tag, _slot_x(col - 1), y_map[row]))
+
+        # 2) 차종 분배: ioniq_ids 는 ioniq 강제, 나머지는 model_3 2대 + ioniq 나머지.
+        non_ioniq_specs = [s for s in slot_specs if s[1] not in self.ioniq_ids]
+        random.shuffle(non_ioniq_specs)
+        model3_set = set(s[0] for s in non_ioniq_specs[:2])   # 처음 2개 → Tesla
+
+        for slot_code, tag, x, y in slot_specs:
+            if tag in self.ioniq_ids:
+                sdf = self.ioniq_sdf
+            elif slot_code in model3_set:
+                sdf = 'car_model3.sdf'
+            else:
+                sdf = self.ioniq_sdf
+            row, col = slot_code.split('-')
+            name = f'car_{row}_{col}'
+            ok = self._spawn_car(sdf, name, x, y, self.parked_yaw)
+            if ok:
+                self.spawned.append({'name': name, 'x': x, 'y': y})
+                self.get_logger().info(
+                    f'spawn {name} ({sdf}, tag={tag}) at ({x:.3f}, {y:.3f}) yaw={self.parked_yaw:.3f}'
+                )
 
         self._publish_registry()
 
