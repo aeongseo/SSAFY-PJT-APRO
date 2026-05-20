@@ -1,0 +1,34 @@
+<?xml version="1.0" ?>
+<sdf version="1.10">
+  <!--
+    Kia EV6 (lowpoly .glb mesh).
+    자연 bbox 191.66 (long axis, cm 추정) → 0.70m 위해 scale 0.00365.
+    long axis = Y (mesh 본래), Ioniq5 와 다름 → rpy 보정 별도 (육안 확인 후).
+  -->
+  <model name="car_ev6">
+    <static>true</static>
+    <pose>0 0 0.24 0 0 0</pose>
+
+    <link name="car_link">
+      <inertial>
+        <mass>2.0</mass>
+        <inertia>
+          <ixx>0.04</ixx>
+          <iyy>0.12</iyy>
+          <izz>0.14</izz>
+          <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
+        </inertia>
+      </inertial>
+
+      <visual name="body">
+        <pose>0 0 -0.14 1.5707963 0 -1.5707963</pose>
+        <geometry>
+          <mesh>
+            <uri>../meshes/ev6.glb</uri>
+            <scale>0.00365 0.00365 0.00365</scale>
+          </mesh>
+        </geometry>
+      </visual>
+    </link>
+  </model>
+</sdf>

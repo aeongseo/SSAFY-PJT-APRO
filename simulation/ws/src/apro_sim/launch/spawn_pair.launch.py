@@ -14,6 +14,7 @@ PairRole 은 시뮬 시작 시 자동 발행 (auto_publish_on_start=true) → �
 """
 import math
 import os
+import random
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
@@ -144,7 +145,8 @@ def generate_launch_description():
     pkg_ros_gz_sim = get_package_share_directory('ros_gz_sim')
 
     world_path = os.path.join(pkg_apro_sim, 'worlds', 'parking_full.sdf')
-    car_path = os.path.join(pkg_apro_sim, 'worlds', 'car.sdf')
+    car_path = os.path.join(pkg_apro_sim, 'worlds', 'car.sdf')   # entry slot — Ioniq 5
+    worlds_dir = os.path.join(pkg_apro_sim, 'worlds')
     xacro_path = os.path.join(pkg_apro_sim, 'urdf', 'robot.urdf.xacro')
     bridge_config = os.path.join(pkg_apro_sim, 'config', 'bridge_pair.yaml')
 
@@ -184,6 +186,21 @@ def generate_launch_description():
             '-x', str(car_x), '-y', str(car_y), '-z', '0.20',
         ],
         output='screen',
+    )
+
+    # 사전 주차 차량은 car_spawner 노드가 BE 조회 후 동적 spawn (parked records 기반).
+    # kinematic_attach 는 /cars/registry 토픽으로 차량 목록 받음.
+    car_spawner = Node(
+        package='apro_sim', executable='car_spawner', name='car_spawner',
+        output='screen',
+        parameters=[{
+            'world_name': 'parking',
+            'sdf_dir': worlds_dir,
+            'startup_delay_sec': 10.0,
+            'allowed_apriltag_ids': [1, 7, 15, 26, 27, 33],
+            'ioniq_apriltag_ids': [33],
+            'use_sim_time': True,
+        }],
     )
 
     rsp1 = _rsp('robot1', robot1_description)
@@ -266,7 +283,11 @@ def generate_launch_description():
         name='kinematic_attach_node', output='screen',
         parameters=[{
             'world_name': 'parking',
-            'car_name': 'car',
+            # entry car ('car') 만 초기 등록. 사전 주차 차량은 /cars/registry 로 동적 수신.
+            'car_names': ['car'],
+            'car_positions_x': [car_x],
+            'car_positions_y': [car_y],
+            'attach_max_distance': 0.5,
             'z_offset': 0.20,
             'update_rate': 20.0,
             'leader_pose_topic': '/robot1/amcl_pose',
@@ -305,6 +326,7 @@ def generate_launch_description():
             pair_role,
             gripper_control,
             attach_node,
+            car_spawner,
         ]),
         # MQTT bridge — 다른 노드 다 뜬 후 (broker 안 떠있어도 시뮬 작동 보존). 2 인스턴스.
         TimerAction(period=14.0, actions=[mqtt_bridge_1, mqtt_bridge_2]),
