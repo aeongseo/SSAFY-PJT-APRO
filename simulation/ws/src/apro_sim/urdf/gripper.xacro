@@ -22,18 +22,11 @@
   -->
 
   <!-- bracket length 0.09 → pivot 가 ±0.06 일 때 stowed tip 이 body 끝(±0.15) 에 닿음 -->
+  <!-- v6.1 사양서 매칭: 얇은 암만, 끝 롤러 제거 -->
   <xacro:property name="bracket_length" value="0.09"/>
-  <xacro:property name="bracket_width"  value="0.040"/>
-  <xacro:property name="bracket_height" value="0.025"/>
-  <xacro:property name="bracket_mass"   value="0.06"/>
-
-  <!-- cradle finger (휠 받침 cylinder, 브래킷 위로 솟음) -->
-  <xacro:property name="cradle_radius"   value="0.025"/>
-  <xacro:property name="cradle_height"   value="0.06"/>
-  <!-- cradle 위치 = 브래킷 tip 근처 (extended 시 휠 위치) -->
-  <xacro:property name="cradle_dist_from_pivot" value="0.075"/>
-  <!-- 같은 브래킷 위 두 cradle finger 사이 간격 -->
-  <xacro:property name="cradle_gap" value="0.030"/>
+  <xacro:property name="bracket_width"  value="0.015"/>
+  <xacro:property name="bracket_height" value="0.012"/>
+  <xacro:property name="bracket_mass"   value="0.02"/>
 
   <!-- 측면 서보 박스 (cosmetic) — 실로봇 측면 중앙 서보 위치 표시 -->
   <xacro:property name="servo_body_x" value="0.06"/>
@@ -88,29 +81,6 @@
           <box size="${bracket_length} ${bracket_width} ${bracket_height}"/>
         </geometry>
       </collision>
-
-      <!-- cradle finger 1 (휠 한쪽 받침) — 브래킷 위로 솟음 -->
-      <visual name="${corner_name}_cradle_a">
-        <origin xyz="${arm_dir * cradle_dist_from_pivot}
-                     ${cradle_gap / 2}
-                     ${bracket_height / 2 + cradle_height / 2}"
-                rpy="0 0 0"/>
-        <geometry>
-          <cylinder radius="${cradle_radius}" length="${cradle_height}"/>
-        </geometry>
-        <material name="apro_marker"/>
-      </visual>
-      <!-- cradle finger 2 (휠 반대쪽 받침) -->
-      <visual name="${corner_name}_cradle_b">
-        <origin xyz="${arm_dir * cradle_dist_from_pivot}
-                     ${-cradle_gap / 2}
-                     ${bracket_height / 2 + cradle_height / 2}"
-                rpy="0 0 0"/>
-        <geometry>
-          <cylinder radius="${cradle_radius}" length="${cradle_height}"/>
-        </geometry>
-        <material name="apro_marker"/>
-      </visual>
 
       <!--
         inertial: COM 을 브래킷 중심 (arm_dir * bracket_length/2) 으로 명시.
