@@ -4,14 +4,37 @@ import {
   getSortedRowModel,
   useReactTable,
 } from '@tanstack/react-table';
+import { Download } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { toast } from 'sonner';
 
-import { useRecords } from '@/api/record';
+import { getRecords, useRecords } from '@/api/record';
 import Button from '@/components/ui/Button';
 import Table from '@/components/ui/Table';
 import type { ParkingStatus, RecordListItem } from '@/types/api';
 
 import RecordDetailModal from './components/RecordDetailModal';
+
+// CSV 셀 escape — 콤마/따옴표/줄바꿈 포함 시 큰따옴표로 감싸고 내부 " 는 ""로.
+function csvCell(value: unknown): string {
+  if (value == null) return '';
+  const str = String(value);
+  if (/[",\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+// date_from / date_to input (YYYY-MM-DD) → ISO 8601 (BE expects ISO).
+// date_from: 해당 일자 00:00:00 / date_to: 다음날 00:00:00 (포함 끝).
+function dateInputToIsoStart(d: string): string {
+  return new Date(`${d}T00:00:00`).toISOString();
+}
+function dateInputToIsoEnd(d: string): string {
+  const dt = new Date(`${d}T00:00:00`);
+  dt.setDate(dt.getDate() + 1);
+  return dt.toISOString();
+}
 
 const STATUS_OPTIONS: { value: ParkingStatus | ''; label: string }[] = [
   { value: '', label: '전체' },
@@ -40,8 +63,13 @@ export default function RecordsPage() {
   const [status, setStatus] = useState<ParkingStatus | ''>('');
   const [licensePlateInput, setLicensePlateInput] = useState('');
   const [appliedLicensePlate, setAppliedLicensePlate] = useState('');
+  // 날짜 범위 필터 (YYYY-MM-DD). 빈 문자열이면 미지정.
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   // 행 클릭 시 상세 모달에 전달할 record id.
   const [selectedRecordId, setSelectedRecordId] = useState<number | null>(null);
+  // CSV export 진행 중 표시.
+  const [exporting, setExporting] = useState(false);
 
   // 쿼리 파라미터 shape 안정화 — undefined 가 들락날락 하면 react-query 키 해시가
   // 토글되며 React 19 + react-table v8 effect 체인과 겹쳐 dev 환경 freeze 가 재현된다.
@@ -51,14 +79,18 @@ export default function RecordsPage() {
     size: number;
     status: ParkingStatus | null;
     license_plate: string | null;
+    date_from: string | null;
+    date_to: string | null;
   }>(
     () => ({
       page,
       size: PAGE_SIZE,
       status: status || null,
       license_plate: appliedLicensePlate || null,
+      date_from: dateFrom ? dateInputToIsoStart(dateFrom) : null,
+      date_to: dateTo ? dateInputToIsoEnd(dateTo) : null,
     }),
-    [page, status, appliedLicensePlate],
+    [page, status, appliedLicensePlate, dateFrom, dateTo],
   );
 
   const { data, isLoading, error } = useRecords(queryParams);
@@ -128,6 +160,65 @@ export default function RecordsPage() {
     setAppliedLicensePlate(licensePlateInput.trim());
   };
 
+  // 현재 필터(status / license_plate / date 범위)로 모든 페이지를 수집해 CSV 다운로드.
+  // BE size 최대 100 → 최대 10페이지(1000행) 까지만 가져온다 (실수로 거대 export 막기).
+  const exportCsv = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const baseFilter = {
+        status: status || null,
+        license_plate: appliedLicensePlate || null,
+        date_from: dateFrom ? dateInputToIsoStart(dateFrom) : null,
+        date_to: dateTo ? dateInputToIsoEnd(dateTo) : null,
+      };
+      const all: RecordListItem[] = [];
+      const MAX_PAGES = 10;
+      const FETCH_SIZE = 100;
+      for (let p = 1; p <= MAX_PAGES; p++) {
+        const res = await getRecords({ ...baseFilter, page: p, size: FETCH_SIZE });
+        all.push(...res.items);
+        if (res.items.length < FETCH_SIZE) break;
+      }
+      if (all.length === 0) {
+        toast.warning('내보낼 기록이 없습니다.');
+        return;
+      }
+
+      // CSV 조립.
+      const headers = ['ID', '차량번호', '슬롯', '상태'];
+      const rows = all.map((r) => [r.record_id, r.license_plate, r.slot_code ?? '', r.parking_status]);
+      const csv = [headers, ...rows].map((row) => row.map(csvCell).join(',')).join('\n');
+      // Excel 한글 깨짐 방지 BOM.
+      const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `parking-records-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+
+      toast.success(`${all.length}건 다운로드`);
+    } catch (e) {
+      console.error(e);
+      toast.error('CSV 내보내기 실패');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  // 필터 초기화 — 검색·날짜·상태 모두 리셋.
+  const resetFilters = () => {
+    setStatus('');
+    setLicensePlateInput('');
+    setAppliedLicensePlate('');
+    setDateFrom('');
+    setDateTo('');
+    setPage(1);
+  };
+
   return (
     <div className="space-y-6">
       <header className="flex items-baseline justify-between">
@@ -155,7 +246,33 @@ export default function RecordsPage() {
           </select>
         </div>
 
-        <div className="flex flex-col gap-1 flex-1 min-w-[200px]">
+        {/* 날짜 범위 — BE 가 date_from/date_to (ISO 8601) 받음. 빈 값은 무시. */}
+        <div className="flex flex-col gap-1">
+          <label className="text-xs text-slate-400">시작일</label>
+          <input
+            type="date"
+            value={dateFrom}
+            onChange={(e) => {
+              setDateFrom(e.target.value);
+              setPage(1);
+            }}
+            className="h-10 bg-slate-700 border border-slate-600 rounded-lg px-3 text-sm text-white focus:outline-none focus:border-sky-500"
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label className="text-xs text-slate-400">종료일</label>
+          <input
+            type="date"
+            value={dateTo}
+            onChange={(e) => {
+              setDateTo(e.target.value);
+              setPage(1);
+            }}
+            className="h-10 bg-slate-700 border border-slate-600 rounded-lg px-3 text-sm text-white focus:outline-none focus:border-sky-500"
+          />
+        </div>
+
+        <div className="flex flex-col gap-1 flex-1 min-w-[180px]">
           <label className="text-xs text-slate-400">차량번호 검색</label>
           <input
             type="text"
@@ -169,6 +286,20 @@ export default function RecordsPage() {
 
         <Button size="md" onClick={applySearch}>
           검색
+        </Button>
+        <Button size="md" variant="ghost" onClick={resetFilters}>
+          초기화
+        </Button>
+        {/* CSV — 현재 필터 기준 최대 1000건. 페이지네이션 자동 수집. */}
+        <Button
+          size="md"
+          variant="secondary"
+          onClick={exportCsv}
+          disabled={exporting}
+          className="inline-flex items-center gap-1.5"
+        >
+          <Download className="w-4 h-4" aria-hidden="true" />
+          {exporting ? '내보내는 중…' : 'CSV'}
         </Button>
       </div>
 
