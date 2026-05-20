@@ -44,12 +44,23 @@
   <xacro:include filename="wheel.xacro"/>
   <xacro:include filename="gripper.xacro"/>
 
-  <!-- 차체 명세 — 상판/하판 sandwich 구조 (그리퍼가 gap 안에 숨음) -->
+  <!--
+    차체 명세 — 사진 매칭 '+' 형태:
+      - 중앙 정사각형 본체 (center) — 메인 mass.
+      - 4 측면 돌출 (top/bottom/left/right) — 암 슬롯 영역.
+    body_length/width 는 외곽 bounding (호환성).
+  -->
   <xacro:property name="body_length" value="0.30"/>
-  <xacro:property name="body_width" value="0.22"/>
+  <xacro:property name="body_width" value="0.30"/>
   <xacro:property name="body_height" value="0.05"/>
   <xacro:property name="body_mass" value="2.0"/>
   <xacro:property name="plate_thickness" value="0.008"/>
+
+  <!-- + 모양: 중앙 정사각형 + 4 돌출 -->
+  <xacro:property name="center_size" value="0.20"/>     <!-- 중앙 정사각형 한 변 -->
+  <xacro:property name="ext_long"    value="0.05"/>     <!-- 돌출 길이 (밖으로) -->
+  <xacro:property name="ext_short"   value="0.10"/>     <!-- 돌출 폭 -->
+  <xacro:property name="ext_offset" value="${(center_size + ext_long) / 2}"/>
   <!--
     body z offset: 사양 v6.1 의 하부 공간 (12cm @ 실측, 1:3 환산 4cm).
     base_link 은 휠 중심 (wheel_radius) 에 유지, 모든 body visual / 그리퍼 / LiDAR 만 +0.025m 들어올림.
@@ -86,51 +97,51 @@
   <link name="base_footprint"/>
 
   <link name="base_link">
-    <!-- 상판 (top plate) — 그리퍼를 위에서 덮음 -->
-    <visual name="top_plate">
-      <origin xyz="0 0 ${body_height/2 - plate_thickness/2 + body_z_offset}" rpy="0 0 0"/>
+    <!-- 중앙 본체 (정사각형) -->
+    <visual name="center">
+      <origin xyz="0 0 ${body_z_offset}" rpy="0 0 0"/>
       <geometry>
-        <box size="${body_length} ${body_width} ${plate_thickness}"/>
+        <box size="${center_size} ${center_size} ${body_height}"/>
       </geometry>
       <material name="apro_body"/>
     </visual>
-    <!-- 하판 (bottom plate) — 그리퍼 + 서보 mount -->
-    <visual name="bottom_plate">
-      <origin xyz="0 0 ${-body_height/2 + plate_thickness/2 + body_z_offset}" rpy="0 0 0"/>
+    <!-- 4 측면 돌출 (top=+X, bottom=-X, left=+Y, right=-Y) — 암 슬롯 영역 -->
+    <visual name="ext_front">
+      <origin xyz="${ext_offset} 0 ${body_z_offset}" rpy="0 0 0"/>
       <geometry>
-        <box size="${body_length} ${body_width} ${plate_thickness}"/>
+        <box size="${ext_long} ${ext_short} ${body_height}"/>
       </geometry>
       <material name="apro_body"/>
     </visual>
-    <!-- 4 모서리 기둥 (상/하판 연결, 옆에서 보이는 골조) -->
-    <visual name="pillar_fl">
-      <origin xyz="${body_length/2 - 0.01} ${body_width/2 - 0.01} ${body_z_offset}" rpy="0 0 0"/>
-      <geometry><box size="0.02 0.02 ${body_height}"/></geometry>
+    <visual name="ext_back">
+      <origin xyz="${-ext_offset} 0 ${body_z_offset}" rpy="0 0 0"/>
+      <geometry>
+        <box size="${ext_long} ${ext_short} ${body_height}"/>
+      </geometry>
       <material name="apro_body"/>
     </visual>
-    <visual name="pillar_fr">
-      <origin xyz="${body_length/2 - 0.01} ${-body_width/2 + 0.01} ${body_z_offset}" rpy="0 0 0"/>
-      <geometry><box size="0.02 0.02 ${body_height}"/></geometry>
+    <visual name="ext_left">
+      <origin xyz="0 ${ext_offset} ${body_z_offset}" rpy="0 0 0"/>
+      <geometry>
+        <box size="${ext_short} ${ext_long} ${body_height}"/>
+      </geometry>
       <material name="apro_body"/>
     </visual>
-    <visual name="pillar_bl">
-      <origin xyz="${-body_length/2 + 0.01} ${body_width/2 - 0.01} ${body_z_offset}" rpy="0 0 0"/>
-      <geometry><box size="0.02 0.02 ${body_height}"/></geometry>
+    <visual name="ext_right">
+      <origin xyz="0 ${-ext_offset} ${body_z_offset}" rpy="0 0 0"/>
+      <geometry>
+        <box size="${ext_short} ${ext_long} ${body_height}"/>
+      </geometry>
       <material name="apro_body"/>
     </visual>
-    <visual name="pillar_br">
-      <origin xyz="${-body_length/2 + 0.01} ${-body_width/2 + 0.01} ${body_z_offset}" rpy="0 0 0"/>
-      <geometry><box size="0.02 0.02 ${body_height}"/></geometry>
-      <material name="apro_body"/>
-    </visual>
-    <!-- collision: 단순 박스 (들어올림 동일 적용) -->
+    <!-- collision: 외곽 단순 box (성능) -->
     <collision>
       <origin xyz="0 0 ${body_z_offset}" rpy="0 0 0"/>
       <geometry>
-        <box size="${body_length} ${body_width} ${body_height}"/>
+        <box size="${center_size} ${center_size} ${body_height}"/>
       </geometry>
     </collision>
-    <xacro:box_inertia m="${body_mass}" x="${body_length}" y="${body_width}" z="${body_height}"/>
+    <xacro:box_inertia m="${body_mass}" x="${center_size}" y="${center_size}" z="${body_height}"/>
   </link>
 
   <joint name="base_footprint_joint" type="fixed">
