@@ -12,15 +12,56 @@
     메카넘 동역학은 Gazebo MecanumDrive plugin이 처리 — URDF는 4륜 동일 형상.
   -->
 
+  <!--
+    메카넘 visual: 노란 hub + 9 검정 롤러 (휠 둘레 tangent, 45° 기울기).
+    사진 매칭: 휠 옆에서 보면 노란 톱니바퀴 + 검은 캡슐 형태 롤러.
+    Collision 은 단순 cylinder 유지 (물리/MecanumDrive plugin 동일).
+  -->
+  <xacro:property name="mecanum_roller_count" value="9"/>
+
+  <xacro:macro name="mecanum_roller" params="prefix index wheel_radius wheel_width">
+    <visual name="${prefix}_roller_${index}">
+      <!--
+        롤러 위치 = 휠 둘레 (외곽 R) 의 한 점, X-Z 평면 (휠 축 = Y).
+        rpy:
+          roll  = pi/2  → cylinder 기본 Z축 → Y축 (=휠 축과 평행한 기본 자세)
+          yaw   = angle → 휠 둘레 방향으로 위치 (X-Z 평면)
+          extra = pi/4  → 휠 축에서 45° 기울임 (메카넘 특성)
+        결과: 휠 둘레에 tangent 방향 + 45° 기울인 짧은 cylinder.
+      -->
+      <origin xyz="${wheel_radius * cos(2*pi*index/mecanum_roller_count)}
+                   0
+                   ${wheel_radius * sin(2*pi*index/mecanum_roller_count)}"
+              rpy="${pi/2} ${pi/4} ${2*pi*index/mecanum_roller_count}"/>
+      <geometry>
+        <cylinder radius="${wheel_width * 0.35}" length="${wheel_width * 1.2}"/>
+      </geometry>
+      <material name="apro_wheel"/>
+    </visual>
+  </xacro:macro>
+
   <xacro:macro name="apro_wheel" params="prefix x y wheel_radius wheel_width wheel_mass">
     <link name="${prefix}_wheel_link">
-      <visual>
+      <!-- 노란 hub: 거의 휠 두께 가득, radius 60% (사진의 톱니바퀴 영역) -->
+      <visual name="${prefix}_hub">
         <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
         <geometry>
-          <cylinder radius="${wheel_radius}" length="${wheel_width}"/>
+          <cylinder radius="${wheel_radius * 0.60}" length="${wheel_width * 0.95}"/>
         </geometry>
-        <material name="apro_wheel"/>
+        <material name="apro_wheel_hub"/>
       </visual>
+
+      <!-- 9 롤러 — 휠 둘레 R*0.88 위치, 45° 기울인 캡슐 형태 -->
+      <xacro:mecanum_roller prefix="${prefix}" index="0" wheel_radius="${wheel_radius * 0.88}" wheel_width="${wheel_width}"/>
+      <xacro:mecanum_roller prefix="${prefix}" index="1" wheel_radius="${wheel_radius * 0.88}" wheel_width="${wheel_width}"/>
+      <xacro:mecanum_roller prefix="${prefix}" index="2" wheel_radius="${wheel_radius * 0.88}" wheel_width="${wheel_width}"/>
+      <xacro:mecanum_roller prefix="${prefix}" index="3" wheel_radius="${wheel_radius * 0.88}" wheel_width="${wheel_width}"/>
+      <xacro:mecanum_roller prefix="${prefix}" index="4" wheel_radius="${wheel_radius * 0.88}" wheel_width="${wheel_width}"/>
+      <xacro:mecanum_roller prefix="${prefix}" index="5" wheel_radius="${wheel_radius * 0.88}" wheel_width="${wheel_width}"/>
+      <xacro:mecanum_roller prefix="${prefix}" index="6" wheel_radius="${wheel_radius * 0.88}" wheel_width="${wheel_width}"/>
+      <xacro:mecanum_roller prefix="${prefix}" index="7" wheel_radius="${wheel_radius * 0.88}" wheel_width="${wheel_width}"/>
+      <xacro:mecanum_roller prefix="${prefix}" index="8" wheel_radius="${wheel_radius * 0.88}" wheel_width="${wheel_width}"/>
+
       <collision>
         <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
         <geometry>

@@ -3,12 +3,8 @@
   <!--
     Hyundai Ioniq 5 (lowpoly .glb mesh).
       - 실제 Ioniq 5 = 4.635 × 1.890 × 1.605 m
-      - target length 0.80m → scale 0.1726
-      - 결과 ≈ 0.80 × 0.33 × 0.28 m
-    Hyundai Ioniq 5 (lowpoly .glb mesh).
-      - 실제 Ioniq 5 = 4.635 × 1.890 × 1.605 m
-      - target length 0.80m → scale 0.1726
-      - 결과 ≈ 0.80 × 0.33 × 0.28 m
+      - scale 0.150 → wheelbase 3.0 × 0.150 = 0.45m (= 페어 LiDAR 거리)
+      - 결과 ≈ 0.70 × 0.29 × 0.24 m
 
     물리: static + collision 없음.
       이유: kinematic_attach 가 set_pose 텔레포트로 차량 위치 관리.
@@ -33,11 +29,11 @@
       </inertial>
 
       <visual name="body">
-        <pose>0 0 -0.14 1.5707963 0 1.5707963</pose>
+        <pose>0 0 -0.14 1.5707963 0 -1.5707963</pose>
         <geometry>
           <mesh>
             <uri>../meshes/ioniq5.glb</uri>
-            <scale>0.1726 0.1726 0.1726</scale>
+            <scale>0.150 0.150 0.150</scale>
           </mesh>
         </geometry>
       </visual>
