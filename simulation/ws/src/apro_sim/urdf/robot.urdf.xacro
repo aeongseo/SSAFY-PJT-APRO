@@ -45,9 +45,9 @@
   <xacro:include filename="gripper.xacro"/>
 
   <!--
-    차체 명세 — 사진 매칭 + (십자) 형태 + 하판/벽/상판 sandwich 구조.
-    중앙 0.16 + 4 측면 돌출 0.04 = 외곽 0.24.
-    각 층 (하판/상판) 은 + 모양 5 box. 벽은 중앙 4 모서리 pillar.
+    차체 명세 — 사진 매칭 + (십자) 형태 + 하판/벽/상판 sandwich.
+    2-box 방식: 가로 long box (X 축) + 세로 long box (Y 축) 겹쳐서 + 형성.
+    중앙 seam 거의 없음.
   -->
   <xacro:property name="body_length" value="0.24"/>
   <xacro:property name="body_width" value="0.24"/>
@@ -55,11 +55,9 @@
   <xacro:property name="body_mass" value="2.0"/>
   <xacro:property name="plate_thickness" value="0.008"/>
 
-  <!-- + 형태 변수 -->
-  <xacro:property name="center_size" value="0.16"/>
-  <xacro:property name="ext_long"    value="0.04"/>
-  <xacro:property name="ext_short"   value="0.10"/>
-  <xacro:property name="ext_offset"  value="${(center_size + ext_long) / 2}"/>
+  <!-- 2-box + 형태 변수 -->
+  <xacro:property name="long_dim"  value="0.24"/>      <!-- 긴 변 (전체 폭) -->
+  <xacro:property name="short_dim" value="0.14"/>      <!-- 짧은 변 (cross 두께) -->
   <xacro:property name="wall_height" value="${body_height - 2 * plate_thickness}"/>
   <!-- 층별 z 중심 (body_z_offset 기준) -->
   <xacro:property name="bot_plate_z" value="${-body_height/2 + plate_thickness/2}"/>
@@ -101,84 +99,48 @@
   <link name="base_footprint"/>
 
   <link name="base_link">
-    <!--
-      하판 (bottom plate) — + 형태 5 box, 두께 8mm
-    -->
-    <visual name="bot_center">
+    <!-- 하판: 가로 long box + 세로 long box (겹쳐 + 형성, seam 거의 없음) -->
+    <visual name="bot_horizontal">
       <origin xyz="0 0 ${body_z_offset + bot_plate_z}" rpy="0 0 0"/>
-      <geometry><box size="${center_size} ${center_size} ${plate_thickness}"/></geometry>
+      <geometry><box size="${long_dim} ${short_dim} ${plate_thickness}"/></geometry>
       <material name="apro_body"/>
     </visual>
-    <visual name="bot_ext_front">
-      <origin xyz="${ext_offset} 0 ${body_z_offset + bot_plate_z}" rpy="0 0 0"/>
-      <geometry><box size="${ext_long} ${ext_short} ${plate_thickness}"/></geometry>
-      <material name="apro_body"/>
-    </visual>
-    <visual name="bot_ext_back">
-      <origin xyz="${-ext_offset} 0 ${body_z_offset + bot_plate_z}" rpy="0 0 0"/>
-      <geometry><box size="${ext_long} ${ext_short} ${plate_thickness}"/></geometry>
-      <material name="apro_body"/>
-    </visual>
-    <visual name="bot_ext_left">
-      <origin xyz="0 ${ext_offset} ${body_z_offset + bot_plate_z}" rpy="0 0 0"/>
-      <geometry><box size="${ext_short} ${ext_long} ${plate_thickness}"/></geometry>
-      <material name="apro_body"/>
-    </visual>
-    <visual name="bot_ext_right">
-      <origin xyz="0 ${-ext_offset} ${body_z_offset + bot_plate_z}" rpy="0 0 0"/>
-      <geometry><box size="${ext_short} ${ext_long} ${plate_thickness}"/></geometry>
+    <visual name="bot_vertical">
+      <origin xyz="0 0 ${body_z_offset + bot_plate_z}" rpy="0 0 0"/>
+      <geometry><box size="${short_dim} ${long_dim} ${plate_thickness}"/></geometry>
       <material name="apro_body"/>
     </visual>
 
-    <!--
-      상판 (top plate) — + 형태 5 box, 두께 8mm
-    -->
-    <visual name="top_center">
+    <!-- 상판: 동일 2 box -->
+    <visual name="top_horizontal">
       <origin xyz="0 0 ${body_z_offset + top_plate_z}" rpy="0 0 0"/>
-      <geometry><box size="${center_size} ${center_size} ${plate_thickness}"/></geometry>
+      <geometry><box size="${long_dim} ${short_dim} ${plate_thickness}"/></geometry>
       <material name="apro_body"/>
     </visual>
-    <visual name="top_ext_front">
-      <origin xyz="${ext_offset} 0 ${body_z_offset + top_plate_z}" rpy="0 0 0"/>
-      <geometry><box size="${ext_long} ${ext_short} ${plate_thickness}"/></geometry>
-      <material name="apro_body"/>
-    </visual>
-    <visual name="top_ext_back">
-      <origin xyz="${-ext_offset} 0 ${body_z_offset + top_plate_z}" rpy="0 0 0"/>
-      <geometry><box size="${ext_long} ${ext_short} ${plate_thickness}"/></geometry>
-      <material name="apro_body"/>
-    </visual>
-    <visual name="top_ext_left">
-      <origin xyz="0 ${ext_offset} ${body_z_offset + top_plate_z}" rpy="0 0 0"/>
-      <geometry><box size="${ext_short} ${ext_long} ${plate_thickness}"/></geometry>
-      <material name="apro_body"/>
-    </visual>
-    <visual name="top_ext_right">
-      <origin xyz="0 ${-ext_offset} ${body_z_offset + top_plate_z}" rpy="0 0 0"/>
-      <geometry><box size="${ext_short} ${ext_long} ${plate_thickness}"/></geometry>
+    <visual name="top_vertical">
+      <origin xyz="0 0 ${body_z_offset + top_plate_z}" rpy="0 0 0"/>
+      <geometry><box size="${short_dim} ${long_dim} ${plate_thickness}"/></geometry>
       <material name="apro_body"/>
     </visual>
 
-    <!--
-      벽 (4 중앙 모서리 pillar, 상/하판 연결) — 내부 비어 보임 (사진 매칭).
-    -->
+    <!-- 벽: 중앙 부 4 모서리 pillar (상/하판 연결, 내부 가시화) -->
     <visual name="pillar_fl">
-      <origin xyz="${center_size/2 - 0.01} ${center_size/2 - 0.01} ${body_z_offset + wall_z}" rpy="0 0 0"/>
+      <origin xyz="${short_dim/2 - 0.01} ${short_dim/2 - 0.01} ${body_z_offset + wall_z}" rpy="0 0 0"/>
       <geometry><box size="0.02 0.02 ${wall_height}"/></geometry>
       <material name="apro_body"/>
     </visual>
     <visual name="pillar_fr">
-      <origin xyz="${center_size/2 - 0.01} ${-center_size/2 + 0.01} ${body_z_offset + wall_z}" rpy="0 0 0"/>
+      <origin xyz="${short_dim/2 - 0.01} ${-short_dim/2 + 0.01} ${body_z_offset + wall_z}" rpy="0 0 0"/>
       <geometry><box size="0.02 0.02 ${wall_height}"/></geometry>
       <material name="apro_body"/>
     </visual>
     <visual name="pillar_bl">
-      <origin xyz="${-center_size/2 + 0.01} ${center_size/2 - 0.01} ${body_z_offset + wall_z}" rpy="0 0 0"/>
+      <origin xyz="${-short_dim/2 + 0.01} ${short_dim/2 - 0.01} ${body_z_offset + wall_z}" rpy="0 0 0"/>
       <geometry><box size="0.02 0.02 ${wall_height}"/></geometry>
       <material name="apro_body"/>
     </visual>
     <visual name="pillar_br">
-      <origin xyz="${-center_size/2 + 0.01} ${-center_size/2 + 0.01} ${body_z_offset + wall_z}" rpy="0 0 0"/>
+      <origin xyz="${-short_dim/2 + 0.01} ${-short_dim/2 + 0.01} ${body_z_offset + wall_z}" rpy="0 0 0"/>
       <geometry><box size="0.02 0.02 ${wall_height}"/></geometry>
       <material name="apro_body"/>
     </visual>
@@ -187,10 +149,10 @@
     <collision>
       <origin xyz="0 0 ${body_z_offset}" rpy="0 0 0"/>
       <geometry>
-        <box size="${center_size} ${center_size} ${body_height}"/>
+        <box size="${short_dim} ${short_dim} ${body_height}"/>
       </geometry>
     </collision>
-    <xacro:box_inertia m="${body_mass}" x="${center_size}" y="${center_size}" z="${body_height}"/>
+    <xacro:box_inertia m="${body_mass}" x="${short_dim}" y="${short_dim}" z="${body_height}"/>
   </link>
 
   <joint name="base_footprint_joint" type="fixed">
