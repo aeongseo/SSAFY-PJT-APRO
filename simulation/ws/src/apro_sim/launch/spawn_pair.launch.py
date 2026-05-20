@@ -192,19 +192,19 @@ def generate_launch_description():
 
     # 사전 주차 차량은 car_spawner 노드가 BE 조회 후 동적 spawn (parked records 기반).
     # kinematic_attach 는 /cars/registry 토픽으로 차량 목록 받음.
-    # 사전 주차 17 슬롯 — Ioniq 5
+    # 사전 주차 16 슬롯 — Ioniq 5
     _all_parked_tags = [
         # P1
         11, 12, 13, 15, 1,
         # P2
         22, 24, 27, 7,
         # P3
-        28, 32, 34,
+        28, 31, 32, 34,
         # P4
-        43, 45, 46, 47, 48,
+        43, 45, 48,
     ]
     # P2 / P4 의 차량은 통로 방향 (위쪽 통로) 보도록 180° 회전
-    _rotated_tags = [22, 24, 27, 7, 43, 45, 46, 47, 48]
+    _rotated_tags = [22, 24, 27, 7, 43, 45, 48]
     car_spawner = Node(
         package='apro_sim', executable='car_spawner', name='car_spawner',
         output='screen',
