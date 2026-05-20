@@ -192,6 +192,17 @@ def generate_launch_description():
 
     # 사전 주차 차량은 car_spawner 노드가 BE 조회 후 동적 spawn (parked records 기반).
     # kinematic_attach 는 /cars/registry 토픽으로 차량 목록 받음.
+    # 사전 주차 — apriltag 14/29/47 (= P1-5, P3-2, P4-6) 제외, 나머지 25 슬롯 Ioniq 5
+    _all_parked_tags = [
+        # P1: [10,11,12,13,14,15,1] → skip 14
+        10, 11, 12, 13, 15, 1,
+        # P2: [22,23,24,25,26,27,7]
+        22, 23, 24, 25, 26, 27, 7,
+        # P3: [28,29,30,31,32,33,34] → skip 29
+        28, 30, 31, 32, 33, 34,
+        # P4: [42,43,44,45,46,47,48] → skip 47
+        42, 43, 44, 45, 46, 48,
+    ]
     car_spawner = Node(
         package='apro_sim', executable='car_spawner', name='car_spawner',
         output='screen',
@@ -199,10 +210,9 @@ def generate_launch_description():
             'world_name': 'parking',
             'sdf_dir': worlds_dir,
             'startup_delay_sec': 10.0,
-            # 사전 주차 6 슬롯 — 모두 Ioniq 5 로 통일
-            'allowed_apriltag_ids': [1, 7, 15, 26, 27, 33],
-            'ioniq_apriltag_ids': [1, 7, 15, 26, 27, 33],
-            'tesla_apriltag_ids': [-1],   # placeholder (실제 apriltag 와 매칭 X)
+            'allowed_apriltag_ids': _all_parked_tags,
+            'ioniq_apriltag_ids': _all_parked_tags,
+            'tesla_apriltag_ids': [-1],
             'use_sim_time': True,
         }],
     )
