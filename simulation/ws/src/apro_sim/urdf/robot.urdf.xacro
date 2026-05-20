@@ -66,7 +66,8 @@
     pivot_x: 중앙에서 약간 떨어진 위치 (브래킷 사이 gap = 2 * pivot_x).
   -->
   <xacro:property name="gripper_side_y" value="0.10"/>
-  <xacro:property name="gripper_pivot_x" value="0.06"/>
+  <!-- v6.1 사양 매칭: 같은 측면 두 암 pivot 간격 좁힘 (±0.06 → ±0.03) -->
+  <xacro:property name="gripper_pivot_x" value="0.03"/>
   <xacro:property name="gripper_pivot_y" value="0.11"/>
   <xacro:property name="gripper_pivot_z" value="-0.018"/>
 
@@ -146,6 +147,25 @@
     <parent link="base_link"/>
     <child link="front_marker_link"/>
     <origin xyz="${body_length/2 - 0.01} 0 ${body_height/2 + 0.005}" rpy="0 0 0"/>
+  </joint>
+
+  <!--
+    상판 위 LiDAR (사양서 v6.1 LiDAR C1 상부 직결).
+    위치: 차체 중앙, 상판 위 약간 돌출.
+  -->
+  <link name="lidar_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.015" length="0.025"/>
+      </geometry>
+      <material name="apro_lidar"/>
+    </visual>
+  </link>
+  <joint name="lidar_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="lidar_link"/>
+    <origin xyz="0 0 ${body_height/2 + 0.0125}" rpy="0 0 0"/>
   </joint>
 
   <!-- 4륜 메카넘 -->
