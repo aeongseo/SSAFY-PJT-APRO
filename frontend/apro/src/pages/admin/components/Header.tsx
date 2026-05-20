@@ -4,6 +4,8 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 
 import { useMapContext } from '../MapContext';
+import EstopAllButton from './EstopAllButton';
+import HealthIndicator from './HealthIndicator';
 
 /** 어드민 상단 헤더 — 키오스크 복귀 / 현재 시각 / 시스템 상태 / 로그아웃. */
 export default function Header() {
@@ -38,8 +40,8 @@ export default function Header() {
         >
           ← 키오스크
         </Link>
-        <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-        <span className="text-sm text-slate-300">시스템 정상</span>
+        {/* 실시간 인프라 상태 (DB/Redis/MQTT/Graph) — 5s 폴링, hover 시 디테일 */}
+        <HealthIndicator />
       </div>
 
       <div className="flex items-center gap-4">
@@ -54,6 +56,8 @@ export default function Header() {
             </span>
           </div>
         )}
+        {/* 전체 비상 정지 / 재개 */}
+        <EstopAllButton />
         <div className="text-sm text-slate-400 tabular-nums">
           {now.toLocaleString('ko-KR', {
             year: 'numeric',
