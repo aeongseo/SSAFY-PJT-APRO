@@ -11,6 +11,8 @@ import Button from '@/components/ui/Button';
 import Table from '@/components/ui/Table';
 import type { ParkingStatus, RecordListItem } from '@/types/api';
 
+import RecordDetailModal from './components/RecordDetailModal';
+
 const STATUS_OPTIONS: { value: ParkingStatus | ''; label: string }[] = [
   { value: '', label: '전체' },
   { value: 'unassigned', label: '미배정' },
@@ -38,6 +40,8 @@ export default function RecordsPage() {
   const [status, setStatus] = useState<ParkingStatus | ''>('');
   const [licensePlateInput, setLicensePlateInput] = useState('');
   const [appliedLicensePlate, setAppliedLicensePlate] = useState('');
+  // 행 클릭 시 상세 모달에 전달할 record id.
+  const [selectedRecordId, setSelectedRecordId] = useState<number | null>(null);
 
   // 쿼리 파라미터 shape 안정화 — undefined 가 들락날락 하면 react-query 키 해시가
   // 토글되며 React 19 + react-table v8 effect 체인과 겹쳐 dev 환경 freeze 가 재현된다.
@@ -177,7 +181,19 @@ export default function RecordsPage() {
           </p>
         </div>
       ) : (
-        <Table table={table} isLoading={isLoading} emptyMessage="조회된 기록이 없습니다." />
+        <Table
+          table={table}
+          isLoading={isLoading}
+          emptyMessage="조회된 기록이 없습니다."
+          onRowClick={(row) => setSelectedRecordId(row.record_id)}
+        />
+      )}
+
+      {selectedRecordId != null && (
+        <RecordDetailModal
+          recordId={selectedRecordId}
+          onClose={() => setSelectedRecordId(null)}
+        />
       )}
 
       {/* 페이지네이션 */}
