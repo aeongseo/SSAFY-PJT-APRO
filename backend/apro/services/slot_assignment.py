@@ -2,9 +2,9 @@ import networkx as nx
 import redis as redis_lib
 from sqlalchemy.orm import Session
 
-from graph.builder import PARKING_COLS
 from graph.pathfinder import find_path_without_conflict
 from models.parking_slot import ParkingSlot
+from services.path_service import ENTRY_NODE
 
 
 def assign_best_slot(
@@ -21,7 +21,7 @@ def assign_best_slot(
     반환값: (ParkingSlot, serialized_path)
     예외: RuntimeError — 배정 가능한 슬롯 없음
     """
-    entry_node_id = 6 * PARKING_COLS + 3
+    entry_node_id = ENTRY_NODE
 
     available_slots = (
         db.query(ParkingSlot)
