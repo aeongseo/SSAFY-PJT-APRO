@@ -70,6 +70,8 @@ def _rsp(robot_id, robot_description):
             'robot_description': robot_description,
             'use_sim_time': True,
         }],
+        # "Moved backwards in time" 워닝 폭주 억제 (sim time jitter 무해함)
+        arguments=['--ros-args', '--log-level', 'robot_state_publisher:=ERROR'],
     )
 
 
@@ -190,6 +192,19 @@ def generate_launch_description():
 
     # 사전 주차 차량은 car_spawner 노드가 BE 조회 후 동적 spawn (parked records 기반).
     # kinematic_attach 는 /cars/registry 토픽으로 차량 목록 받음.
+    # 사전 주차 16 슬롯 — Ioniq 5
+    _all_parked_tags = [
+        # P1
+        11, 12, 13, 15, 1,
+        # P2
+        22, 24, 27, 7,
+        # P3
+        28, 31, 32, 34,
+        # P4
+        43, 45, 48,
+    ]
+    # P2 / P4 의 차량은 통로 방향 (위쪽 통로) 보도록 180° 회전
+    _rotated_tags = [22, 24, 27, 7, 43, 45, 48]
     car_spawner = Node(
         package='apro_sim', executable='car_spawner', name='car_spawner',
         output='screen',
@@ -197,8 +212,10 @@ def generate_launch_description():
             'world_name': 'parking',
             'sdf_dir': worlds_dir,
             'startup_delay_sec': 10.0,
-            'allowed_apriltag_ids': [1, 7, 15, 26, 27, 33],
-            'ioniq_apriltag_ids': [33],
+            'allowed_apriltag_ids': _all_parked_tags,
+            'ioniq_apriltag_ids': _all_parked_tags,
+            'tesla_apriltag_ids': [-1],
+            'rotated_apriltag_ids': _rotated_tags,
             'use_sim_time': True,
         }],
     )
