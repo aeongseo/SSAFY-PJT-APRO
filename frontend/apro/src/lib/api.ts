@@ -37,7 +37,17 @@ api.interceptors.response.use(
 
     // 만료/위변조 토큰 — 즉시 폐기해 useAuth 가 LoginPage 로 리다이렉트 트리거.
     // 단 로그인 요청 자체의 401 은 폐기 대상 아님 (그저 비번 틀림).
-    if (status === 401 && !error.config?.url?.endsWith('/auth/login')) {
+    // 또한 어드민 경로(/admin/*) 밖에서 발생한 401 은 폐기 대상 아님 — 키오스크(/, /kiosk/*)
+    // 는 비인증으로 동작하며 admin-only 엔드포인트(INFRA-292)에 닿으면 일상적으로 401 이
+    // 난다. 같은 브라우저로 어드민 세션을 공유하는 경우 키오스크 사용 때문에 어드민이
+    // 강제 로그아웃되지 않도록.
+    const onAdminRoute =
+      typeof window !== 'undefined' && window.location.pathname.startsWith('/admin');
+    if (
+      status === 401 &&
+      onAdminRoute &&
+      !error.config?.url?.endsWith('/auth/login')
+    ) {
       clearAuth();
     }
     return Promise.reject(error);

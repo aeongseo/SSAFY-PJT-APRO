@@ -23,3 +23,16 @@ body {
 .card {
   @apply bg-white dark:bg-gray-900 rounded-3xl shadow-md p-6;
 }
+
+/* 어드민(다크 테마) 전역 스크롤바 숨김.
+   카드/드로어/팝오버 등 overflow-auto 영역의 스크롤바가 시각적으로 거슬려
+   숨기되, 스크롤 자체는 그대로 동작(마우스 휠/터치/키보드). */
+.dark *::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  background: transparent;
+}
+.dark * {
+  scrollbar-width: none;       /* Firefox */
+  -ms-overflow-style: none;    /* legacy Edge/IE */
+}

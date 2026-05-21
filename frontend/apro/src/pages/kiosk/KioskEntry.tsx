@@ -37,7 +37,7 @@ export default function KioskEntry() {
   };
 
   if (view.type === 'success') {
-    const { id, license_plate, slot_code, slot_id } = view.data;
+    const { license_plate, slot_code, slot_id } = view.data;
     return (
       <ResultCard
         variant="success"
@@ -53,7 +53,7 @@ export default function KioskEntry() {
             <p className="text-sm text-slate-500 mb-1">배정 슬롯</p>
             <p className="text-2xl font-bold text-sky-600">{slot_code}</p>
           </div>
-          <KioskMapPreview recordId={id} destination="slot" slotId={slot_id} />
+          <KioskMapPreview destination="slot" slotId={slot_id} />
         </div>
       </ResultCard>
     );
