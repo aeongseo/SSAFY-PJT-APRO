@@ -103,19 +103,18 @@ def _waypoint_follower(robot_id):
         parameters=[{
             'robot_id': robot_id,
             'lookahead_distance': 0.4,
-            # [SM-308] 시연 2배속용 — 실로봇 default 0.2 → 0.4 m/s
-            'target_linear_velocity': 0.4,
-            'max_angular_velocity': 2.0,
+            'target_linear_velocity': 0.2,
+            'max_angular_velocity': 1.0,
             'goal_tolerance': 0.05,
             'waypoint_tolerance': 0.15,
-            # 무한 발산 stop 용
+            # 무한 발산 stop 용 (0.5m 넘어가면 STOPPED_DEVIATION 으로 페어 정지)
             'cross_track_error_threshold': 0.5,
             'control_frequency': 20.0,
             'map_frame': 'map',
+            # URDF→SDF 변환 시 base_link 가 base_footprint 에 흡수됨 (Task 3 함정)
             'base_frame': 'base_footprint',
             'pair_axis_distance': 0.225,
-            # [SM-308] 회전도 2배속
-            'rotation_omega': 1.0,
+            'rotation_omega': 0.5,
             'rotation_yaw_tolerance': 0.035,
             'use_sim_time': True,
         }],
