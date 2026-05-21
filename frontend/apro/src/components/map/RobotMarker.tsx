@@ -5,6 +5,8 @@
 //
 // onClick prop 이 주어지면 마커가 클릭 가능 (커서 변경 + 이벤트 전달).
 // 미지정 시 pointer-events: none 으로 슬롯 클릭에 영향을 주지 않는다.
+import { useEffect, useRef, useState } from 'react';
+
 import { ROBOT_STATUS_META } from '@/constants/robotStatus';
 import type { RobotStatus } from '@/types/api';
 
@@ -26,7 +28,22 @@ export default function RobotMarker({
   onClick,
 }: Props) {
   // SVG y 축은 아래쪽 양수, world y 는 위쪽 양수 → translate y 와 회전각 모두 부호 반전.
-  const deg = -(heading * 180) / Math.PI;
+  const rawDeg = -(heading * 180) / Math.PI;
+
+  // [SM-308] heading ±π 경계에서 한바퀴 회전하는 visual artifact 방지.
+  // 서버가 yaw 를 ±π 로 wrap 해 보내면 prev=179°, next=-179° 같은 점프 → CSS transition 이
+  // 358° 회전. 누적 unwrap 으로 연속 deg 유지.
+  const prevRawRef = useRef<number>(rawDeg);
+  const continuousRef = useRef<number>(rawDeg);
+  const [deg, setDeg] = useState<number>(rawDeg);
+  useEffect(() => {
+    let delta = rawDeg - prevRawRef.current;
+    while (delta > 180) delta -= 360;
+    while (delta < -180) delta += 360;
+    continuousRef.current += delta;
+    prevRawRef.current = rawDeg;
+    setDeg(continuousRef.current);
+  }, [rawDeg]);
   const colorClass = status ? ROBOT_STATUS_META[status].fill : 'fill-slate-400';
   const clickable = onClick != null;
 
