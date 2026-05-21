@@ -58,7 +58,7 @@ export default function EntryZoneCars({ apriltags }: Props) {
         return (
           <g
             key={r.record_id}
-            transform={`translate(${baseX + ox} ${baseY + oy})`}
+            transform={`translate(${baseX + ox} ${baseY + oy}) rotate(90)`}
             style={{ opacity: 0.92 }}
           >
             {/* 차 본체 (작게 — 입차 zone 사이즈에 맞춤) */}
