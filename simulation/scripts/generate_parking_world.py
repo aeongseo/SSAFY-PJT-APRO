@@ -161,7 +161,7 @@ def generate_sdf(cols: int) -> str:
 
     <physics name="1ms" type="ignored">
       <max_step_size>0.001</max_step_size>
-      <real_time_factor>1.0</real_time_factor>
+      <real_time_factor>2.0</real_time_factor>
     </physics>
 
     <plugin filename="gz-sim-physics-system"
