@@ -1,0 +1,22 @@
+[Unit]
+Description=APRO robot ROS2 bringup (leader/follower)
+After=apro-can-setup.service network-online.target
+Requires=apro-can-setup.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=seonil
+Group=seonil
+WorkingDirectory=/home/seonil/S14P31A109/robot
+Environment="ROS_DOMAIN_ID=42"
+Environment="RMW_IMPLEMENTATION=rmw_fastrtps_cpp"
+# /etc/apro_role 의 내용 (leader / follower) 으로 launch 파일 선택.
+ExecStart=/bin/bash -c 'source /opt/ros/jazzy/setup.bash && source /home/seonil/S14P31A109/robot/install/setup.bash && exec ros2 launch apro_bringup robot_$(cat /etc/apro_role).launch.py'
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

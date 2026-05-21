@@ -1,0 +1,30 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>apro_bringup</name>
+  <version>0.0.0</version>
+  <description>APRO robot bringup — leader/follower RPi5 부팅 자동화 (S14P31A109-306)</description>
+  <maintainer email="seonil@todo.todo">seonil</maintainer>
+  <license>MIT</license>
+
+  <buildtool_depend>ament_python</buildtool_depend>
+
+  <exec_depend>apro_can_bridge</exec_depend>
+  <exec_depend>apro_localization</exec_depend>
+  <exec_depend>apro_mqtt_bridge</exec_depend>
+  <exec_depend>apro_scan_mask</exec_depend>
+  <exec_depend>apro_waypoint_follower</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>sllidar_ros2</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
+
+  <test_depend>ament_copyright</test_depend>
+  <test_depend>ament_flake8</test_depend>
+  <test_depend>ament_pep257</test_depend>
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

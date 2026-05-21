@@ -1,0 +1,16 @@
+[Unit]
+Description=APRO CAN0 setup (500kbps, txqueuelen 1000)
+After=network.target
+Before=apro-robot.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/ip link set can0 down
+ExecStart=/usr/sbin/ip link set can0 up type can bitrate 500000 restart-ms 100
+ExecStart=/usr/sbin/ip link set can0 txqueuelen 1000
+RemainAfterExit=yes
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
