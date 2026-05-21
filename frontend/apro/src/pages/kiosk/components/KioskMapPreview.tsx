@@ -19,28 +19,23 @@ import { useSlots } from '@/api/slot';
 import { FULLMAP_MOCK_APRILTAGS } from '@/constants/fullmapMock';
 import type { TaskPathPoint } from '@/types/api';
 
-// 시연용 고정 경로 — entry zone(0, 0.875) → P1-5 slot.
+// [SM-308] 시연용 고정 경로 — 주차 슬롯 row 를 지나지 않도록 통로/aisle 만 이용.
+// 입차: entry → corr_p1 → aisle1_r → aisle2_r → corr_p4 (P4 슬롯 옆 통로까지).
 const DEMO_ENTRY_PATH: TaskPathPoint[] = [
-  { pos_x:  0.000, pos_y:  0.875 }, // entry (id 3)
-  { pos_x: -0.875, pos_y:  0.875 }, // corr_p1 (id 2)
-  { pos_x: -1.575, pos_y:  0.875 }, // P1 col 6 (id 1)
-  { pos_x: -2.075, pos_y:  0.875 }, // P1 col 5 (id 15) — P1-6
-  { pos_x: -2.575, pos_y:  0.875 }, // P1 col 4 (id 14) — P1-5
+  { pos_x:  0.000, pos_y:  0.875 }, // entry
+  { pos_x: -0.875, pos_y:  0.875 }, // corr_p1
+  { pos_x: -0.875, pos_y:  0.000 }, // aisle1_r
+  { pos_x: -0.875, pos_y: -1.725 }, // corr_p3 (= aisle2_r 위)
+  { pos_x: -0.875, pos_y: -3.475 }, // corr_p4
 ];
 
-// 시연용 고정 경로 — P4-2 slot → exit zone(0, -0.875).
+// 출차: P4-2 슬롯 → 같은 컬럼 수직으로 aisle2 → corr/aisle 따라 exit.
 const DEMO_EXIT_PATH: TaskPathPoint[] = [
-  { pos_x: -4.075, pos_y: -3.475 }, // P4 col 1 — P4-2
-  { pos_x: -3.575, pos_y: -3.475 }, // P4 col 2
-  { pos_x: -3.075, pos_y: -3.475 }, // P4 col 3
-  { pos_x: -2.575, pos_y: -3.475 }, // P4 col 4
-  { pos_x: -2.075, pos_y: -3.475 }, // P4 col 5
-  { pos_x: -1.575, pos_y: -3.475 }, // P4 col 6
-  { pos_x: -0.875, pos_y: -3.475 }, // corr_p4 (id 51)
-  { pos_x: -0.875, pos_y: -2.600 }, // aisle2_r (id 49)
-  { pos_x: -0.875, pos_y: -1.725 }, // corr_p3 (id 50)
-  { pos_x: -0.875, pos_y: -0.875 }, // corr_p2 (id 8)
-  { pos_x:  0.000, pos_y: -0.875 }, // exit (id 9)
+  { pos_x: -4.075, pos_y: -3.475 }, // P4-2 slot
+  { pos_x: -4.075, pos_y: -2.600 }, // aisle2 (P4-2 column)
+  { pos_x: -0.875, pos_y: -2.600 }, // aisle2_r
+  { pos_x: -0.875, pos_y: -0.875 }, // corr_p2
+  { pos_x:  0.000, pos_y: -0.875 }, // exit
 ];
 
 interface Props {

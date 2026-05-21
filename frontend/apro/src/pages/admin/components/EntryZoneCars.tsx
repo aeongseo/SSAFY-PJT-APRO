@@ -26,7 +26,11 @@ interface Props {
 }
 
 export default function EntryZoneCars({ apriltags }: Props) {
-  // 입차 zone apriltag — 보통 1개. (여러개면 첫 번째 사용.)
+  // [SM-308] entry zone 차량 표시 비활성화 — 시연 중 시뮬 환경의 entry car 와 겹쳐 보임.
+  // 필요 시 아래 early return 만 제거하면 복구.
+  void apriltags;
+  return null;
+  // eslint-disable-next-line no-unreachable
   const entryTag = apriltags.find((a) => a.zone === 'entry');
 
   // 최근 record 100개 — 그 안에 'unassigned'/'assigned' 만 필터.
