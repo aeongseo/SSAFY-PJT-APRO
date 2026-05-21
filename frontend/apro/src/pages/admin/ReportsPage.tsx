@@ -28,13 +28,13 @@ import {
 } from 'recharts';
 
 import { useEmergencyLogs } from '@/api/emergency';
-import { getRecord, getRecords } from '@/api/record';
+import { fetchRecordsWithDetails, recordsDetailedQueryKey } from '@/api/record';
 import { useSlots } from '@/api/slot';
 import ParkingMap from '@/components/map/ParkingMap';
 import { FULLMAP_MOCK_APRILTAGS } from '@/constants/fullmapMock';
 import type { EmergencyReason, RecordDetailResponse } from '@/types/api';
 
-type Preset = 'today' | '7d' | '30d' | 'custom';
+export type Preset = 'today' | '7d' | '30d' | 'custom';
 
 const PRESET_OPTIONS: { value: Preset; label: string }[] = [
   { value: 'today', label: '오늘' },
@@ -52,21 +52,27 @@ const REASON_LABEL: Record<EmergencyReason, string> = {
   manual_stop: '수동 정지',
 };
 
-function presetToRange(p: Preset): { from: string; to: string } | null {
+// queryKey 안정성을 위해 to 를 "오늘 끝(23:59:59.999)" 으로 정렬한다.
+// "현재 시각" 으로 두면 분/초마다 키가 바뀌어 AdminLayout prefetch 와 캐시가 어긋남.
+// 5분 staleTime 내 재진입 시 정확히 같은 캐시 hit 되어야 효과적.
+// export — AdminLayout 의 prefetch 가 동일 함수를 호출해 같은 키를 만든다.
+export function presetToRange(p: Preset): { from: string; to: string } | null {
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const endOfToday = new Date(today);
+  endOfToday.setHours(23, 59, 59, 999);
   if (p === 'today') {
-    return { from: today.toISOString(), to: now.toISOString() };
+    return { from: today.toISOString(), to: endOfToday.toISOString() };
   }
   if (p === '7d') {
     const from = new Date(today);
     from.setDate(from.getDate() - 6);
-    return { from: from.toISOString(), to: now.toISOString() };
+    return { from: from.toISOString(), to: endOfToday.toISOString() };
   }
   if (p === '30d') {
     const from = new Date(today);
     from.setDate(from.getDate() - 29);
-    return { from: from.toISOString(), to: now.toISOString() };
+    return { from: from.toISOString(), to: endOfToday.toISOString() };
   }
   return null; // custom — handled by caller
 }
@@ -92,20 +98,15 @@ export default function ReportsPage() {
   const listParams = useMemo(
     () =>
       range
-        ? { date_from: range.from, date_to: range.to, size: 100 as const }
-        : { size: 100 as const },
+        ? { date_from: range.from, date_to: range.to, size: 100 }
+        : { size: 100 },
     [range],
   );
 
+  // 공유 헬퍼 — AdminLayout prefetch (7d) 와 동일 키. 직렬+throttle 로 BE 보호.
   const { data: recordsData, isLoading } = useQuery({
-    queryKey: ['reports-records-detailed', listParams],
-    queryFn: async () => {
-      const list = await getRecords(listParams);
-      const details = await Promise.all(
-        list.items.map((r) => getRecord(r.record_id)),
-      );
-      return { total: list.total, items: details };
-    },
+    queryKey: recordsDetailedQueryKey(listParams),
+    queryFn: () => fetchRecordsWithDetails(listParams),
   });
   const records: RecordDetailResponse[] = useMemo(
     () => recordsData?.items ?? [],

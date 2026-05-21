@@ -19,13 +19,8 @@ import {
   YAxis,
 } from 'recharts';
 
-import { getRecord, getRecords } from '@/api/record';
-
-function todayStartIso(): string {
-  const now = new Date();
-  now.setHours(0, 0, 0, 0);
-  return now.toISOString();
-}
+import { fetchRecordsWithDetails, recordsDetailedQueryKey } from '@/api/record';
+import { presetToRange } from '@/pages/admin/ReportsPage';
 
 interface HourBucket {
   hour: string; // "0시" ~ "23시"
@@ -39,16 +34,15 @@ export default function HourlyEntriesChart() {
   // 현재 시연 규모에선 충분. 한계 도달 시 별도 BE TODO.
   // list + 각 record detail 병렬 보강 — list 응답에 entry_time/exit_time 이 없어
   // 단순 list 만으론 hour 집계가 모두 0 으로 떨어지던 버그 회피 (ReportsPage 와 동일).
-  const todayIso = useMemo(() => todayStartIso(), []);
+  // AdminLayout prefetch 와 정확히 동일한 키가 되도록 presetToRange('today') 사용.
+  // (예전엔 date_from 만 줬으나 prefetch 는 date_to 도 같이 넣어 키 mismatch 발생 가능)
+  const detailParams = useMemo(() => {
+    const r = presetToRange('today');
+    return { date_from: r!.from, date_to: r!.to, size: 100 };
+  }, []);
   const { data, isLoading, error } = useQuery({
-    queryKey: ['hourly-entries-detailed', todayIso],
-    queryFn: async () => {
-      const list = await getRecords({ date_from: todayIso, size: 100 });
-      const items = await Promise.all(
-        list.items.map((r) => getRecord(r.record_id)),
-      );
-      return { total: list.total, items };
-    },
+    queryKey: recordsDetailedQueryKey(detailParams),
+    queryFn: () => fetchRecordsWithDetails(detailParams),
   });
 
   const buckets = useMemo<HourBucket[]>(() => {
