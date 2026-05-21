@@ -11,7 +11,6 @@ import { useSlots } from '@/api/slot';
 
 import { FALLBACK_ROBOTS } from '@/constants/robots';
 
-import HourlyEntriesChart from './components/HourlyEntriesChart';
 import RecentEvents from './components/RecentEvents';
 import RobotStatusCardLive from './components/RobotStatusCardLive';
 import StatCard from './components/StatCard';
@@ -113,13 +112,9 @@ export default function OverviewPage() {
         </div>
       </section>
 
-      {/* 트렌드 — 시간대별 입출차 (2/3) + 최근 이벤트 (1/3) */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="lg:col-span-2">
-          <HourlyEntriesChart />
-        </div>
-        <RecentEvents />
-      </div>
+      {/* 최근 이벤트 — 풀폭. (이전엔 시간대별 입출차 차트와 2/1 분할이었으나 detail N+1
+          폭주 사고로 차트 제거. 한 카드에 더 많은 행을 보여주는 쪽으로 단순화.) */}
+      <RecentEvents />
     </div>
   );
 }

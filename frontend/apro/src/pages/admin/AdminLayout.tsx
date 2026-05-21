@@ -1,21 +1,17 @@
 import { useEffect } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 
-import { fetchRecordsWithDetails, recordsDetailedQueryKey } from '@/api/record';
 import { useAuth } from '@/hooks/useAuth';
 import { useEmergencyNotifications } from '@/hooks/useEmergencyNotifications';
 import { useParkingStatusStream } from '@/hooks/useParkingStatusStream';
 import { WS_AUTH_FAILURE_EVENT } from '@/hooks/useWebSocket';
 import { cn } from '@/lib/utils';
-import { presetToRange } from './ReportsPage';
 
 import EmergencyPage from './EmergencyPage';
 import LoginPage from './LoginPage';
 import { MapProvider } from './MapContext';
 import OverviewPage from './OverviewPage';
 import RecordsPage from './RecordsPage';
-import ReportsPage from './ReportsPage';
 import RobotDetailPage from './RobotDetailPage';
 import RobotsPage from './RobotsPage';
 import SlotsPage from './SlotsPage';
@@ -35,7 +31,6 @@ const MAP_INTERACTIVE_ROUTES = new Set<string>(['/admin/slots']);
 const HIDE_MAP_PREFIXES = [
   '/admin/overview',
   '/admin/records',
-  '/admin/reports',
   '/admin/emergency',
   '/admin/robots',
 ];
@@ -98,35 +93,6 @@ function AuthenticatedShell() {
   const location = useLocation();
   const navigate = useNavigate();
   const { logout } = useAuth();
-  const queryClient = useQueryClient();
-
-  // ─── 무거운 record-detail 집계 사전 워밍 ───────────────────────────
-  // HourlyEntriesChart(오늘) / ReportsPage(7d 기본) 가 list 100건 + detail 100건을
-  // 호출하는데, detail 을 병렬로 쏘면 배포 BE 가 503 폭주를 일으킨다.
-  // → fetchRecordsWithDetails 가 직렬+throttle(150ms) 로 안전하게 가져온다.
-  // → 어드민 셸 mount 시점에 백그라운드로 prefetch 해 두면, 사용자가 Overview/Reports
-  //   에 진입할 즈음엔 5분 staleTime 캐시에 이미 데이터가 있다.
-  // 두 키 모두 ReportsPage 의 presetToRange + recordsDetailedQueryKey 와 동일.
-  useEffect(() => {
-    // 오늘
-    const today = presetToRange('today');
-    if (today) {
-      const params = { date_from: today.from, date_to: today.to, size: 100 };
-      queryClient.prefetchQuery({
-        queryKey: recordsDetailedQueryKey(params),
-        queryFn: () => fetchRecordsWithDetails(params),
-      });
-    }
-    // 7d (Reports 기본 preset)
-    const sevenDays = presetToRange('7d');
-    if (sevenDays) {
-      const params = { date_from: sevenDays.from, date_to: sevenDays.to, size: 100 };
-      queryClient.prefetchQuery({
-        queryKey: recordsDetailedQueryKey(params),
-        queryFn: () => fetchRecordsWithDetails(params),
-      });
-    }
-  }, [queryClient]);
 
   // WS 가 BE 로부터 인증 거절(4401/4403) 을 받으면 토큰이 stale 한 상태.
   // 어떤 위치에서 발생하든 한 번만 로그아웃 + 로그인 화면으로 보낸다.
@@ -182,7 +148,6 @@ function AuthenticatedShell() {
             <Route path="overview" element={<OverviewPage />} />
             <Route path="slots" element={<SlotsPage />} />
             <Route path="records" element={<RecordsPage />} />
-            <Route path="reports" element={<ReportsPage />} />
             <Route path="robots" element={<RobotsPage />} />
             <Route path="robots/:robotId" element={<RobotDetailPage />} />
             <Route path="emergency" element={<EmergencyPage />} />
