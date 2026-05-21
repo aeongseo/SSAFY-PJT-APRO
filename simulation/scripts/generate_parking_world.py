@@ -159,9 +159,10 @@ def generate_sdf(cols: int) -> str:
 <sdf version="1.10">
   <world name="parking">
 
-    <physics name="1ms" type="ignored">
-      <max_step_size>0.001</max_step_size>
+    <physics name="2x" type="ignored">
+      <max_step_size>0.002</max_step_size>
       <real_time_factor>2.0</real_time_factor>
+      <real_time_update_rate>1000</real_time_update_rate>
     </physics>
 
     <plugin filename="gz-sim-physics-system"
