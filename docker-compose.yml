@@ -1,0 +1,138 @@
+services:
+  postgres:
+    image: timescale/timescaledb-ha:pg16
+    container_name: apro-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-apro}
+      POSTGRES_USER: ${POSTGRES_USER:-apro}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-apro1234}
+    # 운영(EC2)에서는 호스트 포트 노출 안 함 — 외부 인터넷에서 직접 접근 차단.
+    # 로컬 dev 는 docker-compose.dev.yml override 가 5432 를 호스트로 매핑한다.
+    expose:
+      - "5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    # pg_isready 로 클러스터가 실제로 연결을 받을 수 있는 시점을 판정한다.
+    # 컨테이너가 "Up" 이라고 떠도 postgres 가 초기화 중이면 connection refused 가 나
+    # backend 가 init_db 에서 죽는 경우가 잦았다. depends_on: service_healthy 와 짝.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-apro} -d ${POSTGRES_DB:-apro}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: apro-redis
+    # 운영에서는 호스트 노출 안 함. dev override 에서만 노출.
+    expose:
+      - "6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: apro-mosquitto
+    ports:
+      - "1883:1883"
+      - "8883:8883"
+    volumes:
+      # config 만 호스트 bind-mount (운영자가 수정 / git 추적).
+      - ./infra/mosquitto/config:/mosquitto/config
+      # data / log 는 named volume 으로 분리 — mosquitto 가 root 권한으로 호스트
+      # 디렉토리에 파일을 만들어 Jenkins 다음 빌드 git checkout 이 unable to
+      # unlink 로 깨지던 문제를 회피한다. 디렉토리 자체는 .gitkeep 만 유지.
+      - mosquitto_data:/mosquitto/data
+      - mosquitto_log:/mosquitto/log
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend/apro
+      dockerfile: Dockerfile
+    container_name: apro-backend
+    env_file:
+      - .env
+    # 운영에서는 nginx reverse proxy 통해서만 접근. 호스트 포트 노출 안 함.
+    # dev override 에서 8000 을 노출해 fake_robot 검증 / 직접 API 호출 가능.
+    expose:
+      - "8000"
+    depends_on:
+      # postgres 가 healthy 가 되기 전에는 backend 가 init_db 에서 connection refused
+      # 로 죽고 재시작 루프에 빠지므로 명시적으로 ready 를 기다린다.
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      # mosquitto 는 자체 healthcheck 가 없지만 backend 가 lazy 재연결 로직을 갖고
+      # 있어 service_started 만으로 충분하다.
+      mosquitto:
+        condition: service_started
+    # /health 엔드포인트가 200 OK 면 backend 가 라우팅을 받을 준비가 된 상태.
+    # nginx 가 depends_on: service_healthy 로 이 시점을 기다려 host not found 회피.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health',timeout=2).status==200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      # 첫 부팅: init_db + seed + graph build + MQTT 연결까지 30~60초 걸릴 수 있다.
+      # start_period 동안의 실패는 retry 카운트에 반영되지 않는다.
+      start_period: 60s
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend/apro
+      dockerfile: Dockerfile
+      # 운영에서 다른 도메인의 backend 를 가리키게 하려면 빌드 시 args 로 주입.
+      # 기본은 빈 값 — lib/api.ts·wsClient.ts 가 동일 origin 으로 자동 라우팅한다.
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-}
+        VITE_WS_BASE_URL: ${VITE_WS_BASE_URL:-}
+    container_name: apro-frontend
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost/"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:alpine
+    container_name: apro-nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    # 호스트의 Jenkins(8080) 로 reverse-proxy 하기 위해 host.docker.internal 매핑 (INFRA-286).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./infra/nginx/conf.d:/etc/nginx/conf.d
+      - ./infra/nginx/ssl:/etc/nginx/ssl
+      # Let's Encrypt HTTP-01 challenge webroot.
+      # 운영 EC2 에서 호스트 /var/www/certbot 을 미리 mkdir 해둘 것.
+      # 로컬 dev 는 self-signed 라 비어 있어도 무해.
+      - /var/www/certbot:/var/www/certbot
+    depends_on:
+      # backend 가 health 되기 전에 nginx 가 뜨면 upstream resolve 실패로
+      # nginx 가 [emerg] host not found 떨어진다.
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:
+  mosquitto_data:
+  mosquitto_log:

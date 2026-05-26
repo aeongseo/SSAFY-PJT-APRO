@@ -1,0 +1,11 @@
+# .dockerignore
+**/.git
+**/.gitignore
+**/.env
+**/*.log
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+**/.pytest_cache/
+infra/nginx/ssl/*
+!infra/nginx/ssl/.gitkeep

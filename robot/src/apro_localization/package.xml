@@ -1,0 +1,32 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>apro_localization</name>
+  <version>0.0.0</version>
+  <description>APRO parking robot localization — AprilTag detection pipeline</description>
+  <maintainer email="seonil@todo.todo">seonil</maintainer>
+  <license>MIT</license>
+
+  <depend>rclpy</depend>
+  <depend>sensor_msgs</depend>
+  <depend>cv_bridge</depend>
+  <depend>apriltag_ros</depend>
+  <depend>python3-opencv</depend>
+
+  <!-- SLAM / Localization stack -->
+  <depend>cartographer_ros</depend>
+  <depend>nav2_amcl</depend>
+  <depend>nav2_map_server</depend>
+  <depend>tf2_ros</depend>
+  <depend>sllidar_ros2</depend>
+  <exec_depend>apro_can_bridge</exec_depend>
+
+  <test_depend>ament_copyright</test_depend>
+  <test_depend>ament_flake8</test_depend>
+  <test_depend>ament_pep257</test_depend>
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

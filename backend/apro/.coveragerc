@@ -1,0 +1,24 @@
+# pytest-cov 설정 (INFRA-289).
+# 측정 대상은 backend/apro 의 애플리케이션 코드만. 테스트 / alembic / 시드 / manual 은 제외.
+
+[run]
+branch = True
+source = .
+omit =
+    tests/*
+    alembic/*
+    seed.py
+    test_viz.py
+    */__pycache__/*
+    */migrations/*
+
+[report]
+# 빈 줄 / 단순 raise 만 있는 분기는 노이즈라 제외.
+exclude_lines =
+    pragma: no cover
+    raise NotImplementedError
+    if __name__ == .__main__.:
+    if TYPE_CHECKING:
+show_missing = True
+skip_covered = False
+precision = 1

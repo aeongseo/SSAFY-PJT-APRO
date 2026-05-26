@@ -1,0 +1,19 @@
+# config/follower_params.yaml
+apro_waypoint_follower:
+  ros__parameters:
+    # 추종 동작
+    lookahead_distance: 0.4         # m
+    target_linear_velocity: 0.2     # m/s
+    max_angular_velocity: 1.0       # rad/s, 안전 클램프
+    
+    # 도착·이탈 판정
+    goal_tolerance: 0.05            # m, 마지막 waypoint 도착 판정
+    waypoint_tolerance: 0.15        # m, 중간 waypoint 통과 판정
+    cross_track_error_threshold: 0.30  # m (ADR-0013)
+    
+    # 제어 주기
+    control_frequency: 20.0         # Hz
+    
+    # 좌표계
+    map_frame: "map"
+    base_frame: "base_link"

@@ -1,0 +1,41 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>apro_sim</name>
+  <version>0.1.0</version>
+  <description>
+    SSAFY S14P31A109 자동주차 시스템의 Gazebo Harmonic 시뮬레이션 패키지.
+    실로봇 백업용으로 페어 로봇(leader/follower)의 차량 운반 동작과
+    다중 페어 동시 task 처리를 시연한다.
+  </description>
+  <maintainer email="ae.ong.seo@gmail.com">서예영</maintainer>
+  <license>Proprietary</license>
+
+  <buildtool_depend>ament_python</buildtool_depend>
+
+  <depend>rclpy</depend>
+  <depend>geometry_msgs</depend>
+  <depend>nav_msgs</depend>
+  <depend>sensor_msgs</depend>
+  <depend>tf2_ros</depend>
+
+  <depend>ros_gz_sim</depend>
+  <depend>ros_gz_bridge</depend>
+  <depend>ros_gz_interfaces</depend>
+
+  <depend>xacro</depend>
+  <depend>urdf</depend>
+  <depend>robot_state_publisher</depend>
+
+  <exec_depend>apro_interfaces</exec_depend>
+  <exec_depend>apro_waypoint_follower</exec_depend>
+  <exec_depend>apro_mqtt_bridge</exec_depend>
+
+  <test_depend>ament_copyright</test_depend>
+  <test_depend>ament_flake8</test_depend>
+  <test_depend>ament_pep257</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

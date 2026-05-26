@@ -1,0 +1,118 @@
+# =========================================================
+# S14P31A109 모노레포 공통 .gitignore
+# =========================================================
+
+# ---- OS / Editor ----
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
+*.sublime-*
+
+# ---- Env / Secrets ----
+.env
+.env.*
+!.env.example
+!.env.prod.example
+!.env.dev.example
+*.pem
+*.key
+
+# ---- Python (backend) ----
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# ---- Node / React (frontend) ----
+node_modules/
+dist/
+build/
+.next/
+.nuxt/
+.parcel-cache/
+.vite/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.pnpm-store/
+
+# ---- ROS2 (robot) ----
+build/
+install/
+log/
+*.bag
+*.db3
+robot/src/external/
+
+# ---- STM32 / NUCLEO (firmware) ----
+Debug/
+Release/
+*.o
+*.obj
+*.elf
+*.bin
+*.hex
+*.map
+*.list
+*.su
+*.d
+*.cyclo
+.mxproject
+# nginx 설정 디렉토리
+!infra/nginx/conf.d/
+!infra/nginx/conf.d/**
+
+# docker-compose 로컬 dev override — `.example` 만 추적하고 실제 파일은 dev 가 cp 해서 사용.
+# Jenkins 가 EC2 에서 자동 머지하지 않도록 추적 제외.
+docker-compose.override.yml
+
+# mosquitto 런타임 상태 — 컨테이너 기동 시 자동 생성/갱신되어 staging 잡음 유발.
+# 설정 파일(infra/mosquitto/config/) 만 추적한다.
+# 디렉토리 자체는 docker-compose mount target 으로 필요하므로 .gitkeep 만 예외 추적.
+infra/mosquitto/data/*
+!infra/mosquitto/data/.gitkeep
+infra/mosquitto/log/*
+!infra/mosquitto/log/.gitkeep
+
+# mosquitto 인증 파일 — passwd / acl 은 운영 시크릿이라 절대 커밋 금지.
+# 가이드는 infra/mosquitto/config/README.md 와 acl.example 참고.
+infra/mosquitto/config/passwd
+infra/mosquitto/config/acl
+
+# nginx TLS 인증서 — Let's Encrypt 또는 self-signed 결과물. 운영 시크릿.
+# .gitkeep 만 추적해 디렉토리 자체는 유지.
+infra/nginx/ssl/*
+!infra/nginx/ssl/.gitkeep
+!infra/nginx/ssl/generate-self-signed.sh
+!infra/nginx/ssl/README.md
+# Let's Encrypt 발급물 디렉토리 (운영에서 certbot 이 생성)
+infra/nginx/ssl/live/
+infra/nginx/ssl/archive/
+infra/nginx/ssl/renewal/
+infra/nginx/ssl/accounts/
+
+# ---- Logs / Temp ----
+*.log
+logs/
+tmp/
+*.tmp
+
+# ---- Hardware exports ----
+*.stl.backup
+*.step.backup
+
+# Claude Code
+.ai/
+.claude/

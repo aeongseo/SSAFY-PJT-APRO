@@ -1,0 +1,39 @@
+# apro_waypoint_follower 파라미터 (시뮬 환경 튜닝).
+# robot/src/apro_waypoint_follower/follower_node.py 의 declare_parameter 와 매칭.
+#
+# Task 4 단일 로봇 시뮬용 — Task 5 에서 페어/namespace 적용 시 별도 yaml 분리.
+
+apro_waypoint_follower:
+  ros__parameters:
+    # robot_id: 시뮬에선 단일 로봇이라 robot1 고정. follower 가 is_leader 판정 시 사용
+    robot_id: "robot1"
+
+    # pure pursuit 파라미터
+    lookahead_distance: 0.4        # m
+    target_linear_velocity: 0.2    # m/s — 시뮬 단위 조정 시 변경
+    max_angular_velocity: 1.0      # rad/s
+    goal_tolerance: 0.05           # m
+    waypoint_tolerance: 0.15       # m
+    cross_track_error_threshold: 0.30  # m
+    control_frequency: 20.0        # Hz
+
+    # frame
+    map_frame: "map"
+    base_frame: "base_link"
+
+    # 페어 기하 (Task 5 사용)
+    pair_axis_distance: 0.225      # m
+
+    # 회전 모드
+    rotation_omega: 0.5            # rad/s
+    rotation_yaw_tolerance: 0.035  # rad (~2deg)
+
+apro_pair_follower:
+  ros__parameters:
+    robot_id: "robot2"             # Task 5 에서 사용
+    pair_follower_offset: 0.45     # m
+    k_linear: 1.5
+    k_angular: 1.5
+    max_linear_velocity: 0.5
+    max_angular_velocity: 1.5
+    control_frequency: 20.0
