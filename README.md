@@ -7,67 +7,106 @@
 
 ```
 S14P31A109/
-├── docs/                  # 기획서·ADR·운영 문서
-│   ├── final_pjt_plan.md
-│   ├── API.md             # 백엔드 REST/WebSocket API 명세
-│   ├── DATABASE.md        # PostgreSQL/TimescaleDB 스키마
-│   ├── DEPLOYMENT.md      # EC2 배포 가이드
-│   ├── MQTT.md            # VDA5050 MQTT 토픽 명세
-│   ├── OPERATIONS.md      # 운영 가이드
-│   ├── TROUBLESHOOTING.md
-│   ├── setup_rpi5_can.md  # RPi5 CAN HAT 셋업
-│   ├── backend/           # BE 추가 노트
-│   └── robot/
-│       └── adr/           # Architecture Decision Records (0014~0022)
-├── frontend/
-│   └── apro/              # Vite + React 19 + MUI + TanStack Query/Table (단일 앱, 키오스크·관리자 라우팅 분리)
 ├── backend/
-│   └── apro/              # FastAPI + aiomqtt + SQLAlchemy + Alembic (AWS EC2)
-│       ├── alembic/       # DB 마이그레이션
-│       ├── models/        # SQLAlchemy ORM
-│       ├── routers/       # API 엔드포인트
-│       ├── services/      # 비즈니스 로직
-│       ├── schemas/       # Pydantic 모델
-│       ├── mqtt/          # VDA5050 MQTT 핸들러
-│       ├── graph/         # 경로 그래프
-│       ├── vda5050/       # VDA5050 변환
-│       └── tests/
-├── robot/                 # RPi5 Ubuntu 24.04 + ROS2 Jazzy 워크스페이스
+│   ├── apro/                         # FastAPI + aiomqtt + SQLAlchemy + Alembic
+│   │   ├── alembic/                  # DB 마이그레이션
+│   │   ├── graph/                    # 경로 그래프
+│   │   ├── models/                   # SQLAlchemy ORM
+│   │   ├── mqtt/                     # VDA5050 MQTT 핸들러
+│   │   ├── routers/                  # API 엔드포인트
+│   │   ├── schemas/                  # Pydantic 모델
+│   │   ├── services/                 # 비즈니스 로직
+│   │   ├── static/
+│   │   ├── tests/
+│   │   ├── vda5050/                  # VDA5050 변환
+│   │   ├── Dockerfile
+│   │   ├── alembic.ini
+│   │   ├── database.py
+│   │   ├── main.py
+│   │   ├── requirements-dev.txt
+│   │   ├── requirements.txt
+│   │   ├── run_dev.py
+│   │   ├── seed.py
+│   │   └── test_viz.py
+│   └── README.md
+├── docs/                             # 기획서·ADR·운영 문서
+│   ├── backend/
+│   │   └── backend_setup.md
+│   ├── infra/                        # API·DATABASE·DEPLOYMENT·MQTT·OPERATIONS·TROUBLESHOOTING·final_pjt_plan
+│   └── robot/
+│       └── adr/                      # Architecture Decision Records (0014~0022)
+├── exec/                             # 시연·배포 산출물
+│   ├── result_images/
+│   ├── DEMO_SCENARIO.md
+│   ├── EXTERNAL_SERVICES.md
+│   ├── PORTING_MANUAL.md
+│   └── initial_dump.sql              # DB 초기 덤프
+├── firmware/                         # NUCLEO-F446RE STM32CubeIDE (FreeRTOS 미사용, HAL tick polling)
+│   ├── Core/                         # 공용 HAL 설정
+│   ├── final_pjt_motor/              # 초기 모터 PoC (legacy)
+│   ├── motor_rolling_clean/          # 메카넘 + CAN + lift 통합 펌웨어 (current)
+│   └── README.md
+├── frontend/
+│   ├── apro/                         # Vite + React 19 + MUI + TanStack Query/Table (키오스크·관리자 라우팅 분리)
+│   │   ├── public/
+│   │   ├── src/
+│   │   ├── Dockerfile
+│   │   ├── README.md
+│   │   ├── eslint.config.js
+│   │   ├── index.html
+│   │   ├── nginx.conf
+│   │   ├── package-lock.json
+│   │   ├── package.json
+│   │   ├── postcss.config.js
+│   │   ├── tailwind.config.js
+│   │   ├── tsconfig.app.json
+│   │   ├── tsconfig.json
+│   │   ├── tsconfig.node.json
+│   │   └── vite.config.ts
+│   └── README.md
+├── infra/                            # 배포 설정 (AWS EC2)
+│   ├── mosquitto/                    # MQTT 브로커·ACL
+│   ├── nginx/                        # 리버스 프록시·TLS
+│   ├── scripts/
+│   ├── systemd/                      # apro.service·db-backup·cert-renew
+│   └── README.md
+├── robot/                            # RPi5 Ubuntu 24.04 + ROS2 Jazzy 워크스페이스
+│   ├── scripts/
+│   │   ├── systemd/                  # apro-can-setup.service, apro-robot.service
+│   │   ├── install_bringup.sh
+│   │   ├── setup_external_pkgs.sh
+│   │   └── uninstall_bringup.sh
 │   ├── src/
-│   │   ├── apro_bringup/         # leader/follower RPi 부팅 자동화 launch (S14P31A109-306)
-│   │   ├── apro_interfaces/      # msg/srv 정의 (FollowerStatus·WaypointPath·PairTrigger…)
-│   │   ├── apro_pair_sync/       # /pair/* 상시 채널 + Coupled Mode 상태머신 (ADR-0017)
-│   │   ├── apro_can_bridge/      # RPi5 ↔ NUCLEO SocketCAN 브리지 + wheel_odom (ADR-0021)
-│   │   ├── apro_localization/    # nav2_amcl + map_server + Cartographer SLAM (매핑용)
-│   │   ├── apro_waypoint_follower/ # Pure Pursuit waypoint follower + 페어 추종 (ADR-0014~0019)
-│   │   ├── apro_mqtt_bridge/     # VDA5050 MQTT ↔ ROS2 brige (state·order·instantAction)
-│   │   ├── apro_lift_align/      # 리프트 정렬 (LiDAR 기반) (ADR-0022)
-│   │   ├── apro_scan_mask/       # 리프트 동작 시 LiDAR scan masking (ADR-0022)
-│   │   ├── apro_teleop/          # 키보드/조이스틱 teleop (개발·디버깅)
-│   │   └── external/             # 외부 vendor 패키지 (sllidar_ros2 등)
-│   └── scripts/                  # CAN 설정·systemd unit·부팅 자동화 (install_bringup.sh)
-│       └── systemd/              # apro-can-setup.service, apro-robot.service
-├── firmware/              # NUCLEO-F446RE STM32CubeIDE (FreeRTOS 미사용, HAL tick polling)
-│   ├── Core/              # 공용 HAL 설정
-│   ├── motor_rolling_clean/  # 메카넘 + CAN + lift 통합 펌웨어 (current)
-│   └── final_pjt_motor/   # 초기 모터 PoC (legacy)
-├── simulation/            # Gazebo Garden 시뮬레이션 ws
-│   ├── ws/src/apro_sim/   # spawn_pair.launch.py, world sdf, robot mesh
-│   ├── scripts/           # 시뮬 환경 셋업
+│   │   ├── apro_bringup/             # leader/follower RPi 부팅 자동화 launch
+│   │   ├── apro_can_bridge/          # RPi5 ↔ NUCLEO SocketCAN 브리지 + wheel_odom (ADR-0021)
+│   │   ├── apro_interfaces/          # msg/srv 정의 (FollowerStatus·WaypointPath·PairTrigger…)
+│   │   ├── apro_lift_align/          # 리프트 정렬 (LiDAR 기반) (ADR-0022)
+│   │   ├── apro_localization/        # nav2_amcl + map_server + Cartographer SLAM (매핑용)
+│   │   ├── apro_mqtt_bridge/         # VDA5050 MQTT ↔ ROS2 bridge (state·order·instantAction)
+│   │   ├── apro_pair_sync/           # /pair/* 상시 채널 + Coupled Mode 상태머신 (ADR-0017)
+│   │   ├── apro_scan_mask/           # 리프트 동작 시 LiDAR scan masking (ADR-0022)
+│   │   ├── apro_teleop/              # 키보드/조이스틱 teleop (개발·디버깅)
+│   │   └── apro_waypoint_follower/   # Pure Pursuit waypoint follower + 페어 추종 (ADR-0014~0019)
+│   ├── README.md
+│   └── SETUP.md                      # RPi5 + CAN 셋업 가이드
+├── shared/                           # 언어 독립 계약
+│   ├── vda5050/                      # order.schema.json 등 VDA5050 JSON 스키마
+│   └── README.md
+├── simulation/                       # Gazebo Garden 시뮬레이션 ws
+│   ├── scripts/                      # generate_parking_world.py 등 시뮬 환경 셋업
+│   ├── ws/src/apro_sim/              # spawn_pair.launch.py, world sdf, robot mesh
+│   ├── README.md
 │   └── SETUP.md
-├── shared/                # 언어 독립 계약
-│   └── vda5050/           # order/state/connection JSON 스키마
-├── infra/                 # 배포 설정 (AWS EC2)
-│   ├── nginx/             # 리버스 프록시·TLS
-│   ├── mosquitto/         # MQTT 브로커·ACL
-│   ├── systemd/           # apro.service·db-backup·cert-renew
-│   └── scripts/
-├── hardware/              # CAD/BOM/배선도 (.gitkeep 만, 외부 보관)
-├── scripts/               # 루트 유틸리티 (현재 빈 디렉토리)
-├── docker-compose.yml     # postgres·redis·mosquitto·backend·frontend·nginx
-├── docker-compose.override.yml.example  # 로컬 dev override 템플릿
-├── Jenkinsfile            # CI/CD pipeline
-└── TIL/                   # 팀원별 학습 기록
+├── .dockerignore
+├── .env.example                      # 로컬 dev 환경변수 템플릿
+├── .env.prod.example                 # 운영 환경변수 템플릿
+├── .gitattributes
+├── .gitignore
+├── docker-compose.override.yml.example   # 로컬 dev override 템플릿
+├── docker-compose.yml                # postgres·redis·mosquitto·backend·frontend·nginx
+├── Jenkinsfile                       # CI/CD pipeline
+├── package-lock.json
+└── README.md
 ```
 
 ## 사전 조건
