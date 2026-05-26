@@ -853,6 +853,224 @@ Docker Desktop > Settings > Resources > WSL Integration > Ubuntu-24.04 토글 OF
 
 ---
 
+### 25. glb mesh URI 해석 — `package://` 미지원
+
+**증상:**
+```
+[GUI] [Err] [SystemPaths.cc:526] Could not resolve file [package://apro_sim/meshes/ioniq5.glb]
+[GUI] [Err] [MeshManager.cc:211] Unable to find file
+```
+
+**원인:** `package://` 는 ROS 스킴. Gazebo 의 `<mesh><uri>` 는 ROS resolver 가 아니므로 해석 못함.
+
+**해결:** SDF 가 install/share/apro_sim/worlds/ 에 위치하므로 **상대경로** `../meshes/xxx.glb` 로 변경. SDF 파일 기준 디렉토리에서 찾음.
+
+`GZ_SIM_RESOURCE_PATH` 환경변수도 launch 에서 share 경로 추가 권장 (다른 형식의 URI 대비):
+```python
+AppendEnvironmentVariable(
+    name='GZ_SIM_RESOURCE_PATH',
+    value=os.path.dirname(pkg_apro_sim),
+),
+```
+
+---
+
+### 26. glb mesh 자연 단위 / scale 계산 (raw bbox vs world bbox)
+
+**증상:** 여러 glb 차량 import 시 어떤 건 정상 크기, 어떤 건 맵 전체를 덮을 만큼 거대하거나 점처럼 작음.
+
+**원인:** glb 의 mesh accessor min/max (raw bbox) 와 실제 world bbox 가 다름. glTF 의 node 계층에 `scale` transform 이 있어 raw bbox 에 적용돼야 함.
+
+**예시 (실측):**
+| Mesh | raw bbox (long axis) | node transform 적용 후 (world bbox) |
+|---|---|---|
+| ioniq5 | 4.66 | 4.66 (transform 없음) |
+| ev6 | 191.66 | 191.66 (cm 단위 추정) |
+| gv70 | 0.047 | 0.047 (매우 작은 단위) |
+| model_3 | 5.57 | 525.8 (node scale ~100배 적용) |
+
+**해결:** scale 계산 시 raw 가 아닌 **world bbox** 사용. Python 스크립트로 node hierarchy 따라가며 transform 적용:
+```python
+# 핵심 — gltf scene → node[i].matrix (또는 TRS) → mesh.primitive.POSITION 의 min/max 8 corner 변환
+def visit(idx, parent_mat):
+    M = mat_mul(parent_mat, local_trs(node[idx]))
+    for prim in mesh.primitives:
+        for corner in 8_corners(POSITION.min, POSITION.max):
+            world_bbox.update(M @ corner)
+```
+
+**시뮬 측 결과**: 각 mesh 별 다른 scale 값 (`car.sdf` scale=0.150, `car_ev6.sdf` scale=0.00365, `car_gv70.sdf` scale=14.9, `car_model3.sdf` scale=0.00133) — 모두 ~0.70m 길이 통일.
+
+---
+
+### 27. kinematic_attach 의 `/cars/registry` merge — entry car 보존
+
+**증상:** 다수 차량 동적 spawn 후 페어가 lift 호출해도 entry car 가 attach 안 됨.
+
+**원인:** `kinematic_attach_node` 가 `/cars/registry` 토픽 수신 시 `self.cars` 를 **통째 교체** → launch param 으로 초기 등록된 entry `car` (이름 'car', 좌표 (0, 0.875)) 가 사라짐 → lift 시 매칭 후보에서 빠짐.
+
+**해결:** registry 수신 시 **merge** (통째 교체 X):
+```python
+def _on_registry(self, msg):
+    for c in data.get('cars', []):
+        self.cars[c['name']] = [c['x'], c['y']]  # 기존 entry car 보존
+```
+
+---
+
+### 28. ROS2 launch 의 빈 list 파라미터 type 추론 실패
+
+**증상:**
+```
+[ERROR] [launch]: Caught exception: Expected 'value' to be one of
+[float/int/str/bool/bytes], but got '()' of type '<class 'tuple'>'
+```
+→ 노드 다 죽고 Gazebo 도 SIGTERM 으로 종료.
+
+**원인:** launch param 에 빈 list `[]` 전달 시 ROS2 가 type 추론 못해 tuple `()` 로 변환 시도 → 실패.
+
+**해결:** **placeholder 값** 으로 비어있지 않게 유지:
+```python
+parameters=[{
+    'tesla_apriltag_ids': [-1],   # 빈 리스트 대신 매칭 안 되는 placeholder
+}]
+```
+
+---
+
+### 29. glb metallic-roughness texture extraction 에러
+
+**증상:**
+```
+[GUI] [Err] [Image.cc:835] Failed to extract channel data for input channel: 2
+[GUI] [Err] [AssimpLoader.cc:599] Unable to extract channel data when splitting metallic roughness map
+```
+
+**원인:** Gazebo Harmonic 의 assimp loader 가 일부 glb 의 packed metallic-roughness texture 분리 못 함. Sketchfab 등에서 받은 lowpoly 모델 흔함.
+
+**영향:** **무해** — geometry 는 정상 로드, texture 만 누락 (단색/기본색으로 보임). Crash 아님.
+
+**대응:** 무시 가능. 시각 품질 우선이면 Blender 로 texture simplify 후 re-export.
+
+---
+
+### 30. 시뮬 2배속 — Gazebo RTF 안 올라감
+
+**증상:** `<real_time_factor>2.0</real_time_factor>` SDF 명시해도 Gazebo GUI 의 Real Time Factor 가 1.0 이상 안 올라감.
+
+**원인 가능성:**
+1. **CPU 한계** — Gazebo 가 2배 속도의 physics step 을 wall time 안에 못 끝냄. RTF 는 cap 일 뿐, 강제 가속 아님.
+2. **install/share 의 SDF 가 stale** — rebuild 안 한 경우 옛 1.0 유지.
+3. **physics 블록 위치** — `<world>` 직속, plugin 전에 와야 함.
+
+**시도해본 설정 (CPU 부족하면 효과 X):**
+```xml
+<physics name="2x" type="ignored">
+  <max_step_size>0.002</max_step_size>
+  <real_time_factor>2.0</real_time_factor>
+  <real_time_update_rate>1000</real_time_update_rate>
+</physics>
+```
+
+**대안 (보장 X — 컨트롤러 발산 가능):**
+- follower_node 의 `target_linear_velocity` 0.2 → 0.4
+- `rotation_omega` 0.5 → 1.0
+- cte 임계 (0.5m) 발산 빈발 → 시연 안정성 떨어짐
+
+**시연 권장:** Gazebo GUI 의 **재생 속도 슬라이더** 수동 조작. SDF/launch 안 건드림.
+
+---
+
+### 31. FE 로봇 heading ±π 경계에서 한바퀴 회전 visual artifact
+
+**증상:** FE 맵에 로봇 마커가 heading 이 +179° → -179° 점프 시 358° 회전 (실제로는 2° 변화).
+
+**원인:** 서버 `state.agvPosition.theta` 가 `atan2` 기반이라 ±π 로 wrap. FE 의 CSS `transition: transform 300ms` 가 두 deg 사이 shortest path 가 아닌 numeric 직접 보간 → 큰 점프 시 한 바퀴 돔.
+
+**시뮬/실로봇 영향:** **없음** — sim follower_node 는 yaw 정상 처리 (`_normalize_angle`). 순전히 FE rendering 측 visualization artifact.
+
+**해결 (FE 측):** `RobotMarker.tsx` 에서 useRef 누적 unwrap:
+```typescript
+const prevRawRef = useRef(rawDeg);
+const continuousRef = useRef(rawDeg);
+const [deg, setDeg] = useState(rawDeg);
+useEffect(() => {
+  let delta = rawDeg - prevRawRef.current;
+  while (delta > 180) delta -= 360;
+  while (delta < -180) delta += 360;
+  continuousRef.current += delta;
+  prevRawRef.current = rawDeg;
+  setDeg(continuousRef.current);
+}, [rawDeg]);
+// transform 에서 deg (연속) 사용
+```
+
+---
+
+### 32. 다수 차량 spawn + distance matching attach
+
+**구조:** `car_spawner` 노드가 시뮬 시작 시 정해진 apriltag 슬롯에 차량 spawn → `/cars/registry` (latched JSON) 발행 → `kinematic_attach_node` 가 subscribe 해서 cars 맵 갱신.
+
+**attach 동작:** lift_cmd=True 수신 시:
+1. 페어 midpoint 계산 ((leader+follower)/2)
+2. `self.cars` 의 모든 차량 위치와 거리 계산
+3. **임계 (`attach_max_distance=0.5m`) 안 가장 가까운 차량** 선택
+4. 그 차량을 `attached_car` 로 set, 이후 set_pose 로 페어와 동기 운반
+
+lower 시 attach 해제 + 현재 위치를 cars 맵에 갱신 (다음 attach 후보로 유지).
+
+**파라미터 (launch):**
+- `allowed_apriltag_ids`: spawn 할 슬롯 apriltag list
+- `ioniq_apriltag_ids`: Ioniq 5 강제 (나머지는 random_sdfs 에서 랜덤)
+- `tesla_apriltag_ids`: Tesla 강제 (빈 list 시 `[-1]` placeholder)
+- `rotated_apriltag_ids`: yaw + π (P2/P4 행 차량 통로 방향 향함)
+
+**slot_code → 좌표:** `car_spawner.py` 가 builder.py 의 상수 미러 (`SLOT_COL_GAP_M`, `CX_ZX_GAP_M`, `P_AISLE_GAP_M` 등) 로 자체 계산. BE REST 호출 의존성 없음 (시뮬 빠른 startup).
+
+---
+
+### 33. model_3 차량 mesh — interior 가 visible 해 z 보정 필요
+
+**증상:** model_3 (Tesla) mesh 가 interior detail (windshield, 대시보드, navigation 화면) 포함 → SDF visual pose z=-0.14 (다른 mesh 동일) 적용 시 차량이 지면에 묻혀 보이는 인테리어 시점 발생.
+
+**해결:** `car_model3.sdf` 의 visual pose z 만 살짝 위로:
+```xml
+<visual name="body">
+  <pose>0 0 -0.10 1.5707963 0 -1.5707963</pose>  <!-- -0.14 → -0.10 -->
+```
+다른 차종은 그대로 유지.
+
+---
+
+### 34. 차량 spawn 시 슬롯 방향 정렬 (Y 축 vs X 축)
+
+**증상:** 차량을 default yaw 로 spawn 하면 X 축 방향 (entry car 와 같은 방향). 사전 주차 차량이 슬롯 (Y 축 깊이) 과 90° 어긋남.
+
+**해결:** 사전 주차 차량은 `gz_sim create -Y π/2` 로 spawn (Y 축 정렬). P2/P4 행은 통로가 반대쪽이라 `-Y π/2 + π = -π/2` (180° 회전). `car_spawner` 가 `rotated_apriltag_ids` 리스트 기반 자동 처리.
+
+| 행 | yaw |
+|---|---|
+| P1, P3 | +π/2 (통로 Aisle1/Aisle2 향함) |
+| P2, P4 | -π/2 (반대 통로 향함) |
+| entry car (X 축) | 0 (그대로 — 입차 진입 방향 X) |
+
+---
+
+### 35. 페어가 이전 cycle 슬롯에 남아 있는데 새 entry task 받음 → 시작부터 발산
+
+**증상:** 새 입차 호출 시 첫 task 에서 즉시 `cross-track error 3.200m` → STOPPED_DEVIATION.
+
+**원인:** 이전 cycle 끝나고 페어가 슬롯 (예: P2-4 -3.08, -0.88) 에 남아 있는데 BE 는 페어가 standby (0, 0) 에 있다고 가정 후 path 발행. 페어가 path 시작점 (entry/standby 부근) 에서 3m 이상 떨어져 있어 cte 즉시 초과.
+
+**해결:**
+- EC2: DB truncate + BE restart → robot_task / record 정리, `robot.current_node_id` 초기화
+- 시뮬: WSL 에서 launch 종료 후 재시작 → 페어 standby 좌표로 spawn
+- 둘 다 깨끗하게 한 후 입차 호출
+
+페어를 standby 로 강제 복귀시키려면 BE 의 `_try_return_to_standby` 가 lower 후 자동 발행 — 이전 cycle 의 마지막 lower task 이 done 으로 마킹돼야 작동.
+
+---
+
 ## 검증된 버전 (작성 시점)
 
 | 항목 | 버전 |
@@ -946,6 +1164,57 @@ Docker Desktop > Settings > Resources > WSL Integration > Ubuntu-24.04 토글 OF
   | BE → MQTT → sim 풀 사이클 트리거 | ✅ (BE entry 호출 → sim 페어가 order 수신) |
   | **페어 정상 운동** | ❌ (pure_pursuit + reverse 결함, 팀 결정 대기) |
   | /estop_cmd 시뮬 처리 | ❌ (구독 노드 없음, 컨트롤러 재설계에 묶음) |
+
+### 2026-05-19~20 — Task 7: 시뮬 모델링 정합 + 다수 차량 + 풀스택 통과
+
+- **로봇 URDF 모델 매칭 (사양서 v6.1)**
+  - 차체 단순 box → **`+` (십자) 형태** — 2-box cross (가로 0.24×0.14 + 세로 0.14×0.24 겹침). 5 box 분할 방식보다 seam 자연스러움 (트러블슈팅 #26 의 mesh scale 분석과 별개)
+  - 하판/벽/상판 3층 sandwich (8mm + 34mm pillar + 8mm)
+  - body z 들어올림 (`body_z_offset=0.025`) — 휠이 측면 노출되도록
+  - 메카넘 휠 visual: 노란 hub + 검정 롤러 9개 (45° tangent) — 사진 매칭
+  - 그리퍼 암: box → 얇은 흰 cylinder (Ø10mm × 80mm)
+  - 상판 LiDAR cylinder (Ø50mm)
+  - 서보 mount 가시화 — STL mesh 시도 후 box 유지
+
+- **차량 mesh import (Ioniq 5 + EV6/GV70/Model3)**
+  - 4 mesh natural unit 모두 달라 scale 개별 계산 — 트러블슈팅 #26 (Python world bbox calc)
+  - kinematic_attach 의 차량 z_offset / yaw 정렬 — 차량 장축이 페어 분리축과 평행
+
+- **kinematic_attach 다수 차량 지원** — 트러블슈팅 #27, #32
+  - 단일 `car_name` → `car_names` list
+  - `/cars/registry` 토픽 (latched JSON) subscribe
+  - lift 시 페어 midpoint 와 거리 매칭 (`attach_max_distance=0.5`)
+  - **registry merge** (replace X) — entry car 보존
+
+- **car_spawner 노드 신규** — 트러블슈팅 #32, #34
+  - `allowed_apriltag_ids` allowlist
+  - `ioniq_apriltag_ids` / `tesla_apriltag_ids` 강제 매핑
+  - `rotated_apriltag_ids` (P2/P4 행 통로 방향 회전)
+  - builder.py 좌표 미러 (BE REST 호출 없이 자체 계산) — 시뮬 startup 빠름
+
+- **막힘 1: glb `package://` URI 미해석** — 트러블슈팅 #25. 상대경로 + `GZ_SIM_RESOURCE_PATH` 로 해결
+- **막힘 2: 차량 사이즈 격차 (mesh natural unit 다름)** — 트러블슈팅 #26. node hierarchy transform 적용한 world bbox 로 정확한 scale 계산
+- **막힘 3: ROS2 launch 빈 list 파라미터 fail** — 트러블슈팅 #28. `[-1]` placeholder
+- **막힘 4: glb metallic-roughness texture 에러** — 트러블슈팅 #29. 무해, 무시
+- **막힘 5: kinematic_attach registry 통째 교체 → entry car 사라짐** — 트러블슈팅 #27. merge 로 변경
+- **막힘 6: 페어가 슬롯에 남아있는데 새 entry → cte 폭발** — 트러블슈팅 #35. EC2 reset + 시뮬 재시작
+- **결과**: 입차/출차 풀사이클 통과 + standby 자동 복귀 + 다수 차량 + 거리 매칭 attach 동작 ✅
+
+### 2026-05-20 — Task 8 (hotfix SM-308): 시연 직전 조정
+
+- **시뮬 측 추가** (`hotfix/SM-S14P31A109-308`):
+  - 사전 주차 16 슬롯 차량 spawn (apriltag 1/7/11/12/13/15/22/24/27/28/31/32/34/43/45/48), 모두 Ioniq 5
+  - P2 (22/24/27/7), P4 (43/45/48) 행 차량 yaw=−π/2 (통로 방향) — `rotated_apriltag_ids`
+  - 시뮬 2배속 시도 — 트러블슈팅 #30 (CPU 한계로 미실효, 원복)
+  - robot_state_publisher log level → ERROR (`Moved backwards in time` 워닝 폭주 억제)
+
+- **FE 측 동시 조정**:
+  - `EntryZoneCars.tsx` — entry zone 차량 표시 비활성 (시뮬 spawn 차량과 중복)
+  - `KioskMapPreview.tsx` — DEMO_ENTRY/EXIT_PATH 재작성, 주차 슬롯 row 통과 X (통로/aisle 만 경유)
+  - 입차 경로: `3 → 2 → 5 → 4 → 21 → 20 → 14` (entry → corr → aisle1 → P1-5)
+  - `RobotMarker.tsx` — heading ±π unwrap (트러블슈팅 #31)
+
+- **막힘**: 시뮬 2배속 실효화 — `<real_time_factor>2.0</real_time_factor>` + step 0.002 시도 CPU 한계로 RTF 1.0 그대로. 로봇 속도 직접 변경 (vx 0.2→0.4) 은 컨트롤러 발산. **수동 Gazebo GUI 슬라이더 가속** 으로 시연 진행
 
 ---
 
