@@ -43,8 +43,8 @@ S14P31A109/
 │   └── initial_dump.sql              # DB 초기 덤프
 ├── firmware/                         # NUCLEO-F446RE STM32CubeIDE (FreeRTOS 미사용, HAL tick polling)
 │   ├── Core/                         # 공용 HAL 설정
-│   ├── final_pjt_motor/              # 초기 모터 PoC (legacy)
 │   ├── motor_rolling_clean/          # 메카넘 + CAN + lift 통합 펌웨어 (current)
+│   ├── motor_rolling_test/           # 기능별 순차 테스트용 펌웨어 프로젝트
 │   └── README.md
 ├── frontend/
 │   ├── apro/                         # Vite + React 19 + MUI + TanStack Query/Table (키오스크·관리자 라우팅 분리)
@@ -261,4 +261,3 @@ journalctl -u apro-robot.service -f
 ## PR 컨벤션
 
 PR 제목: `[역할/feat 또는 fix/Epic번호] 기능 설명` (예: `[BE/feat/101] 로봇 위치 수신 API 구현`). PR 본문 템플릿·체크리스트는 노션 페이지 내 컨벤션 참조.
-
